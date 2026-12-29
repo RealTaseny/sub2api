@@ -327,6 +327,10 @@ func (s *OpenAIGatewayService) consumeSIWCStream(c *gin.Context, body io.Reader,
 			if kind == "" {
 				return openai.SIWCProtocolError()
 			}
+			if kind == "codex.rate_limits" {
+				result.quota.observeEvent(f.data)
+				continue // Account-level quota details stay private to the operator.
+			}
 			result.observeSIWCEvent(event, kind, started, visibleOnly)
 			if kind == "response.failed" || kind == "error" {
 				return openai.SIWCFailure(event)

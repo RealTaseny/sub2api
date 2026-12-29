@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"strconv"
@@ -517,6 +519,7 @@ func (s *OpenAIGatewayService) resolveOpenAIChannelPricing(ctx context.Context, 
 // ParseSIWCRateLimitHeaders extracts SIWC plan usage limits from response headers.
 // Exported for use in ratelimit_service when handling OpenAI 429 responses.
 func ParseSIWCRateLimitHeaders(headers http.Header) *SIWCUsageSnapshot {
+	now := time.Now()
 	snapshot := &SIWCUsageSnapshot{}
 	hasData := false
 
@@ -545,7 +548,7 @@ func ParseSIWCRateLimitHeaders(headers http.Header) *SIWCUsageSnapshot {
 		snapshot.PrimaryUsedPercent = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-primary-reset-after-seconds"); v != nil {
+	if v := siwcResetSeconds(now, parseInt("x-codex-primary-reset-at"), parseInt("x-codex-primary-reset-after-seconds")); v != nil {
 		snapshot.PrimaryResetAfterSeconds = v
 		hasData = true
 	}
@@ -559,7 +562,7 @@ func ParseSIWCRateLimitHeaders(headers http.Header) *SIWCUsageSnapshot {
 		snapshot.SecondaryUsedPercent = v
 		hasData = true
 	}
-	if v := parseInt("x-codex-secondary-reset-after-seconds"); v != nil {
+	if v := siwcResetSeconds(now, parseInt("x-codex-secondary-reset-at"), parseInt("x-codex-secondary-reset-after-seconds")); v != nil {
 		snapshot.SecondaryResetAfterSeconds = v
 		hasData = true
 	}
@@ -578,7 +581,7 @@ func ParseSIWCRateLimitHeaders(headers http.Header) *SIWCUsageSnapshot {
 		return nil
 	}
 
-	snapshot.UpdatedAt = time.Now().Format(time.RFC3339)
+	snapshot.UpdatedAt = now.Format(time.RFC3339)
 	return snapshot
 }
 
@@ -671,39 +674,89 @@ func buildSIWCUsageExtraUpdates(snapshot *SIWCUsageSnapshot, fallbackNow time.Ti
 	return updates
 }
 
-func (s *OpenAIGatewayService) updateSIWCUsageSnapshot(ctx context.Context, accountID int64, snapshot *SIWCUsageSnapshot) {
-	if snapshot == nil {
-		return
+// reset-at is Unix time. Keep supporting older reset-after-seconds headers.
+func siwcResetSeconds(now time.Time, absolute, relative *int) *int {
+	if absolute != nil && *absolute > 0 && int64(*absolute) <= math.MaxInt64/int64(time.Second) {
+		seconds := max(0, *absolute-int(now.Unix()))
+		return &seconds
 	}
-	if s == nil || s.accountRepo == nil {
-		return
+	if relative != nil && *relative >= 0 && int64(*relative) <= math.MaxInt64/int64(time.Second) {
+		return relative
 	}
+	return nil
+}
 
+// Merge all observations for one response before applying the write throttle.
+// Model-specific limits and token counts are not account plan percentages.
+type siwcQuotaObservation map[string]any
+
+func quotaFromHeaders(headers http.Header) siwcQuotaObservation {
+	return buildSIWCUsageExtraUpdates(ParseSIWCRateLimitHeaders(headers), time.Now())
+}
+
+func (q *siwcQuotaObservation) observeEvent(raw []byte) {
+	type window struct {
+		Used       *float64 `json:"used_percent"`
+		Minutes    *int     `json:"window_minutes"`
+		ResetAt    *int     `json:"reset_at"`
+		ResetAfter *int     `json:"reset_after_seconds"`
+	}
+	var event struct {
+		Meter  string `json:"metered_limit_name"`
+		Name   string `json:"limit_name"`
+		Limits struct {
+			Primary   window `json:"primary"`
+			Secondary window `json:"secondary"`
+		} `json:"rate_limits"`
+	}
+	if json.Unmarshal(raw, &event) != nil {
+		return
+	}
+	meter := event.Meter
+	if meter == "" {
+		meter = event.Name
+	}
+	if meter != "" && !strings.EqualFold(meter, "codex") {
+		return
+	}
 	now := time.Now()
+	snapshot := &SIWCUsageSnapshot{}
+	add := func(w window, primary bool) {
+		if w.Used == nil || *w.Used < 0 || w.Minutes == nil || (*w.Minutes != 300 && *w.Minutes != 10080) {
+			return
+		}
+		reset := siwcResetSeconds(now, w.ResetAt, w.ResetAfter)
+		if primary {
+			snapshot.PrimaryWindowMinutes, snapshot.PrimaryUsedPercent, snapshot.PrimaryResetAfterSeconds = w.Minutes, w.Used, reset
+		} else {
+			snapshot.SecondaryWindowMinutes, snapshot.SecondaryUsedPercent, snapshot.SecondaryResetAfterSeconds = w.Minutes, w.Used, reset
+		}
+	}
+	add(event.Limits.Primary, true)
+	add(event.Limits.Secondary, false)
+	if snapshot.PrimaryUsedPercent == nil && snapshot.SecondaryUsedPercent == nil {
+		return
+	}
 	updates := buildSIWCUsageExtraUpdates(snapshot, now)
-	if len(updates) == 0 {
-		return
+	if *q == nil {
+		*q = updates
+	} else {
+		maps.Copy(*q, updates)
 	}
-	if !s.getSIWCSnapshotThrottle().Allow(accountID, now) {
-		return
-	}
+}
 
+func (q siwcQuotaObservation) persist(repo AccountRepository, throttle *accountWriteThrottle, accountID int64) {
+	key := quotaWriteKey{accountID: accountID, fiveHour: q["codex_5h_used_percent"] != nil, sevenDay: q["codex_7d_used_percent"] != nil}
+	if len(q) == 0 || repo == nil || accountID <= 0 || !throttle.Allow(key, time.Now()) {
+		return
+	}
 	go func() {
 		updateCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := s.accountRepo.UpdateExtra(updateCtx, accountID, updates); err != nil {
+		if err := repo.UpdateExtra(updateCtx, accountID, q); err != nil {
 			logger.L().Warn("SIWC usage snapshot update failed", zap.Int64("account_id", accountID), zap.Error(err))
 		}
 	}()
-}
-
-func (s *OpenAIGatewayService) UpdateSIWCUsageSnapshotFromHeaders(ctx context.Context, accountID int64, headers http.Header) {
-	if accountID <= 0 || headers == nil {
-		return
-	}
-	if snapshot := ParseSIWCRateLimitHeaders(headers); snapshot != nil {
-		s.updateSIWCUsageSnapshot(ctx, accountID, snapshot)
-	}
 }
 
 func upstreamModelMismatch(sentModel, responseModel string) *bool {

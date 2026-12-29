@@ -93,6 +93,7 @@ func (s *OpenAIGatewayService) SIWCModels(ctx context.Context, account *Account,
 	if resp != nil {
 		result.Headers = s.siwcResponseHeaders(resp.Header)
 		s.observeSIWCLimit(ctx, account, resp.Header, "", failure)
+		quotaFromHeaders(resp.Header).persist(s.accountRepo, s.getSIWCSnapshotThrottle(), account.ID)
 	}
 	if failure != nil {
 		return result, failure

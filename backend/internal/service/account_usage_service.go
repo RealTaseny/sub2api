@@ -321,9 +321,10 @@ func buildPassiveUsageProgress(extra map[string]any, window string, now time.Tim
 		}
 	}
 
-	// 窗口已过期（resetAt 在 now 之前）→ 额度已重置，归零
+	// An expired observation cannot tell us the utilization of the new window.
 	if progress.ResetsAt != nil && !now.Before(*progress.ResetsAt) {
 		progress.Utilization = 0
+		progress.UtilizationUnknown = true
 	}
 
 	return progress
@@ -477,4 +478,25 @@ func (s *AccountUsageService) GetUsageBatch(ctx context.Context, ids []int64) (m
 		}
 	}
 	return result, failures, nil
+}
+
+// GetLocalRollingUsage is a separate fallback, never a source for quota percentages.
+func (s *AccountUsageService) GetLocalRollingUsage(ctx context.Context, ids []int64) (map[int64]usagestats.RollingUsage, error) {
+	if adminaccess.RestrictedFromContext(ctx) != nil {
+		if len(ids) > 100 {
+			return nil, fmt.Errorf("too many account IDs")
+		}
+		for _, id := range ids {
+			if err := scopedAccountIDAccess(ctx, s.accountRepo, id, "accounts.stats.read"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	reader, ok := s.usageLogRepo.(interface {
+		GetAccountRollingUsageBatch(context.Context, []int64, time.Time) (map[int64]usagestats.RollingUsage, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("rolling usage unavailable")
+	}
+	return reader.GetAccountRollingUsageBatch(ctx, ids, time.Now())
 }

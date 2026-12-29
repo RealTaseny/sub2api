@@ -93,7 +93,7 @@ func TestFingerprintRejectsExpiredOrIncompleteProbe(t *testing.T) {
 	require.Empty(t, f.repo.writes)
 	require.Zero(t, f.client.rotations.Load())
 	for _, stream := range []string{"", "data: [DONE]\n", "data: broken\n", `data: {"type":"response.failed"}`, `data: {"type":"response.output_text.delta","delta":"1"}`, `data: {"type":"response.completed"}`} {
-		out, err := readProbeResponse(strings.NewReader(stream), time.Now())
+		out, err := readProbeResponse(strings.NewReader(stream), time.Now(), new(siwcQuotaObservation))
 		require.Error(t, err)
 		require.Nil(t, out)
 	}
@@ -114,12 +114,12 @@ func TestFingerprintMeasuresOnlyObservedStreamingInterval(t *testing.T) {
 				}
 			}
 		}()
-		out, err := readProbeResponse(reader, start)
+		out, err := readProbeResponse(reader, start, new(siwcQuotaObservation))
 		require.NoError(t, err)
 		require.Equal(t, 100.0, out.TTFT)
 		require.InDelta(t, 10.0, out.TPS, 0.001)
 		require.EqualValues(t, 2400, out.Duration)
-		buffered, err := readProbeResponse(strings.NewReader(probeEvents), time.Now())
+		buffered, err := readProbeResponse(strings.NewReader(probeEvents), time.Now(), new(siwcQuotaObservation))
 		require.NoError(t, err)
 		require.Zero(t, buffered.TPS)
 	})

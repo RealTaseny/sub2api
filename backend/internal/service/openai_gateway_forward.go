@@ -171,7 +171,6 @@ func (s *OpenAIGatewayService) observeSIWCLimit(ctx context.Context, a *Account,
 		defer cancel()
 		s.rateLimitService.HandleUpstreamError(stateCtx, a, failure.Status, headers, failure.Body(), model)
 	}
-	s.UpdateSIWCUsageSnapshotFromHeaders(ctx, a.ID, headers)
 }
 
 // ForwardSIWC writes successful responses. Only the handler may finalize an
@@ -209,6 +208,7 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 	}
 	resp, failure := s.sendSIWC(ctx, a, c.Request.Header, "", payload, in.SessionID)
 	if resp != nil {
+		result.quota = quotaFromHeaders(resp.Header)
 		result.ResponseHeaders = s.siwcResponseHeaders(resp.Header)
 		if name := UpstreamRequestIDHeaderName(a); name != "" {
 			// Retain only the requested correlation field for asynchronous billing.
@@ -236,6 +236,7 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 	}
 	if resp != nil {
 		s.observeSIWCLimit(ctx, a, resp.Header, upstream, failure)
+		result.quota.persist(s.accountRepo, s.getSIWCSnapshotThrottle(), a.ID)
 	}
 	return result, failure
 }

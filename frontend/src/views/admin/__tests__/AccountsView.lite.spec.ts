@@ -69,6 +69,7 @@ const DataTableStub = defineComponent({
       <template v-if="!loading"><div v-for="row in data" :key="row.id" :data-account-name="row.name">
         <slot name="cell-name" :row="row" :value="row.name" />
         <slot name="cell-platform_type" :row="row" />
+        <slot name="cell-quota" :row="row" />
         <slot name="cell-fingerprint" :row="row" />
         <slot name="cell-schedulable" :row="row" />
         <slot name="cell-groups" :row="row" />
@@ -443,6 +444,51 @@ describe('admin AccountsView lite account list', () => {
     expect(showWarning).toHaveBeenCalledWith('Local sign-out only')
     expect(wrapper.find('[data-confirm="siwc.revokeTitle"]').exists()).toBe(false)
     expect(listAccounts).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('labels local requests separately and keeps a real remaining percentage when present', async () => {
+    listAccounts.mockResolvedValueOnce({
+      items: [{ ...listRow, extra: { codex_5h_used_percent: 25 } }],
+      total: 1, page: 1, pages: 1, page_size: 20
+    })
+    getBatchTodayStats.mockResolvedValueOnce({
+      stats: {},
+      local_usage: {
+        42: { five_hour_requests: 1, five_hour_tokens: 250, seven_day_requests: 4, seven_day_tokens: 500 }
+      }
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getBatchTodayStats).toHaveBeenCalledWith([42], true)
+    expect(wrapper.findAll('meter').map(meter => meter.attributes('value'))).toEqual(['75'])
+    expect(wrapper.findAll('[title="siwc.localUsageHint"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('siwc.localRequests')
+    wrapper.unmount()
+  })
+
+  it('updates remaining quota even when only the usage snapshot changes', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const page = (extra: Record<string, unknown>) => ({
+      items: [{ ...listRow, extra }], total: 1, page: 1, pages: 1, page_size: 20
+    })
+    listAccounts.mockResolvedValueOnce(page({ codex_5h_used_percent: 0, codex_7d_used_percent: 27.5 }))
+    listWithEtag.mockResolvedValueOnce({
+      notModified: false, etag: 'new',
+      data: page({ codex_5h_used_percent: 110, codex_7d_used_percent: 27.5,
+        codex_7d_reset_at: new Date(Date.now() + 10000).toISOString() })
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    const quota = () => wrapper.findAll('meter').map(meter => meter.attributes('value'))
+    expect(quota()).toEqual(['100', '72.5'])
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(quota()).toEqual(['0', '72.5'])
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(quota()).toEqual(['0'])
+    expect(wrapper.text()).toContain('siwc.quotaExpired')
     wrapper.unmount()
   })
 

@@ -18,6 +18,9 @@ func TestBuildPassiveUsageProgress_ZerosExpiredWindow(t *testing.T) {
 		if progress == nil {
 			t.Fatal("expected non-nil progress")
 		}
+		if !progress.UtilizationUnknown {
+			t.Fatal("expired utilization must be unknown")
+		}
 		if progress.Utilization != 0 {
 			t.Fatalf("expected Utilization=0 for expired window, got %v", progress.Utilization)
 		}
@@ -49,6 +52,9 @@ func TestBuildPassiveUsageProgress_ZerosExpiredWindow(t *testing.T) {
 		progress := buildPassiveUsageProgress(extra, "7d", now)
 		if progress == nil {
 			t.Fatal("expected non-nil progress")
+		}
+		if !progress.UtilizationUnknown {
+			t.Fatal("expired utilization must be unknown")
 		}
 		if progress.Utilization != 0 {
 			t.Fatalf("expected Utilization=0 for expired 7d window, got %v", progress.Utilization)

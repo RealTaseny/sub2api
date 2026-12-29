@@ -260,6 +260,9 @@
                 </div>
               </div>
             </template>
+            <template #cell-quota="{ row }">
+              <AccountQuotaCell :extra="row.extra" :now="quotaNow" :local="localUsageByAccountId[row.id]" />
+            </template>
             <template #cell-fingerprint="{ row }">
               <div
                 v-if="hasFingerprint(row)"
@@ -591,7 +594,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
+import { useIntervalFn, useTimestamp } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { siwcAPI } from '@/api/admin/siwc'
 import { useAppStore } from '@/stores/app'
@@ -623,6 +626,7 @@ import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
+import AccountQuotaCell from '@/components/account/AccountQuotaCell.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
@@ -645,11 +649,13 @@ import type {
   Proxy as AccountProxy,
   AdminGroup,
   WindowStats,
+  AccountRollingUsage,
   OpenAIModel,
   FingerprintCheck
 } from '@/types'
 
 const { t } = useI18n()
+const quotaNow = useTimestamp({ interval: 15000 })
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
@@ -840,6 +846,7 @@ const autoRefreshFetching = ref(false)
 const AUTO_REFRESH_SILENT_WINDOW_MS = 15000
 const autoRefreshSilentUntil = ref(0)
 const hasPendingListSync = ref(false)
+const localUsageByAccountId = ref<Record<string, AccountRollingUsage>>({})
 const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
 const todayStatsLoading = ref(false)
 const todayStatsError = ref<string | null>(null)
@@ -854,14 +861,18 @@ const buildDefaultTodayStats = (): WindowStats => ({
 })
 
 const refreshTodayStatsBatch = async () => {
-  if (hiddenColumns.has('today_stats')) {
+  const includeRolling = !hiddenColumns.has('quota') && accounts.value.some(({ extra }) =>
+    extra?.codex_5h_used_percent == null || extra?.codex_7d_used_percent == null
+  )
+  const reqSeq = ++todayStatsReqSeq.value
+  if (!includeRolling) localUsageByAccountId.value = {}
+  if (hiddenColumns.has('today_stats') && !includeRolling) {
     todayStatsLoading.value = false
     todayStatsError.value = null
     return
   }
 
   const accountIDs = accounts.value.map((account) => account.id)
-  const reqSeq = ++todayStatsReqSeq.value
   if (accountIDs.length === 0) {
     todayStatsByAccountId.value = {}
     todayStatsError.value = null
@@ -873,8 +884,9 @@ const refreshTodayStatsBatch = async () => {
   todayStatsError.value = null
 
   try {
-    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs)
+    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs, includeRolling)
     if (reqSeq !== todayStatsReqSeq.value) return
+    localUsageByAccountId.value = result.local_usage ?? {}
     const serverStats = result.stats ?? {}
     const nextStats: Record<string, WindowStats> = {}
     for (const accountID of accountIDs) {
@@ -884,6 +896,7 @@ const refreshTodayStatsBatch = async () => {
     todayStatsByAccountId.value = nextStats
   } catch (error) {
     if (reqSeq !== todayStatsReqSeq.value) return
+    localUsageByAccountId.value = {}
     todayStatsError.value = 'Failed'
     console.error('Failed to load account today stats:', error)
   } finally {
@@ -991,7 +1004,7 @@ const toggleColumn = (key: string) => {
     hiddenColumns.add(key)
   }
   saveColumnsToStorage()
-  if (key === 'today_stats' && wasHidden) {
+  if ((key === 'today_stats' || key === 'quota') && wasHidden) {
     refreshTodayStatsBatch().catch((error) => {
       console.error('Failed to load account today stats after showing column:', error)
     })
@@ -1208,6 +1221,10 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
     current.overload_until !== next.overload_until ||
     current.temp_unschedulable_until !== next.temp_unschedulable_until ||
     stateOf(current) !== stateOf(next) ||
+    current.extra?.codex_5h_used_percent !== next.extra?.codex_5h_used_percent ||
+    current.extra?.codex_5h_reset_at !== next.extra?.codex_5h_reset_at ||
+    current.extra?.codex_7d_used_percent !== next.extra?.codex_7d_used_percent ||
+    current.extra?.codex_7d_reset_at !== next.extra?.codex_7d_reset_at ||
     current.extra?.admin_paused !== next.extra?.admin_paused ||
     current.extra?.fingerprint_last_check?.checked_at !== next.extra?.fingerprint_last_check?.checked_at
   )
@@ -1419,6 +1436,7 @@ const allColumns = computed(() => {
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
     { key: 'schedulable', label: t('siwc.scheduling'), sortable: true },
     { key: 'capacity', label: t('siwc.capacity'), sortable: false },
+    { key: 'quota', label: t('siwc.quotaOrUsage'), sortable: false },
     { key: 'fingerprint', label: t('siwc.lastCheck'), sortable: false },
     { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false },
     { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },

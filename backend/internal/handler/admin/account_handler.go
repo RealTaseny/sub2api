@@ -832,7 +832,8 @@ func (h *AccountHandler) GetTodayStats(c *gin.Context) {
 
 // BatchTodayStatsRequest 批量今日统计请求体。
 type BatchTodayStatsRequest struct {
-	AccountIDs []int64 `json:"account_ids" binding:"required"`
+	IncludeRolling bool    `json:"include_rolling"`
+	AccountIDs     []int64 `json:"account_ids" binding:"required"`
 }
 
 type BatchUsageRequest struct {
@@ -856,6 +857,9 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	}
 
 	cacheKey := buildAccountTodayStatsBatchCacheKey(accountIDs)
+	if req.IncludeRolling {
+		cacheKey = "rolling:" + cacheKey
+	}
 	if cached, ok := accountTodayStatsBatchCache.Get(cacheKey); ok {
 		if cached.ETag != "" {
 			c.Header("ETag", cached.ETag)
@@ -877,6 +881,15 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	}
 
 	payload := gin.H{"stats": stats}
+	if req.IncludeRolling {
+		rolling, err := h.accountUsageService.GetLocalRollingUsage(c.Request.Context(), accountIDs)
+		if err != nil {
+			// Preserve today’s statistics without caching an unavailable fallback.
+			response.Success(c, payload)
+			return
+		}
+		payload["local_usage"] = rolling
+	}
 	cached := accountTodayStatsBatchCache.Set(cacheKey, payload)
 	if cached.ETag != "" {
 		c.Header("ETag", cached.ETag)

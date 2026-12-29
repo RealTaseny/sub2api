@@ -78,6 +78,7 @@ type OpenAIUsage struct {
 
 // OpenAIForwardResult represents the result of forwarding
 type OpenAIForwardResult struct {
+	quota      siwcQuotaObservation
 	RequestID  string
 	ResponseID string
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
@@ -156,21 +157,27 @@ func GetActualOpenAIUpstreamEndpoint(c *gin.Context) string {
 	return strings.TrimSpace(endpoint)
 }
 
+// A partial observation must not suppress a subsequent, more complete one.
+type quotaWriteKey struct {
+	accountID          int64
+	fiveHour, sevenDay bool
+}
+
 type accountWriteThrottle struct {
 	minInterval time.Duration
 	mu          sync.Mutex
-	lastByID    map[int64]time.Time
+	lastByID    map[quotaWriteKey]time.Time
 }
 
 func newAccountWriteThrottle(minInterval time.Duration) *accountWriteThrottle {
 	return &accountWriteThrottle{
 		minInterval: minInterval,
-		lastByID:    make(map[int64]time.Time),
+		lastByID:    make(map[quotaWriteKey]time.Time),
 	}
 }
 
-func (t *accountWriteThrottle) Allow(id int64, now time.Time) bool {
-	if t == nil || id <= 0 || t.minInterval <= 0 {
+func (t *accountWriteThrottle) Allow(id quotaWriteKey, now time.Time) bool {
+	if t == nil || id.accountID <= 0 || t.minInterval <= 0 {
 		return true
 	}
 

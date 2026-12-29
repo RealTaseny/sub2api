@@ -1107,3 +1107,36 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 	}
 	return resp, nil
 }
+
+// GetAccountRollingUsageBatch reads both local windows in one pass per page.
+func (r *usageLogRepository) GetAccountRollingUsageBatch(ctx context.Context, ids []int64, now time.Time) (map[int64]usagestats.RollingUsage, error) {
+	result := make(map[int64]usagestats.RollingUsage, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	rows, err := r.sql.QueryContext(ctx, `
+		SELECT account_id,
+			COUNT(*) FILTER (WHERE created_at >= $2),
+			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens) FILTER (WHERE created_at >= $2), 0),
+			COUNT(*),
+			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0)
+		FROM usage_logs
+		WHERE account_id = ANY($1) AND created_at >= $3 AND created_at < $4
+		GROUP BY account_id`, pq.Array(ids), now.Add(-5*time.Hour), now.Add(-7*24*time.Hour), now)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for _, id := range ids {
+		result[id] = usagestats.RollingUsage{}
+	}
+	for rows.Next() {
+		var id int64
+		var usage usagestats.RollingUsage
+		if err := rows.Scan(&id, &usage.FiveHourRequests, &usage.FiveHourTokens, &usage.SevenDayRequests, &usage.SevenDayTokens); err != nil {
+			return nil, err
+		}
+		result[id] = usage
+	}
+	return result, rows.Err()
+}

@@ -855,6 +855,10 @@ export interface Account {
   extra?: {
     siwc_migration_state?: 'legacy_codex_enrollment_required' | 'retired_legacy_type' | 'enrolled' | 'unregistered'
     admin_paused?: boolean
+    codex_5h_used_percent?: number
+    codex_5h_reset_at?: string
+    codex_7d_used_percent?: number
+    codex_7d_reset_at?: string
     fingerprint_last_check?: FingerprintCheck
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
   }
@@ -891,6 +895,13 @@ export interface Account {
 export type AccountListItem = Omit<Account, 'groups'>
 
 // Account Usage types
+export interface AccountRollingUsage {
+  five_hour_requests: number
+  five_hour_tokens: number
+  seven_day_requests: number
+  seven_day_tokens: number
+}
+
 export interface WindowStats {
   requests: number
   tokens: number

@@ -11,6 +11,7 @@ import type {
   UpdateAccountRequest,
   PaginatedResponse,
   WindowStats,
+  AccountRollingUsage,
   OpenAIModel,
   AccountUsageStatsResponse,
   TempUnschedulableStatus,
@@ -235,6 +236,7 @@ export async function getTodayStats(id: number): Promise<WindowStats> {
 
 export interface BatchTodayStatsResponse {
   stats: Record<string, WindowStats>
+  local_usage?: Record<string, AccountRollingUsage>
 }
 
 /**
@@ -242,8 +244,9 @@ export interface BatchTodayStatsResponse {
  * @param accountIds - 账号 ID 列表
  * @returns 以账号 ID（字符串）为键的统计映射
  */
-export async function getBatchTodayStats(accountIds: number[]): Promise<BatchTodayStatsResponse> {
+export async function getBatchTodayStats(accountIds: number[], includeRolling = false): Promise<BatchTodayStatsResponse> {
   const { data } = await apiClient.post<BatchTodayStatsResponse>('/admin/accounts/today-stats/batch', {
+    include_rolling: includeRolling || undefined,
     account_ids: accountIds
   })
   return data

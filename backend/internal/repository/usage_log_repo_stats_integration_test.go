@@ -144,3 +144,21 @@ func TestUsageLog_GetStatsWithFilters_AggregatesAndEndpoints(t *testing.T) {
 	require.NotEmpty(t, stats.UpstreamEndpoints)
 	require.NotEmpty(t, stats.EndpointPaths)
 }
+
+func TestAccountRollingUsageBatch(t *testing.T) {
+	tx := testEntTx(t)
+	client := tx.Client()
+	repo := newUsageLogRepositoryWithSQL(client, tx)
+	user := mustCreateUser(t, client, &service.User{Email: "rolling-usage@test.com"})
+	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-rolling-usage", Name: "rolling-usage"})
+	account := mustCreateAccount(t, client, &service.Account{Name: "rolling-usage"})
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, age := range []time.Duration{time.Hour, 5 * time.Hour, 6 * time.Hour, 7 * 24 * time.Hour, 8 * 24 * time.Hour, -time.Minute} {
+		_, err := repo.Create(t.Context(), &service.UsageLog{UserID: user.ID, APIKeyID: key.ID, AccountID: account.ID, Model: "gpt-5.4", InputTokens: 2, OutputTokens: 3, CacheReadTokens: 4, CacheCreationTokens: 1, CreatedAt: now.Add(-age)})
+		require.NoError(t, err)
+	}
+	stats, err := repo.GetAccountRollingUsageBatch(t.Context(), []int64{account.ID, 99999999}, now)
+	require.NoError(t, err)
+	require.Equal(t, usagestats.RollingUsage{FiveHourRequests: 2, FiveHourTokens: 20, SevenDayRequests: 4, SevenDayTokens: 40}, stats[account.ID])
+	require.Equal(t, usagestats.RollingUsage{}, stats[99999999])
+}

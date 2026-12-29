@@ -12,3 +12,11 @@ type AccountStats struct {
 	StandardCost float64 `json:"standard_cost"`
 	UserCost     float64 `json:"user_cost"`
 }
+
+// RollingUsage covers gateway requests recorded here, not the upstream plan.
+type RollingUsage struct {
+	FiveHourRequests int64 `json:"five_hour_requests"`
+	FiveHourTokens   int64 `json:"five_hour_tokens"`
+	SevenDayRequests int64 `json:"seven_day_requests"`
+	SevenDayTokens   int64 `json:"seven_day_tokens"`
+}

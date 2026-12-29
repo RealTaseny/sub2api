@@ -17,17 +17,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// The fingerprint path deliberately has no reference to scheduling, recovery,
-// refresh or rate-limit writers. Each request starts an independent session.
+// Probes may record passive quota observations, but never change scheduling,
+// recovery, credential or rate-limit enforcement state.
 type AccountTestService struct {
-	accounts AccountRepository
-	proxies  ProxyRepository
-	tokens   *OpenAITokenProvider
-	upstream HTTPUpstream
+	accounts      AccountRepository
+	proxies       ProxyRepository
+	tokens        *OpenAITokenProvider
+	upstream      HTTPUpstream
+	quotaThrottle *accountWriteThrottle
 }
 
 func NewAccountTestService(accounts AccountRepository, proxies ProxyRepository, tokens *OpenAITokenProvider, upstream HTTPUpstream) *AccountTestService {
-	return &AccountTestService{accounts: accounts, proxies: proxies, tokens: tokens, upstream: upstream}
+	return &AccountTestService{accounts: accounts, proxies: proxies, tokens: tokens, upstream: upstream, quotaThrottle: newAccountWriteThrottle(siwcSnapshotPersistMinInterval)}
 }
 
 type FingerprintOutput struct {
@@ -66,6 +67,9 @@ func (s *AccountTestService) request(ctx context.Context, a *Account, token, pat
 	resp, err := s.upstream.Do(req, proxyURL, a.ID, a.Concurrency)
 	if err != nil {
 		return nil, infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", "Could not reach OpenAI")
+	}
+	if body == nil || resp.StatusCode/100 != 2 {
+		quotaFromHeaders(resp.Header).persist(s.accounts, s.quotaThrottle, a.ID)
 	}
 	if resp.StatusCode/100 != 2 {
 		_ = resp.Body.Close()
@@ -160,7 +164,9 @@ func (s *AccountTestService) runProbe(ctx context.Context, a *Account, token, mo
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	result, err := readProbeResponse(resp.Body, start)
+	quota := quotaFromHeaders(resp.Header)
+	result, err := readProbeResponse(resp.Body, start, &quota)
+	quota.persist(s.accounts, s.quotaThrottle, a.ID)
 	if err != nil {
 		return nil, infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", err.Error())
 	}
@@ -168,7 +174,7 @@ func (s *AccountTestService) runProbe(ctx context.Context, a *Account, token, mo
 	return result, nil
 }
 
-func readProbeResponse(r io.Reader, start time.Time) (*FingerprintOutput, error) {
+func readProbeResponse(r io.Reader, start time.Time, quota *siwcQuotaObservation) (*FingerprintOutput, error) {
 	scan := bufio.NewScanner(io.LimitReader(r, 8<<20))
 	scan.Buffer(make([]byte, 8192), 2<<20)
 	var first, last time.Time
@@ -197,6 +203,8 @@ func readProbeResponse(r io.Reader, start time.Time) (*FingerprintOutput, error)
 			return nil, errors.New("malformed probe event")
 		}
 		switch e.Type {
+		case "codex.rate_limits":
+			quota.observeEvent([]byte(data))
 		case "response.failed", "response.incomplete", "error":
 			return nil, errors.New("OpenAI did not complete the probe")
 		case "response.output_text.delta", "response.output_text.done":
