@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Read the JSON paths used by the Apple container shell tests on Linux."""
+import json
+import sys
+
+flag, path, fmt, *args = sys.argv[1:]
+if flag != "-extract" or args != ["-o", "-", "-"] or fmt not in ("raw", "json"):
+    sys.exit("Unsupported plutil arguments")
+value = json.load(sys.stdin)
+for key in path.split("."):
+    value = value[int(key)] if isinstance(value, list) else value[key]
+print(json.dumps(value) if fmt == "json" else value)
