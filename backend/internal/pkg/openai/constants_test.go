@@ -28,13 +28,6 @@ func TestDefaultModelsPreferConcreteGPT56SolForAccountTests(t *testing.T) {
 	require.Equal(t, "gpt-5.6-sol", DefaultModels[0].ID)
 }
 
-func TestDefaultModelsIncludeGPTImage25And26(t *testing.T) {
-	require.Contains(t, DefaultModelIDs(), "gpt-image-2.5-flare")
-	require.Contains(t, DefaultModelIDs(), "gpt-image-2.5-sunburst")
-	require.Contains(t, DefaultModelIDs(), "gpt-image-2.6-flare")
-	require.Contains(t, DefaultModelIDs(), "gpt-image-2.6-sunburst")
-}
-
 func TestGPT6SolLunaModelIdentity(t *testing.T) {
 	for _, model := range []string{"gpt-6-sol", "gpt-6-luna"} {
 		require.Contains(t, DefaultModelIDs(), model)
@@ -61,7 +54,6 @@ func TestGPT61SolIdentityAndEffort(t *testing.T) {
 		require.Error(t, ValidateGPT61SolReasoningEffort("gpt-6.1-sol", effort))
 		require.NoError(t, ValidateGPT61SolReasoningEffort("gpt-6-sol", effort))
 	}
-	require.Contains(t, CodexBaseInstructionsForModel("gpt-6.1-sol"), "based on GPT-6")
 }
 
 func TestGPT63AstraIdentityAndEffort(t *testing.T) {
@@ -85,6 +77,4 @@ func TestGPT63AstraIdentityAndEffort(t *testing.T) {
 		require.NotContains(t, err.Error(), "persistent")
 		require.ErrorContains(t, ValidateGPT61ReasoningEffort("gpt-6.3-astra-2026-12-11", effort), "use low, medium, high, xhigh or max")
 	}
-	require.Contains(t, CodexBaseInstructionsForModel("gpt-6.3-astra"), "based on GPT-6")
-	require.Equal(t, CodexBaseInstructionsForModel("gpt-6.3-astra"), CodexBaseInstructionsForModel("gpt-6.3-astra-2026-12-11"))
 }

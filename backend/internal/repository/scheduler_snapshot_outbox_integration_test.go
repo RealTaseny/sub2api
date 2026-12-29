@@ -37,12 +37,12 @@ func TestSchedulerSnapshotOutboxReplay(t *testing.T) {
 	account := &service.Account{
 		Name:        "outbox-replay-" + time.Now().Format("150405.000000"),
 		Platform:    service.PlatformOpenAI,
-		Type:        service.AccountTypeAPIKey,
+		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Schedulable: true,
 		Concurrency: 3,
 		Priority:    1,
-		Credentials: map[string]any{},
+		Credentials: map[string]any{"siwc_state": "ready"},
 		Extra:       map[string]any{},
 	}
 	require.NoError(t, accountRepo.Create(ctx, account))

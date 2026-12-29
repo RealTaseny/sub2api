@@ -1,17 +1,23 @@
 package repository
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 )
+
+// ProvideSIWCSessionStore depends on the database bootstrap so that every
+// worker derives its session keys from the persisted installation secret.
+func ProvideSIWCSessionStore(rdb *redis.Client, cfg *config.Config, _ *ent.Client) (*openai.SessionStore, error) {
+	return openai.NewSessionStore(rdb, cfg.JWT.Secret)
+}
 
 // ProvideConcurrencyCache 创建并发控制缓存，从配置读取 TTL 参数
 // 性能优化：TTL 可配置，支持长时间运行的 LLM 请求场景
@@ -70,7 +76,6 @@ var ProviderSet = wire.NewSet(
 	NewAPIKeyRepository,
 	NewGroupRepository,
 	NewAdminGroupRepository,
-	NewCompositeModelRouteRepository,
 	NewAccountRepository,
 	NewAdminAccountRepository,
 	NewScheduledTestPlanRepository,   // 定时测试计划仓储
@@ -82,8 +87,6 @@ var ProviderSet = wire.NewSet(
 	NewAnnouncementReadRepository,
 	NewUsageLogRepository,
 	NewUsageBillingRepository,
-	NewBatchImageRepository,
-	NewGeminiCachedContentRepository,
 	NewIdempotencyRepository,
 	NewUsageCleanupRepository,
 	NewDashboardAggregationRepository,
@@ -98,7 +101,6 @@ var ProviderSet = wire.NewSet(
 	NewUserAttributeValueRepository,
 	NewUserGroupRateRepository,
 	NewErrorPassthroughRepository,
-	NewTLSFingerprintProfileRepository,
 	NewPluginRepository,
 	NewPluginKVStore,
 	NewChannelRepository,
@@ -116,22 +118,17 @@ var ProviderSet = wire.NewSet(
 	NewAPIKeyCache,
 	NewTempUnschedCache,
 	NewTimeoutCounterCache,
-	NewOpenAI403CounterCache,
 	NewInternal500CounterCache,
 	ProvideConcurrencyCache,
 	ProvideSessionLimitCache,
 	NewRPMCache,
 	NewUserRPMCache,
-	NewUserMsgQueueCache,
 	NewDashboardCache,
 	NewEmailCache,
-	NewIdentityCache,
 	NewRedeemCache,
 	NewUpdateCache,
-	NewGeminiTokenCache,
-	NewImageTaskStore,
-	NewBatchImageQueue,
-	NewBatchImageDownloadLimiter,
+	NewOAuthTokenCache,
+	ProvideSIWCSessionStore,
 	NewLeaderLockCache,
 	ProvideSchedulerCache,
 	NewSchedulerOutboxRepository,
@@ -140,7 +137,6 @@ var ProviderSet = wire.NewSet(
 	NewTotpCache,
 	NewRefreshTokenCache,
 	NewErrorPassthroughCache,
-	NewTLSFingerprintProfileCache,
 	NewChannelCache,
 	NewContentModerationHashCache,
 
@@ -151,9 +147,6 @@ var ProviderSet = wire.NewSet(
 	NewPgDumper,
 	NewS3BackupStoreFactory,
 
-	// Image storage (async image task result offload)
-	ProvideImageStorageFactory,
-
 	// HTTP service ports (DI Strategy A: return interface directly)
 	NewTurnstileVerifier,
 	NewTencentCaptchaVerifier,
@@ -161,15 +154,8 @@ var ProviderSet = wire.NewSet(
 	ProvidePricingRemoteClient,
 	ProvideGitHubReleaseClient,
 	NewProxyExitInfoProber,
-	NewClaudeUsageFetcher,
-	NewClaudeOAuthClient,
 	NewHTTPUpstream,
 	NewOpenAIOAuthClient,
-	NewOpenAIReferralClient,
-	NewGrokOAuthClient,
-	NewGeminiOAuthClient,
-	NewGeminiCliCodeAssistClient,
-	NewGeminiDriveClient,
 
 	ProvideEnt,
 	ProvideSQLDB,
@@ -186,16 +172,6 @@ var ProviderSet = wire.NewSet(
 func ProvideEnt(cfg *config.Config) (*ent.Client, error) {
 	client, _, err := InitEnt(cfg)
 	return client, err
-}
-
-// ProvideImageStorageFactory 提供按需构造对象存储客户端的工厂。
-//
-// 这里返回工厂而不是实例：异步生图的开关与凭证可以在后台随时改动，客户端必须能在
-// 设置保存后重建，而不是在启动时定死一份。
-func ProvideImageStorageFactory() service.ImageStorageFactory {
-	return func(ctx context.Context, cfg *config.ImageStorageConfig) (service.ImageStorage, error) {
-		return NewS3ImageStorage(ctx, cfg)
-	}
 }
 
 // ProvideSQLDB 从 Ent 客户端提取底层的 *sql.DB 连接。

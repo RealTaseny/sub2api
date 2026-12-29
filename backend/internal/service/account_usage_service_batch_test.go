@@ -2,15 +2,15 @@ package service
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/stretchr/testify/require"
 )
 
-// Minimal UsageLogRepository stub for batch usage tests (HEAD lacks geminiUsageLogRepoStub).
+// Minimal UsageLogRepository stub for batch usage tests.
 type usageBatchLogRepoStub struct{}
 
 var _ UsageLogRepository = (*usageBatchLogRepoStub)(nil)
@@ -128,145 +128,37 @@ func (r *usageBatchLogRepoStub) GetDailyStatsAggregated(context.Context, int64, 
 	return nil, nil
 }
 
+type passiveUsageRepo struct {
+	AccountRepository
+	account *Account
+}
+
+func (r passiveUsageRepo) GetByID(context.Context, int64) (*Account, error) { return r.account, nil }
+func (r passiveUsageRepo) GetByIDs(context.Context, []int64) ([]*Account, error) {
+	return []*Account{r.account}, nil
+}
+
 func TestAccountUsageService_GetUsageBatch_BestEffortByAccount(t *testing.T) {
-	t.Parallel()
-
-	resetAt := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
-
-	repo := &stubOpenAIAccountRepo{
-		accounts: []Account{
-			{
-				ID:       7001,
-				Platform: PlatformAnthropic,
-				Type:     AccountTypeOAuth,
-				Extra: map[string]any{
-					"passive_usage_7d_utilization": 0.62,
-				},
-			},
-			{
-				ID:       7002,
-				Platform: PlatformOpenAI,
-				Type:     AccountTypeOAuth,
-				Extra: map[string]any{
-					"codex_usage_updated_at":  time.Now().UTC().Format(time.RFC3339),
-					"codex_5h_used_percent":   18.0,
-					"codex_5h_reset_at":       resetAt.Format(time.RFC3339),
-					"codex_7d_used_percent":   34.0,
-					"codex_7d_reset_at":       resetAt.Add(24 * time.Hour).Format(time.RFC3339),
-					"workspace_id":            "org-test",
-					"chatgpt_account_id":      "acct-test",
-					"openai_snapshot_version": "test",
-				},
-			},
-			{
-				ID:       7003,
-				Platform: PlatformOpenAI,
-				Type:     AccountTypeAPIKey,
-			},
-		},
-	}
-
-	svc := &AccountUsageService{
-		accountRepo:  repo,
-		usageLogRepo: &usageBatchLogRepoStub{},
-		cache:        NewUsageCache(),
-	}
-
-	usageByAccount, errorsByAccount, err := svc.GetUsageBatch(context.Background(), []int64{7001, 7002, 7003, 7002}, false)
-	if err != nil {
-		t.Fatalf("GetUsageBatch() error = %v", err)
-	}
-
-	if usageByAccount[7001] == nil || usageByAccount[7001].Source != "passive" {
-		t.Fatalf("expected anthropic passive usage, got %#v", usageByAccount[7001])
-	}
-
-	if usageByAccount[7002] == nil || usageByAccount[7002].FiveHour == nil || usageByAccount[7002].FiveHour.Utilization != 18.0 {
-		t.Fatalf("expected openai snapshot usage, got %#v", usageByAccount[7002])
-	}
-
-	if !strings.Contains(strings.ToLower(errorsByAccount[7003]), "does not support usage query") {
-		t.Fatalf("expected API key account error to be preserved, got %q", errorsByAccount[7003])
-	}
-}
-
-// Model ClearError's persisted effect so this regression catches both the write
-// and mutations of the account returned by the repository.
-type usageErrorAccountRepo struct {
-	stubOpenAIAccountRepo
-	clearCalls int
-}
-
-func (r *usageErrorAccountRepo) ClearError(ctx context.Context, id int64) error {
-	r.clearCalls++
-	account, err := r.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	account.Status = StatusActive
-	account.ErrorMessage = ""
-	return nil
-}
-
-func TestAccountUsageService_OpenAIQueriesPreserveRefreshError(t *testing.T) {
-	for _, scenario := range []string{"cached_expired_access", "cached_valid_access_invalid_refresh", "failed_probe_missing_access", "probe_throttled"} {
-		for _, query := range []string{"usage", "usage_batch", "forced_usage_batch", "today", "today_batch"} {
-			t.Run(scenario+"/"+query, func(t *testing.T) {
-				const message = "Token refresh failed (non-retryable): refresh_token_invalidated"
-				account := Account{
-					ID: 7358, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
-					Status: StatusError, ErrorMessage: message,
-					Credentials: map[string]any{"refresh_token": "invalid-refresh-token"},
-				}
-				cache := NewUsageCache()
-				if strings.HasPrefix(scenario, "cached_") {
-					account.Credentials["access_token"] = "cached-access-token"
-					expiresAt := time.Now().Add(-time.Hour)
-					if scenario == "cached_valid_access_invalid_refresh" {
-						expiresAt = time.Now().Add(time.Hour)
-					}
-					account.Credentials["expires_at"] = expiresAt.Format(time.RFC3339)
-					account.Extra = map[string]any{"codex_5h_used_percent": 18.0, "codex_7d_used_percent": 34.0}
-				}
-				if scenario == "probe_throttled" {
-					cache.openAIProbeCache.Store(account.ID, time.Now())
-				}
-				// Forced requests take the probe path, but fail locally without
-				// credentials; no external network is needed for this regression.
-				if query == "forced_usage_batch" {
-					delete(account.Credentials, "access_token")
-				}
-				repo := &usageErrorAccountRepo{stubOpenAIAccountRepo: stubOpenAIAccountRepo{accounts: []Account{account}}}
-				svc := &AccountUsageService{accountRepo: repo, usageLogRepo: &usageBatchLogRepoStub{}, cache: cache}
-				ctx := context.Background()
-				switch query {
-				case "usage":
-					usage, err := svc.GetUsage(ctx, account.ID)
-					if err != nil || usage == nil {
-						t.Fatalf("GetUsage: usage=%v err=%v", usage, err)
-					}
-				case "usage_batch", "forced_usage_batch":
-					usage, failures, err := svc.GetUsageBatch(ctx, []int64{account.ID}, query == "forced_usage_batch")
-					if err != nil || len(failures) != 0 || usage[account.ID] == nil {
-						t.Fatalf("GetUsageBatch: usage=%v failures=%v err=%v", usage, failures, err)
-					}
-				case "today":
-					if _, err := svc.GetTodayStats(ctx, account.ID); err != nil {
-						t.Fatal(err)
-					}
-				case "today_batch":
-					if _, err := svc.GetTodayStatsBatch(ctx, []int64{account.ID}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				stored, err := repo.GetByID(ctx, account.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if repo.clearCalls != 0 || stored.Status != StatusError || stored.ErrorMessage != message {
-					t.Fatalf("query erased refresh error: clearCalls=%d status=%q error=%q", repo.clearCalls, stored.Status, stored.ErrorMessage)
-				}
-			})
-		}
-	}
+	ctx := context.Background()
+	observed := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	resetAt := observed.Add(2 * time.Hour)
+	account := &Account{ID: 7002, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusError, ErrorMessage: "refresh_token_invalidated", Extra: map[string]any{
+		"codex_usage_updated_at": observed.Format(time.RFC3339),
+		"codex_5h_used_percent":  18.0, "codex_5h_reset_at": resetAt.Format(time.RFC3339),
+		"codex_7d_used_percent": 34.0, "codex_7d_reset_at": resetAt.Add(24 * time.Hour).Format(time.RFC3339),
+	}}
+	svc := NewAccountUsageService(passiveUsageRepo{account: account}, &usageBatchLogRepoStub{}, nil)
+	byID, failures, err := svc.GetUsageBatch(ctx, []int64{7001, 7002, 7002})
+	require.NoError(t, err)
+	require.Len(t, byID, 1)
+	require.Equal(t, map[int64]string{7001: "Account not found"}, failures)
+	require.Equal(t, "passive", byID[7002].Source)
+	require.Equal(t, 18.0, byID[7002].FiveHour.Utilization)
+	require.Equal(t, 34.0, byID[7002].SevenDay.Utilization)
+	require.True(t, observed.Equal(*byID[7002].UpdatedAt))
+	current, err := svc.GetPassiveUsage(ctx, 7002)
+	require.NoError(t, err)
+	require.Equal(t, 18.0, current.FiveHour.Utilization)
+	require.Equal(t, StatusError, account.Status)
+	require.Equal(t, "refresh_token_invalidated", account.ErrorMessage)
 }

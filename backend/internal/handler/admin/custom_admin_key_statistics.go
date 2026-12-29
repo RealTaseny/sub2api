@@ -20,8 +20,8 @@ func scopedAccountResource(a *service.Account) adminaccess.Account {
 	return adminaccess.Account{ID: a.ID, GroupIDs: a.GroupIDs, Platform: a.Platform, Type: a.Type}
 }
 
-// 仅校验实际读取对象；上游凭证来自母账户时，母账户必须同时获授权。
-func scopedAuthorizedAccount(c *gin.Context, reader scopedAccountReader, id int64, action string, parent bool) (*service.Account, bool) {
+// 数据读取前校验账户、分组和操作类型。
+func scopedAuthorizedAccount(c *gin.Context, reader scopedAccountReader, id int64, action string) (*service.Account, bool) {
 	p := adminaccess.RestrictedFromContext(c.Request.Context())
 	if p == nil {
 		return nil, true
@@ -34,17 +34,6 @@ func scopedAuthorizedAccount(c *gin.Context, reader scopedAccountReader, id int6
 	if err != nil || a == nil || !p.Policy.AllowsAccount(action, scopedAccountResource(a)) {
 		response.Error(c, 404, "账户不存在")
 		return nil, false
-	}
-	if parent && a.IsShadow() {
-		if a.ParentAccountID == nil || *a.ParentAccountID == id {
-			response.Error(c, 404, "账户不存在")
-			return nil, false
-		}
-		source, err := reader.GetAccount(c.Request.Context(), *a.ParentAccountID)
-		if err != nil || source == nil || source.IsShadow() || !p.Policy.AllowsAccount(action, scopedAccountResource(source)) {
-			response.Error(c, 404, "账户不存在")
-			return nil, false
-		}
 	}
 	return a, true
 }
@@ -59,9 +48,6 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 		action = "accounts.usage.read"
 	case c.Request.Method == "POST" && path == "/today-stats/batch":
 		action = "accounts.stats.read"
-	case c.Request.Method == "GET" && path == "/:id/claude/reset-credits":
-		// 只开放查询；兑换接口不登记，也不在此分派。
-		action = "claude.resets.read"
 	case c.Request.Method == "POST" && path == "/usage/batch":
 		action = "accounts.usage.read"
 	default:
@@ -83,7 +69,7 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 			if slices.Contains(ids, id) {
 				continue
 			}
-			a, ok := scopedAuthorizedAccount(c, h.adminService, id, action, action == "accounts.usage.read")
+			a, ok := scopedAuthorizedAccount(c, h.adminService, id, action)
 			if !ok {
 				return true
 			}
@@ -104,7 +90,7 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 			response.Success(c, gin.H{"stats": stats})
 			return true
 		}
-		usage, errs, err := h.accountUsageService.GetUsageBatch(c.Request.Context(), ids, req.Force)
+		usage, errs, err := h.accountUsageService.GetUsageBatch(c.Request.Context(), ids)
 		if err != nil {
 			response.Error(c, 502, "账户额度查询失败")
 			return true
@@ -125,12 +111,8 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 		return true
 	}
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	a, ok := scopedAuthorizedAccount(c, h.adminService, id, action, action == "accounts.usage.read" || action == "claude.resets.read")
+	a, ok := scopedAuthorizedAccount(c, h.adminService, id, action)
 	if !ok {
-		return true
-	}
-	if action == "claude.resets.read" {
-		h.ClaudeResetCredits(c)
 		return true
 	}
 	if h.accountUsageService == nil {
@@ -148,13 +130,7 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 	case "/:id/stats":
 		h.GetStats(c)
 	case "/:id/usage":
-		var u *service.UsageInfo
-		var err error
-		if c.Query("source") == "passive" {
-			u, err = h.accountUsageService.GetPassiveUsage(c.Request.Context(), id)
-		} else {
-			u, err = h.accountUsageService.GetUsage(c.Request.Context(), id, c.Query("force") == "true")
-		}
+		u, err := h.accountUsageService.GetPassiveUsage(c.Request.Context(), id)
 		if err != nil || u == nil {
 			response.Error(c, 502, "账户额度查询失败")
 		} else {
@@ -176,65 +152,10 @@ func scopedUsageDTO(u *service.UsageInfo, p adminaccess.Policy, a *service.Accou
 		}
 		return &safe
 	}
-	out := gin.H{
-		"source":                    u.Source,
-		"updated_at":                u.UpdatedAt,
-		"five_hour":                 window(u.FiveHour),
-		"seven_day":                 window(u.SevenDay),
-		"seven_day_sonnet":          window(u.SevenDaySonnet),
-		"seven_day_fable":           window(u.SevenDayFable),
-		"gemini_shared_daily":       window(u.GeminiSharedDaily),
-		"gemini_pro_daily":          window(u.GeminiProDaily),
-		"gemini_flash_daily":        window(u.GeminiFlashDaily),
-		"gemini_shared_minute":      window(u.GeminiSharedMinute),
-		"gemini_pro_minute":         window(u.GeminiProMinute),
-		"gemini_flash_minute":       window(u.GeminiFlashMinute),
-		"thirty_day":                window(u.ThirtyDay),
-		"antigravity_quota":         u.AntigravityQuota,
-		"antigravity_quota_details": u.AntigravityQuotaDetails,
-		"ai_credits":                u.AICredits,
-		"grok_request_quota":        u.GrokRequestQuota,
-		"grok_token_quota":          u.GrokTokenQuota,
-		"grok_retry_after_seconds":  u.GrokRetryAfterSeconds,
-		"grok_quota_snapshot_state": u.GrokQuotaSnapshotState,
-		"grok_free_token_limit":     u.GrokFreeTokenLimit,
-		"needs_reauth":              u.NeedsReauth,
-		"needs_verify":              u.NeedsVerify,
-		"is_banned":                 u.IsBanned,
-		"is_forbidden":              u.IsForbidden,
+	return gin.H{
+		"source":     u.Source,
+		"updated_at": u.UpdatedAt,
+		"five_hour":  window(u.FiveHour),
+		"seven_day":  window(u.SevenDay),
 	}
-	if p.AllowsAccount("accounts.identity.read", scopedAccountResource(a)) {
-		out["subscription_tier"] = u.SubscriptionTier
-		out["subscription_tier_raw"] = u.SubscriptionTierRaw
-	}
-
-	if u.GrokBilling != nil {
-		billing := *u.GrokBilling
-		if !p.AllowsAccount("accounts.identity.read", scopedAccountResource(a)) {
-			billing.Plan = ""
-			billing.TopUpMethod = ""
-			billing.IsUnifiedBillingUser = false
-		}
-		if !stats {
-			billing.UsedCents = nil
-			billing.IncludedUsedCents = nil
-			billing.MonthlyUsed = nil
-			billing.OnDemandUsed = nil
-		}
-		out["grok_billing"] = &billing
-	}
-	if stats {
-		out["grok_local_usage"] = u.GrokLocalUsage
-		out["grok_local_usage_24h"] = u.GrokLocalUsage24h
-		out["grok_local_usage_7d"] = u.GrokLocalUsage7d
-		out["grok_local_usage_monthly"] = u.GrokLocalUsageMonthly
-	}
-	if u.Error != "" {
-		out["error"] = "上游额度查询失败"
-	}
-	switch u.ErrorCode {
-	case "forbidden", "unauthenticated", "rate_limited", "network_error":
-		out["error_code"] = u.ErrorCode
-	}
-	return out
 }

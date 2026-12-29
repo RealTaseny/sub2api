@@ -20,26 +20,10 @@ type promptAuditOrderCase struct {
 
 func TestPromptAuditGatePrecedesAccountBillingAndUpstreamSideEffects(t *testing.T) {
 	tests := []promptAuditOrderCase{
-		{file: "gateway_handler.go", function: "Messages", auditToken: "checkSecurityAudit"},
-		{file: "gateway_handler_chat_completions.go", function: "ChatCompletions", auditToken: "checkSecurityAudit"},
-		{file: "gateway_handler_responses.go", function: "Responses", auditToken: "checkSecurityAudit"},
-		{file: "gemini_v1beta_handler.go", function: "GeminiV1BetaModels", auditToken: "checkSecurityAudit"},
-		{file: "gemini_cached_contents_handler.go", function: "GeminiCachedContentsCreate", auditToken: "checkSecurityAudit"},
-		{file: "openai_gateway_handler.go", function: "Responses", auditToken: "checkSecurityAudit"},
-		{file: "openai_gateway_handler.go", function: "Messages", auditToken: "checkSecurityAudit"},
-		{file: "openai_chat_completions.go", function: "ChatCompletions", auditToken: "checkSecurityAudit"},
-		{file: "openai_images.go", function: "Images", auditToken: "checkSecurityAudit"},
-		{file: "grok_media.go", function: "handleGrokMedia", auditToken: "checkSecurityAudit"},
-		{file: "openai_embeddings.go", function: "Embeddings", auditToken: "checkSecurityAudit"},
-		{file: "openai_alpha_search.go", function: "AlphaSearch", auditToken: "checkSecurityAudit"},
-		{file: "image_task_handler.go", function: "Submit", auditToken: "checkSecurityAuditBeforeSubmit"},
-		{file: "batch_image_handler.go", function: "Submit", auditToken: "checkSecurityAuditBeforeSubmit"},
+		{file: "openai_inference.go", function: "inference", auditToken: "checkSecurityAudit"},
 	}
-	sideEffectTokens := []string{
-		"CheckBillingEligibility(", "SelectAccount", ".Forward", "acquireResponsesUserSlot(",
-		"AcquireUserSlot", "TryAcquireUserSlot", "acquireImageGenerationSlot(",
-		"h.tasks.Create(", "h.service.Submit(",
-	}
+	sideEffectTokens := []string{"CheckBillingEligibility(", "AcquireUserSlot", "h.attempt(", ".ForwardSIWC("}
+
 	for _, tt := range tests {
 		t.Run(tt.file+"/"+tt.function, func(t *testing.T) {
 			functionSource := stripGoComments(goFunctionSource(t, tt.file, tt.function))

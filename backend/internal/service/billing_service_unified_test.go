@@ -15,12 +15,12 @@ import (
 // CalculateCostUnified
 // ---------------------------------------------------------------------------
 
-func TestCalculateCostUnified_NilResolver_FallsBackToOldPath(t *testing.T) {
+func TestCalculateCostUnified_NoResolverUsesCatalog(t *testing.T) {
 	svc := newTestBillingService()
 
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500}
 	input := CostInput{
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         tokens,
 		RateMultiplier: 1.0,
 		Resolver:       nil, // no resolver
@@ -29,12 +29,11 @@ func TestCalculateCostUnified_NilResolver_FallsBackToOldPath(t *testing.T) {
 	require.NoError(t, err)
 
 	// Should match the old-path result exactly
-	expected, err := svc.calculateCostInternal("claude-sonnet-4", tokens, 1.0, "", nil)
+	expected, err := svc.calculateCostInternal("gpt-test-card", tokens, 1.0, "", nil)
 	require.NoError(t, err)
 	require.InDelta(t, expected.TotalCost, cost.TotalCost, 1e-10)
 	require.InDelta(t, expected.ActualCost, cost.ActualCost, 1e-10)
-	// BillingMode is NOT set by old path through CalculateCostUnified (resolver == nil)
-	require.Empty(t, cost.BillingMode)
+	require.Equal(t, string(BillingModeToken), cost.BillingMode)
 }
 
 func TestCalculateCostUnified_TokenMode(t *testing.T) {
@@ -44,7 +43,7 @@ func TestCalculateCostUnified_TokenMode(t *testing.T) {
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500}
 	input := CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         tokens,
 		RateMultiplier: 1.5,
 		Resolver:       resolver,
@@ -67,7 +66,7 @@ func TestCalculateCostUnified_TokenModeAppliesRateMultiplierToImageTokens(t *tes
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 600, ImageOutputTokens: 100}
 	cost, err := bs.CalculateCostUnified(CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         tokens,
 		RateMultiplier: 3.0,
 		Resolver:       resolver,
@@ -86,7 +85,7 @@ func TestCalculateCostUnified_PerRequestMode(t *testing.T) {
 	// Set up a ChannelService with a per-request pricing channel
 	cs := newTestChannelServiceWithCache(t, &channelCache{
 		pricingByGroupModel: map[channelModelKey]*ChannelModelPricing{
-			{groupID: 1, model: "claude-sonnet-4"}: {
+			{groupID: 1, model: "gpt-test-card"}: {
 				BillingMode:     BillingModePerRequest,
 				PerRequestPrice: testPtrFloat64(0.05),
 			},
@@ -107,7 +106,7 @@ func TestCalculateCostUnified_PerRequestMode(t *testing.T) {
 
 	input := CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		GroupID:        &groupID,
 		Tokens:         UsageTokens{InputTokens: 100, OutputTokens: 50},
 		RequestCount:   3,
@@ -123,50 +122,6 @@ func TestCalculateCostUnified_PerRequestMode(t *testing.T) {
 	// ActualCost = 0.15 * 2.0 = 0.30
 	require.InDelta(t, 0.30, cost.ActualCost, 1e-10)
 	require.Equal(t, string(BillingModePerRequest), cost.BillingMode)
-}
-
-func TestCalculateCostUnified_ImageMode(t *testing.T) {
-	cs := newTestChannelServiceWithCache(t, &channelCache{
-		pricingByGroupModel: map[channelModelKey]*ChannelModelPricing{
-			{groupID: 2, model: "gemini-image"}: {
-				BillingMode:     BillingModeImage,
-				PerRequestPrice: testPtrFloat64(0.10),
-			},
-		},
-		channelByGroupID: map[int64]*Channel{
-			2: {ID: 2, Status: StatusActive},
-		},
-		groupPlatform:           map[int64]string{2: ""},
-		wildcardByGroupPlatform: map[channelGroupPlatformKey][]*wildcardPricingEntry{},
-		mappingByGroupModel:     map[channelModelKey]string{},
-		wildcardMappingByGP:     map[channelGroupPlatformKey][]*wildcardMappingEntry{},
-		byID:                    map[int64]*Channel{},
-	})
-
-	bs := &BillingService{
-		cfg:            &config.Config{},
-		fallbackPrices: map[string]*ModelPricing{},
-	}
-	resolver := NewModelPricingResolver(cs, bs)
-	groupID := int64(2)
-
-	input := CostInput{
-		Ctx:            context.Background(),
-		Model:          "gemini-image",
-		GroupID:        &groupID,
-		Tokens:         UsageTokens{},
-		RequestCount:   2,
-		RateMultiplier: 1.0,
-		Resolver:       resolver,
-	}
-	cost, err := bs.CalculateCostUnified(input)
-	require.NoError(t, err)
-	require.NotNil(t, cost)
-
-	// 2 * $0.10 = $0.20
-	require.InDelta(t, 0.20, cost.TotalCost, 1e-10)
-	require.InDelta(t, 0.20, cost.ActualCost, 1e-10)
-	require.Equal(t, string(BillingModeImage), cost.BillingMode)
 }
 
 func channelTimeResolvedForTest(base *ModelPricing, intervals []PricingInterval) *ResolvedPricing {
@@ -327,7 +282,7 @@ func TestCalculateCostUnified_RateMultiplierZeroProducesZero(t *testing.T) {
 
 	cost, err := bs.CalculateCostUnified(CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         tokens,
 		RateMultiplier: 0,
 		Resolver:       resolver,
@@ -347,7 +302,7 @@ func TestCalculateCostUnified_NegativeRateMultiplierClampedToZero(t *testing.T) 
 
 	cost, err := bs.CalculateCostUnified(CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         tokens,
 		RateMultiplier: -5.0,
 		Resolver:       resolver,
@@ -363,7 +318,7 @@ func TestCalculateCostUnified_BillingModeFieldFilled(t *testing.T) {
 
 	cost, err := bs.CalculateCostUnified(CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         UsageTokens{InputTokens: 100},
 		RateMultiplier: 1.0,
 		Resolver:       resolver,
@@ -384,7 +339,7 @@ func TestCalculateCostUnified_UsesPreResolvedPricing(t *testing.T) {
 
 	cost, err := bs.CalculateCostUnified(CostInput{
 		Ctx:            context.Background(),
-		Model:          "claude-sonnet-4",
+		Model:          "gpt-test-card",
 		Tokens:         UsageTokens{InputTokens: 100},
 		RequestCount:   2,
 		RateMultiplier: 1.0,

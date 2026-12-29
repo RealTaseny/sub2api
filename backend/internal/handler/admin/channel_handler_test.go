@@ -56,7 +56,7 @@ func TestChannelToResponse_FullChannel(t *testing.T) {
 			},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"claude-3-haiku": "claude-haiku-3"},
+			"openai": {"gpt-3-haiku": "gpt-mini-3"},
 		},
 	}
 
@@ -74,7 +74,7 @@ func TestChannelToResponse_FullChannel(t *testing.T) {
 
 	// model mapping
 	require.Len(t, resp.ModelMapping, 1)
-	require.Equal(t, "claude-haiku-3", resp.ModelMapping["anthropic"]["claude-3-haiku"])
+	require.Equal(t, "gpt-mini-3", resp.ModelMapping["openai"]["gpt-3-haiku"])
 
 	// pricing
 	require.Len(t, resp.ModelPricing, 1)
@@ -103,7 +103,7 @@ func TestChannelToResponse_EmptyDefaults(t *testing.T) {
 		ModelMapping:       nil,
 		ModelPricing: []service.ChannelModelPricing{
 			{
-				Platform:    "",
+				Platform:    "openai",
 				BillingMode: "",
 				Models:      []string{"m1"},
 			},
@@ -121,7 +121,7 @@ func TestChannelToResponse_EmptyDefaults(t *testing.T) {
 	require.Empty(t, resp.ModelMapping)
 
 	require.Len(t, resp.ModelPricing, 1)
-	require.Equal(t, "anthropic", resp.ModelPricing[0].Platform)
+	require.Equal(t, "openai", resp.ModelPricing[0].Platform)
 	require.Equal(t, "token", resp.ModelPricing[0].BillingMode)
 }
 
@@ -229,8 +229,8 @@ func TestChannelToResponse_MultipleEntries(t *testing.T) {
 		ModelPricing: []service.ChannelModelPricing{
 			{
 				ID:          1,
-				Platform:    "anthropic",
-				Models:      []string{"claude-sonnet-4"},
+				Platform:    "openai",
+				Models:      []string{"gpt-small-4"},
 				BillingMode: service.BillingModeToken,
 				InputPrice:  float64Ptr(0.003),
 				OutputPrice: float64Ptr(0.015),
@@ -244,9 +244,9 @@ func TestChannelToResponse_MultipleEntries(t *testing.T) {
 			},
 			{
 				ID:               3,
-				Platform:         "gemini",
-				Models:           []string{"gemini-2.5-pro"},
-				BillingMode:      service.BillingModeImage,
+				Platform:         "openai",
+				Models:           []string{"gpt-5.4-mini"},
+				BillingMode:      service.BillingModeToken,
 				ImageOutputPrice: float64Ptr(0.05),
 				PerRequestPrice:  float64Ptr(0.2),
 			},
@@ -257,8 +257,8 @@ func TestChannelToResponse_MultipleEntries(t *testing.T) {
 	require.Len(t, resp.ModelPricing, 3)
 
 	require.Equal(t, int64(1), resp.ModelPricing[0].ID)
-	require.Equal(t, "anthropic", resp.ModelPricing[0].Platform)
-	require.Equal(t, []string{"claude-sonnet-4"}, resp.ModelPricing[0].Models)
+	require.Equal(t, "openai", resp.ModelPricing[0].Platform)
+	require.Equal(t, []string{"gpt-small-4"}, resp.ModelPricing[0].Models)
 	require.Equal(t, "token", resp.ModelPricing[0].BillingMode)
 
 	require.Equal(t, int64(2), resp.ModelPricing[1].ID)
@@ -267,9 +267,9 @@ func TestChannelToResponse_MultipleEntries(t *testing.T) {
 	require.Equal(t, "per_request", resp.ModelPricing[1].BillingMode)
 
 	require.Equal(t, int64(3), resp.ModelPricing[2].ID)
-	require.Equal(t, "gemini", resp.ModelPricing[2].Platform)
-	require.Equal(t, []string{"gemini-2.5-pro"}, resp.ModelPricing[2].Models)
-	require.Equal(t, "image", resp.ModelPricing[2].BillingMode)
+	require.Equal(t, "openai", resp.ModelPricing[2].Platform)
+	require.Equal(t, []string{"gpt-5.4-mini"}, resp.ModelPricing[2].Models)
+	require.Equal(t, "token", resp.ModelPricing[2].BillingMode)
 	require.Equal(t, float64Ptr(0.05), resp.ModelPricing[2].ImageOutputPrice)
 }
 
@@ -589,7 +589,7 @@ func TestSyncPricingModels_ValidPlatform_EmptyService(t *testing.T) {
 	svc := service.NewPricingService(nil, nil)
 	router := setupSyncPricingModelsRouter(svc)
 
-	for _, platform := range []string{"anthropic", "openai", "gemini", "antigravity", "grok", "kimi", "zhipu", "deepseek", "minimax", "typesafe"} {
+	for _, platform := range []string{"openai", "OpenAI"} {
 		req := httptest.NewRequest(http.MethodGet, "/channels/pricing/sync-models?platform="+platform, nil)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -606,32 +606,14 @@ func TestSyncPricingModels_ValidPlatform_EmptyService(t *testing.T) {
 	}
 }
 
-// C24：ollama_cloud 故意不进 platformToLiteLLMProvider（LiteLLM 目录无 ollama
-// 条目，加映射只会返回空列表 = 静默空池），必须保持 400 UNSUPPORTED_PLATFORM；
-// 其余平台不受影响。
-func TestSyncPricingModels_OllamaCloudUnsupported(t *testing.T) {
-	svc := service.NewPricingService(nil, nil)
-	router := setupSyncPricingModelsRouter(svc)
-
-	req := httptest.NewRequest(http.MethodGet, "/channels/pricing/sync-models?platform="+service.PlatformOllamaCloud, nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusBadRequest, w.Code)
-	var body struct {
-		Code   int    `json:"code"`
-		Reason string `json:"reason"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	require.Equal(t, http.StatusBadRequest, body.Code)
-	require.Equal(t, "UNSUPPORTED_PLATFORM", body.Reason)
-
-	// 非回归：其它平台照常 200。
-	for _, platform := range []string{"anthropic", "openai", service.PlatformOpenCodeGo} {
+func TestSyncPricingModels_RetiredPlatformRejected(t *testing.T) {
+	router := setupSyncPricingModelsRouter(service.NewPricingService(nil, nil))
+	for _, platform := range []string{"retired", "composite", "anthropic", "gemini"} {
 		req := httptest.NewRequest(http.MethodGet, "/channels/pricing/sync-models?platform="+platform, nil)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
-		require.Equal(t, http.StatusOK, w.Code, "platform=%s", platform)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		require.Contains(t, w.Body.String(), "UNSUPPORTED_PLATFORM")
 	}
 }
 
@@ -643,32 +625,24 @@ func setupModelDefaultPricingRouter() *gin.Engine {
 	return router
 }
 
-func TestGetModelDefaultPricing_ReturnsFable51CacheTTLs(t *testing.T) {
+func TestGetModelDefaultPricing_UnknownVariantDoesNotInheritPrice(t *testing.T) {
 	router := setupModelDefaultPricingRouter()
-	req := httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model=claude-fable-5-1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model=gpt-5.4-unknown-model", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
-
 	require.Equal(t, http.StatusOK, w.Code)
 	var body struct {
 		Data struct {
-			Found                      bool               `json:"found"`
-			CacheWritePrice            float64            `json:"cache_write_price"`
-			CacheWrite1hPrice          *float64           `json:"cache_write_1h_price"`
-			ReasoningEffortMultipliers map[string]float64 `json:"reasoning_effort_multipliers"`
+			Found bool `json:"found"`
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	require.True(t, body.Data.Found)
-	require.InDelta(t, 12.5e-6, body.Data.CacheWritePrice, 1e-12)
-	require.NotNil(t, body.Data.CacheWrite1hPrice)
-	require.InDelta(t, 20e-6, *body.Data.CacheWrite1hPrice, 1e-12)
-	require.Empty(t, body.Data.ReasoningEffortMultipliers)
+	require.False(t, body.Data.Found)
 }
 
 func TestGetModelDefaultPricing_OmitsUnsupportedCache1hPrice(t *testing.T) {
 	router := setupModelDefaultPricingRouter()
-	req := httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model=claude-sonnet-4", nil)
+	req := httptest.NewRequest(http.MethodGet, "/channels/model-pricing?model=gpt-5.4", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 

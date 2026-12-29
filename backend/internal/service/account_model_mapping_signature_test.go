@@ -32,36 +32,36 @@ func TestModelMappingSignature_IndependentOfInsertionOrder(t *testing.T) {
 
 func TestModelMappingSignature_DetectsContentChanges(t *testing.T) {
 	base := map[string]any{
-		"claude-sonnet": "sonnet-a",
-		"claude-opus":   "opus-a",
-		"gpt-5":         "gpt-5-upstream",
+		"gpt-a": "sonnet-a",
+		"gpt-b": "opus-a",
+		"gpt-5": "gpt-5-upstream",
 	}
 	baseSig := modelMappingSignature(base)
 
 	cases := map[string]map[string]any{
 		"value changed": {
-			"claude-sonnet": "sonnet-b",
-			"claude-opus":   "opus-a",
-			"gpt-5":         "gpt-5-upstream",
+			"gpt-a": "sonnet-b",
+			"gpt-b": "opus-a",
+			"gpt-5": "gpt-5-upstream",
 		},
 		"key renamed": {
-			"claude-sonnet-x": "sonnet-a",
-			"claude-opus":     "opus-a",
-			"gpt-5":           "gpt-5-upstream",
+			"gpt-a-x": "sonnet-a",
+			"gpt-b":   "opus-a",
+			"gpt-5":   "gpt-5-upstream",
 		},
 		"values swapped between keys": {
-			"claude-sonnet": "opus-a",
-			"claude-opus":   "sonnet-a",
-			"gpt-5":         "gpt-5-upstream",
+			"gpt-a": "opus-a",
+			"gpt-b": "sonnet-a",
+			"gpt-5": "gpt-5-upstream",
 		},
 		"string value replaced by non-string": {
-			"claude-sonnet": 1,
-			"claude-opus":   "opus-a",
-			"gpt-5":         "gpt-5-upstream",
+			"gpt-a": 1,
+			"gpt-b": "opus-a",
+			"gpt-5": "gpt-5-upstream",
 		},
 		"entry removed": {
-			"claude-sonnet": "sonnet-a",
-			"claude-opus":   "opus-a",
+			"gpt-a": "sonnet-a",
+			"gpt-b": "opus-a",
 		},
 	}
 	for name, changed := range cases {
@@ -82,10 +82,10 @@ func TestModelMappingSignature_EmptyIsZero(t *testing.T) {
 
 func TestModelMappingSignature_DoesNotAllocate(t *testing.T) {
 	mapping := map[string]any{
-		"claude-sonnet": "sonnet-a",
-		"claude-opus":   "opus-a",
-		"gpt-5":         "gpt-5-upstream",
-		"non-string":    3.14,
+		"gpt-a":      "sonnet-a",
+		"gpt-b":      "opus-a",
+		"gpt-5":      "gpt-5-upstream",
+		"non-string": 3.14,
 	}
 	var sink uint64
 	allocs := testing.AllocsPerRun(1000, func() {

@@ -24,14 +24,14 @@ func newTokenCostTestEnv(t *testing.T, groupPlatform string, pricing []ChannelMo
 		},
 	}
 	cs := NewChannelService(repo, nil, nil, nil, nil)
-	bs := NewBillingService(&config.Config{}, catalog)
+	bs := newBillingServiceWithTestCard(catalog)
 	return bs, NewModelPricingResolver(cs, bs)
 }
 
-// geminiCatalogStub 无阶梯字段的 gemini 目录条目（用于验证"无数据即无阶梯"）。
-func geminiCatalogStub() *PricingService {
+// customPriceCatalogStub 无阶梯字段的目录条目（用于验证"无数据即无阶梯"）。
+func customPriceCatalogStub() *PricingService {
 	return newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
-		"gemini-2.5-pro": {
+		"gpt-test-long": {
 			Mode:                    "chat",
 			InputCostPerToken:       1.25e-6,
 			OutputCostPerToken:      10e-6,
@@ -40,11 +40,11 @@ func geminiCatalogStub() *PricingService {
 	})
 }
 
-// geminiLadderCatalogJSON 镜像真实目录的 gemini-2.5-pro 条目（含 cache_creation 基础价修正后的
+// customLadderCatalogJSON 镜像真实目录的 gpt-test-long 条目（含 cache_creation 基础价修正后的
 // 数值）：above_200k 绝对价由解析层折算成 200K 阈值 + 输入 ×2 / 输出 ×1.5；cache 侧 above 档
-// 恰为基础价 × 输入倍率（缓存写入按标准输入价，Google 对缓存写入不另收费）。
-const geminiLadderCatalogJSON = `{
-	"gemini-2.5-pro": {"litellm_provider": "vertex_ai-language-models", "mode": "chat",
+// 恰为基础价 × 输入倍率。
+const customLadderCatalogJSON = `{
+	"gpt-test-long": {"litellm_provider": "openai", "mode": "chat",
 		"input_cost_per_token": 1.25e-06, "output_cost_per_token": 1e-05,
 		"cache_read_input_token_cost": 1.25e-07,
 		"cache_creation_input_token_cost": 1.25e-06,
@@ -54,26 +54,26 @@ const geminiLadderCatalogJSON = `{
 		"cache_creation_input_token_cost_above_200k_tokens": 2.5e-06}
 }`
 
-func geminiLadderCatalogStub(t *testing.T) *PricingService {
+func customLadderCatalogStub(t *testing.T) *PricingService {
 	t.Helper()
-	return newStubPricingServiceFromJSON(t, geminiLadderCatalogJSON)
+	return newStubPricingServiceFromJSON(t, customLadderCatalogJSON)
 }
 
 // 渠道平价之上叠加目录阶梯：与分组价卡/OpenAI 渠道价的既有语义一致，
 // 超阈值整单按渠道价 × 目录倍率。
 func TestCalculateTokenCostForRequest_ChannelFlatPriceStacksCatalogLadder(t *testing.T) {
-	bs, resolver := newTokenCostTestEnv(t, PlatformGemini, []ChannelModelPricing{{
-		Platform: PlatformGemini, Models: []string{"gemini-2.5-pro"}, BillingMode: BillingModeToken,
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
+		Platform: PlatformOpenAI, Models: []string{"gpt-test-long"}, BillingMode: BillingModeToken,
 		InputPrice: testPtrFloat64(10e-6), OutputPrice: testPtrFloat64(40e-6),
-	}}, geminiLadderCatalogStub(t))
-	group := &Group{ID: 100, Platform: PlatformGemini, LongContextPricingEnabled: true}
+	}}, customLadderCatalogStub(t))
+	group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true}
 	gid := group.ID
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gemini-2.5-pro", GroupID: &gid, Group: group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-long", GroupID: &gid, Group: group})
 	require.Equal(t, PricingSourceChannel, resolved.Source)
 
 	tokens := UsageTokens{InputTokens: 300000, OutputTokens: 1000}
 	got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Ctx: context.Background(), Model: "gemini-2.5-pro", Group: group, Tokens: tokens, RateMultiplier: 1,
+		Ctx: context.Background(), Model: "gpt-test-long", Group: group, Tokens: tokens, RateMultiplier: 1,
 		Resolver: resolver, Resolved: resolved,
 	})
 	require.NoError(t, err)
@@ -84,19 +84,19 @@ func TestCalculateTokenCostForRequest_ChannelFlatPriceStacksCatalogLadder(t *tes
 
 // 渠道配置了定价区间时以渠道区间为准：目录阶梯（倍率）不再叠加。
 func TestCalculateTokenCostForRequest_ChannelIntervalsOverrideCatalogLadder(t *testing.T) {
-	bs, resolver := newTokenCostTestEnv(t, PlatformGemini, []ChannelModelPricing{{
-		Platform: PlatformGemini, Models: []string{"gemini-2.5-pro"}, BillingMode: BillingModeToken,
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
+		Platform: PlatformOpenAI, Models: []string{"gpt-test-long"}, BillingMode: BillingModeToken,
 		Intervals: []PricingInterval{{MinTokens: 0, InputPrice: testPtrFloat64(10e-6), OutputPrice: testPtrFloat64(40e-6)}},
-	}}, geminiLadderCatalogStub(t))
-	group := &Group{ID: 100, Platform: PlatformGemini, LongContextPricingEnabled: true}
+	}}, customLadderCatalogStub(t))
+	group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true}
 	gid := group.ID
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gemini-2.5-pro", GroupID: &gid, Group: group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-long", GroupID: &gid, Group: group})
 	require.Equal(t, PricingSourceChannel, resolved.Source)
 	require.NotEmpty(t, resolved.Intervals)
 
 	tokens := UsageTokens{InputTokens: 300000, OutputTokens: 1000}
 	got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Ctx: context.Background(), Model: "gemini-2.5-pro", Group: group, Tokens: tokens, RateMultiplier: 1,
+		Ctx: context.Background(), Model: "gpt-test-long", Group: group, Tokens: tokens, RateMultiplier: 1,
 		Resolver: resolver, Resolved: resolved,
 	})
 	require.NoError(t, err)
@@ -107,17 +107,17 @@ func TestCalculateTokenCostForRequest_ChannelIntervalsOverrideCatalogLadder(t *t
 
 // 目录阶梯跟随分组长上下文开关；开启时为整单换档（输入 ×2、输出 ×1.5）。
 func TestCalculateTokenCostForRequest_CatalogLadderFollowsGroupToggle(t *testing.T) {
-	bs, resolver := newTokenCostTestEnv(t, PlatformGemini, nil, geminiLadderCatalogStub(t))
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, nil, customLadderCatalogStub(t))
 	tokens := UsageTokens{InputTokens: 300000, OutputTokens: 1000}
 
 	for _, enabled := range []bool{true, false} {
-		group := &Group{ID: 100, Platform: PlatformGemini, LongContextPricingEnabled: enabled}
+		group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: enabled}
 		gid := group.ID
-		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gemini-2.5-pro", GroupID: &gid, Group: group})
+		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-long", GroupID: &gid, Group: group})
 		require.Equal(t, PricingSourceLiteLLM, resolved.Source)
 
 		got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-			Ctx: context.Background(), Model: "gemini-2.5-pro", Group: group, Tokens: tokens, RateMultiplier: 1,
+			Ctx: context.Background(), Model: "gpt-test-long", Group: group, Tokens: tokens, RateMultiplier: 1,
 			Resolver: resolver, Resolved: resolved,
 		})
 		require.NoError(t, err)
@@ -134,16 +134,16 @@ func TestCalculateTokenCostForRequest_CatalogLadderFollowsGroupToggle(t *testing
 
 // 目录阶梯对缓存分项同样生效：cache_read / cache_creation 随输入倍率整单换档，
 // 阈值判定计入全部输入侧 token（input + cache_creation + cache_read）。
-func TestCalculateTokenCostForRequest_GeminiLadderAppliesToCacheItems(t *testing.T) {
-	bs, resolver := newTokenCostTestEnv(t, PlatformGemini, nil, geminiLadderCatalogStub(t))
-	group := &Group{ID: 100, Platform: PlatformGemini, LongContextPricingEnabled: true}
+func TestCalculateTokenCostForRequest_CatalogLadderAppliesToCacheItems(t *testing.T) {
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, nil, customLadderCatalogStub(t))
+	group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true}
 	gid := group.ID
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gemini-2.5-pro", GroupID: &gid, Group: group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-long", GroupID: &gid, Group: group})
 	require.Equal(t, PricingSourceLiteLLM, resolved.Source)
 
 	calc := func(tokens UsageTokens) *CostBreakdown {
 		got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-			Ctx: context.Background(), Model: "gemini-2.5-pro", Group: group, Tokens: tokens, RateMultiplier: 1,
+			Ctx: context.Background(), Model: "gpt-test-long", Group: group, Tokens: tokens, RateMultiplier: 1,
 			Resolver: resolver, Resolved: resolved,
 		})
 		require.NoError(t, err)
@@ -169,14 +169,14 @@ func TestCalculateTokenCostForRequest_GeminiLadderAppliesToCacheItems(t *testing
 
 // 目录条目没有阶梯字段时，开关开启也不产生阶梯。
 func TestCalculateTokenCostForRequest_NoLadderFieldsMeansNoLadder(t *testing.T) {
-	bs, resolver := newTokenCostTestEnv(t, PlatformGemini, nil, geminiCatalogStub())
-	group := &Group{ID: 100, Platform: PlatformGemini, LongContextPricingEnabled: true}
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, nil, customPriceCatalogStub())
+	group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true}
 	gid := group.ID
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gemini-2.5-pro", GroupID: &gid, Group: group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-long", GroupID: &gid, Group: group})
 
 	tokens := UsageTokens{InputTokens: 300000, OutputTokens: 1000}
 	got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Ctx: context.Background(), Model: "gemini-2.5-pro", Group: group, Tokens: tokens, RateMultiplier: 1,
+		Ctx: context.Background(), Model: "gpt-test-long", Group: group, Tokens: tokens, RateMultiplier: 1,
 		Resolver: resolver, Resolved: resolved,
 	})
 	require.NoError(t, err)
@@ -207,25 +207,26 @@ func TestCalculateTokenCostForRequest_BuiltInPricingUsesUnifiedPath(t *testing.T
 	require.True(t, got.LongContextBillingApplied)
 }
 
-func TestCalculateTokenCostForRequest_NoResolverFallsBackToCatalog(t *testing.T) {
+func TestCalculateTokenCostForRequest_NoResolverUsesCatalog(t *testing.T) {
 	bs := NewBillingService(&config.Config{}, nil)
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 10}
 	got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{Model: "gpt-5.4", Tokens: tokens, RateMultiplier: 1})
 	require.NoError(t, err)
 	want, err := bs.CalculateCost("gpt-5.4", tokens, 1)
 	require.NoError(t, err)
+	want.BillingMode = string(BillingModeToken)
 	require.Equal(t, want, got)
 }
 
-func TestCalculateTokenCostForRequest_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
+func TestCalculateTokenCostForRequest_NoImplicitReasoningMultiplier(t *testing.T) {
 	bs := NewBillingService(&config.Config{}, nil)
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 10}
 	standard, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Model: "claude-fable-5-1", Tokens: tokens, RateMultiplier: 1, ReasoningEffort: "xhigh",
+		Model: "gpt-5.4", Tokens: tokens, RateMultiplier: 1, ReasoningEffort: "xhigh",
 	})
 	require.NoError(t, err)
 	max, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Model: "claude-fable-5-1", Tokens: tokens, RateMultiplier: 1, ReasoningEffort: "max",
+		Model: "gpt-5.4", Tokens: tokens, RateMultiplier: 1, ReasoningEffort: "max",
 	})
 	require.NoError(t, err)
 	require.Equal(t, standard, max)
@@ -233,17 +234,17 @@ func TestCalculateTokenCostForRequest_Fable51HasNoImplicitReasoningMultiplier(t 
 
 func TestCalculateTokenCostForRequest_ChannelConfiguresReasoningEffortMultiplier(t *testing.T) {
 	configured := 1.5
-	bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, []ChannelModelPricing{{
-		Platform: PlatformAnthropic, Models: []string{"claude-fable-5-1"}, BillingMode: BillingModeToken,
+	bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
+		Platform: PlatformOpenAI, Models: []string{"gpt-5.4"}, BillingMode: BillingModeToken,
 		InputPrice: testPtrFloat64(10e-6), OutputPrice: testPtrFloat64(50e-6),
 		ReasoningEffortMultipliers: map[string]float64{"max": configured},
 	}}, nil)
-	group := &Group{ID: 100, Platform: PlatformAnthropic}
+	group := &Group{ID: 100, Platform: PlatformOpenAI}
 	gid := group.ID
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "claude-fable-5-1", GroupID: &gid, Group: group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-5.4", GroupID: &gid, Group: group})
 
 	got, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-		Ctx: context.Background(), Model: "claude-fable-5-1", Group: group,
+		Ctx: context.Background(), Model: "gpt-5.4", Group: group,
 		Tokens: UsageTokens{InputTokens: 1000}, RateMultiplier: 1, ReasoningEffort: "max",
 		Resolver: resolver, Resolved: resolved,
 	})

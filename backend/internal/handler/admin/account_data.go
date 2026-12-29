@@ -7,11 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"log/slog"
+	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -30,9 +28,8 @@ type DataPayload struct {
 	ExportedAt string        `json:"exported_at"`
 	Proxies    []DataProxy   `json:"proxies"`
 	Accounts   []DataAccount `json:"accounts"`
-	// SkippedShadows 记录导出时被排除的 spark 影子账号数量(见 ExportData)。仅作可见性提示,
-	// 导入侧忽略该字段;omitempty 保持向后兼容。
-	SkippedShadows int `json:"skipped_shadows,omitempty"`
+	// Records without a restorable SIWC grant are omitted from the backup.
+	SkippedAccounts int `json:"skipped_accounts,omitempty"`
 }
 
 type DataProxy struct {
@@ -50,13 +47,8 @@ type DataProxy struct {
 	ExpiryWarnDays  int    `json:"expiry_warn_days,omitempty"`
 }
 
-// DataAccount 是管理员显式备份导出使用的账号结构，故意不走 dto.Account 的脱敏路径，
-// Credentials 原文返回。这是"管理员备份"这一显式行为的一部分；如未来需要导出脱敏版本，
-// 应新增独立结构而非修改这里。
-// 注意:本结构不含 parent_account_id/quota_dimension——spark 影子账号在 ExportData 处被显式
-// 排除(影子不持凭据、通用凭据型导入强制 credentials 非空无法重建父子链接),不在此表达。
-// 影子的独立调度配置(priority/并发/分组/status 管理员可单独调)亦不在本备份范围,属已知局限
-// (外审第6轮裁决:保持排除 + 前端警告,而非升级格式做完整往返)。
+// DataAccount is the explicit administrator backup format. The importing host
+// acquires fresh access and identity tokens after verifying the refresh grant.
 type DataAccount struct {
 	Name               string         `json:"name"`
 	Notes              *string        `json:"notes,omitempty"`
@@ -87,10 +79,10 @@ type DataImportResult struct {
 }
 
 type DataImportError struct {
-	Kind     string `json:"kind"`
-	Name     string `json:"name,omitempty"`
-	ProxyKey string `json:"proxy_key,omitempty"`
-	Message  string `json:"message"`
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+
+	Message string `json:"message"`
 }
 
 func buildProxyKey(protocol, host string, port int, username, password string) string {
@@ -112,24 +104,16 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 		return
 	}
 
-	// 排除 spark 影子账号:影子不持凭据,通用凭据型导出无法表达父子链接、导入侧又强制 credentials
-	// 非空——若混入会产出无法还原的坏备份(导入即失败)。影子的独立调度配置(priority/并发/分组/
-	// status,管理员可单独调)随之不进备份,还原后需在重建的影子上重新调优;前端按 skipped_shadows
-	// 提示用户(外审第5轮发现、第6轮裁决:保持排除 + 警告,不做完整往返)。
-	skippedShadows := 0
+	skippedAccounts := 0
 	exportable := make([]service.Account, 0, len(accounts))
-	for i := range accounts {
-		if accounts[i].IsCredentialShadow() {
-			skippedShadows++
+	for _, a := range accounts {
+		if !a.IsOpenAIOAuth() || strings.TrimSpace(a.GetCredential("client_id")) == "" || strings.TrimSpace(a.GetCredential("refresh_token")) == "" {
+			skippedAccounts++
 			continue
 		}
-		exportable = append(exportable, accounts[i])
+		exportable = append(exportable, a)
 	}
 	accounts = exportable
-	if skippedShadows > 0 {
-		slog.Info("export_skipped_spark_shadows", "count", skippedShadows)
-	}
-
 	includeProxies, err := parseIncludeProxies(c)
 	if err != nil {
 		response.BadRequest(c, err.Error())
@@ -199,13 +183,17 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 			v := acc.ExpiresAt.Unix()
 			expiresAt = &v
 		}
+		credentials := map[string]any{"client_id": acc.GetCredential("client_id"), "refresh_token": acc.GetCredential("refresh_token")}
+		if mapping, ok := acc.Credentials["model_mapping"]; ok {
+			credentials["model_mapping"] = mapping
+		}
 		dataAccounts = append(dataAccounts, DataAccount{
 			Name:               acc.Name,
 			Notes:              acc.Notes,
 			Platform:           acc.Platform,
 			Type:               acc.Type,
-			Credentials:        acc.Credentials,
-			Extra:              acc.Extra,
+			Credentials:        credentials,
+			Extra:              map[string]any{"admin_paused": acc.Extra["admin_paused"] == true},
 			ProxyKey:           proxyKey,
 			Concurrency:        acc.Concurrency,
 			Priority:           acc.Priority,
@@ -216,12 +204,15 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 	}
 
 	payload := DataPayload{
-		ExportedAt:     time.Now().UTC().Format(time.RFC3339),
-		Proxies:        dataProxies,
-		Accounts:       dataAccounts,
-		SkippedShadows: skippedShadows,
+		ExportedAt:      time.Now().UTC().Format(time.RFC3339),
+		Proxies:         dataProxies,
+		Accounts:        dataAccounts,
+		SkippedAccounts: skippedAccounts,
+		Type:            dataType,
+		Version:         dataVersion,
 	}
 
+	c.Header("Cache-Control", "no-store")
 	response.Success(c, payload)
 }
 
@@ -277,10 +268,9 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		if err := validateDataProxy(item); err != nil {
 			result.ProxyFailed++
 			result.Errors = append(result.Errors, DataImportError{
-				Kind:     "proxy",
-				Name:     item.Name,
-				ProxyKey: key,
-				Message:  err.Error(),
+				Kind:    "proxy",
+				Name:    item.Name,
+				Message: err.Error(),
 			})
 			continue
 		}
@@ -343,10 +333,9 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 				// 查不到备用代理：降级 fallback_mode=none，记录 warning
 				fallbackMode = service.FallbackModeNone
 				result.Errors = append(result.Errors, DataImportError{
-					Kind:     "proxy",
-					Name:     item.Name,
-					ProxyKey: key,
-					Message:  fmt.Sprintf("backup_proxy_name %q not found, fallback_mode downgraded to none", item.BackupProxyName),
+					Kind:    "proxy",
+					Name:    item.Name,
+					Message: fmt.Sprintf("backup_proxy_name %q not found, fallback_mode downgraded to none", item.BackupProxyName),
 				})
 			}
 		}
@@ -366,10 +355,9 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		if createErr != nil {
 			result.ProxyFailed++
 			result.Errors = append(result.Errors, DataImportError{
-				Kind:     "proxy",
-				Name:     item.Name,
-				ProxyKey: key,
-				Message:  createErr.Error(),
+				Kind:    "proxy",
+				Name:    item.Name,
+				Message: createErr.Error(),
 			})
 			continue
 		}
@@ -400,9 +388,6 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		}
 	}
 
-	// 收集需要异步设置隐私的 Antigravity OAuth 账号
-	var privacyAccounts []*service.Account
-
 	for i := range dataPayload.Accounts {
 		item := dataPayload.Accounts[i]
 		if err := validateDataAccount(item); err != nil {
@@ -422,16 +407,34 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			} else {
 				result.AccountFailed++
 				result.Errors = append(result.Errors, DataImportError{
-					Kind:     "account",
-					Name:     item.Name,
-					ProxyKey: *item.ProxyKey,
-					Message:  "proxy_key not found",
+					Kind:    "account",
+					Name:    item.Name,
+					Message: "proxy_key not found",
 				})
 				continue
 			}
 		}
 
-		enrichCredentialsFromIDToken(&item)
+		clientID, _ := item.Credentials["client_id"].(string)
+		refreshToken, _ := item.Credentials["refresh_token"].(string)
+		mapping, hasMapping := item.Credentials["model_mapping"]
+		if hasMapping {
+			if err := service.ValidateSIWCMetadata(map[string]any{"model_mapping": mapping}, nil); err != nil {
+				result.AccountFailed++
+				result.Errors = append(result.Errors, DataImportError{Kind: "account", Name: item.Name, Message: err.Error()})
+				continue
+			}
+		}
+		creds, err := h.openaiOAuthService.ImportSIWCCredentials(ctx, clientID, refreshToken, proxyID)
+		if err != nil {
+			result.AccountFailed++
+			result.Errors = append(result.Errors, DataImportError{Kind: "account", Name: item.Name, Message: err.Error()})
+			continue
+		}
+		if hasMapping {
+			creds["model_mapping"] = mapping
+		}
+		item.Credentials = creds
 
 		accountInput := &service.CreateAccountInput{
 			Name:                 item.Name,
@@ -439,7 +442,7 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			Platform:             item.Platform,
 			Type:                 item.Type,
 			Credentials:          item.Credentials,
-			Extra:                item.Extra,
+			Extra:                map[string]any{"admin_paused": item.Extra["admin_paused"] == true},
 			ProxyID:              proxyID,
 			Concurrency:          item.Concurrency,
 			Priority:             item.Priority,
@@ -450,7 +453,7 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			SkipDefaultGroupBind: skipDefaultGroupBind,
 		}
 
-		created, err := h.adminService.CreateAccount(ctx, accountInput)
+		_, err = h.adminService.CreateAccount(ctx, accountInput)
 		if err != nil {
 			result.AccountFailed++
 			result.Errors = append(result.Errors, DataImportError{
@@ -460,29 +463,7 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			})
 			continue
 		}
-		// 收集 Antigravity OAuth 账号，稍后异步设置隐私
-		if created.Platform == service.PlatformAntigravity && created.Type == service.AccountTypeOAuth {
-			privacyAccounts = append(privacyAccounts, created)
-		}
-		h.scheduleGrokImportProbe(created)
 		result.AccountCreated++
-	}
-
-	// 异步设置 Antigravity 隐私，避免大量导入时阻塞请求
-	if len(privacyAccounts) > 0 {
-		adminSvc := h.adminService
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					slog.Error("import_antigravity_privacy_panic", "recover", r)
-				}
-			}()
-			bgCtx := context.Background()
-			for _, acc := range privacyAccounts {
-				adminSvc.ForceAntigravityPrivacy(bgCtx, acc)
-			}
-			slog.Info("import_antigravity_privacy_done", "count", len(privacyAccounts))
-		}()
 	}
 
 	return result, nil
@@ -506,12 +487,12 @@ func (h *AccountHandler) listAllProxies(ctx context.Context) ([]service.Proxy, e
 	return out, nil
 }
 
-func (h *AccountHandler) listAccountsFiltered(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode, sortBy, sortOrder string) ([]service.Account, error) {
+func (h *AccountHandler) listAccountsFiltered(ctx context.Context, platform, accountType, status, search string, groupID int64, sortBy, sortOrder string) ([]service.Account, error) {
 	page := 1
 	pageSize := dataPageCap
 	var out []service.Account
 	for {
-		items, total, err := h.adminService.ListAccounts(ctx, page, pageSize, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
+		items, total, err := h.adminService.ListAccounts(ctx, page, pageSize, platform, accountType, status, search, groupID, sortBy, sortOrder)
 		if err != nil {
 			return nil, err
 		}
@@ -543,12 +524,11 @@ func (h *AccountHandler) resolveExportAccounts(ctx context.Context, ids []int64,
 	platform := c.Query("platform")
 	accountType := c.Query("type")
 	status := c.Query("status")
-	privacyMode := strings.TrimSpace(c.Query("privacy_mode"))
 	search := strings.TrimSpace(c.Query("search"))
 	sortBy := c.DefaultQuery("sort_by", "name")
 	sortOrder := c.DefaultQuery("sort_order", "asc")
-	if len(search) > 100 {
-		search = search[:100]
+	if utf8.RuneCountInString(search) > 100 {
+		search = string([]rune(search)[:100])
 	}
 
 	groupID := int64(0)
@@ -564,7 +544,7 @@ func (h *AccountHandler) resolveExportAccounts(ctx context.Context, ids []int64,
 		}
 	}
 
-	return h.listAccountsFiltered(ctx, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
+	return h.listAccountsFiltered(ctx, platform, accountType, status, search, groupID, sortBy, sortOrder)
 }
 
 func (h *AccountHandler) resolveExportProxies(ctx context.Context, accounts []service.Account) ([]service.Proxy, error) {
@@ -692,10 +672,16 @@ func validateDataAccount(item DataAccount) error {
 	if len(item.Credentials) == 0 {
 		return errors.New("account credentials is required")
 	}
-	switch item.Type {
-	case service.AccountTypeOAuth, service.AccountTypeSetupToken, service.AccountTypeAPIKey, service.AccountTypeUpstream:
-	default:
-		return fmt.Errorf("account type is invalid: %s", item.Type)
+	if item.Platform != service.PlatformOpenAI || item.Type != service.AccountTypeOAuth {
+		return errors.New("only OpenAI SIWC credentials are supported")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(item.Name)) > 100 {
+		return errors.New("account name is too long")
+	}
+	clientID, _ := item.Credentials["client_id"].(string)
+	refreshToken, _ := item.Credentials["refresh_token"].(string)
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(refreshToken) == "" {
+		return errors.New("client_id and refresh_token are required")
 	}
 	if item.RateMultiplier != nil && *item.RateMultiplier < 0 {
 		return errors.New("rate_multiplier must be >= 0")
@@ -714,57 +700,6 @@ func defaultProxyName(name string) string {
 		return "imported-proxy"
 	}
 	return name
-}
-
-// enrichCredentialsFromIDToken performs best-effort extraction of user info fields
-// (email, plan_type, chatgpt_account_id, etc.) from id_token in credentials.
-// Only applies to OpenAI OAuth accounts. Skips expired token errors silently.
-// Existing credential values are never overwritten — only missing fields are filled.
-func enrichCredentialsFromIDToken(item *DataAccount) {
-	if item.Credentials == nil {
-		return
-	}
-	// Only enrich OpenAI OAuth accounts
-	platform := strings.ToLower(strings.TrimSpace(item.Platform))
-	if platform != service.PlatformOpenAI {
-		return
-	}
-	if strings.ToLower(strings.TrimSpace(item.Type)) != service.AccountTypeOAuth {
-		return
-	}
-
-	idToken, _ := item.Credentials["id_token"].(string)
-	if strings.TrimSpace(idToken) == "" {
-		return
-	}
-
-	// DecodeIDToken skips expiry validation — safe for imported data
-	claims, err := openai.DecodeIDToken(idToken)
-	if err != nil {
-		slog.Debug("import_enrich_id_token_decode_failed", "account", item.Name, "error", err)
-		return
-	}
-
-	userInfo := claims.GetUserInfo()
-	if userInfo == nil {
-		return
-	}
-
-	// Fill missing fields only (never overwrite existing values)
-	setIfMissing := func(key, value string) {
-		if value == "" {
-			return
-		}
-		if existing, _ := item.Credentials[key].(string); existing == "" {
-			item.Credentials[key] = value
-		}
-	}
-
-	setIfMissing("email", userInfo.Email)
-	setIfMissing("plan_type", userInfo.PlanType)
-	setIfMissing("chatgpt_account_id", userInfo.ChatGPTAccountID)
-	setIfMissing("chatgpt_user_id", userInfo.ChatGPTUserID)
-	setIfMissing("organization_id", userInfo.OrganizationID)
 }
 
 func normalizeProxyStatus(status string) string {

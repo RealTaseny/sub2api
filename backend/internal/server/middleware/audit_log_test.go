@@ -3,8 +3,11 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -152,43 +155,6 @@ func TestPasskeyLoginAuditUsesCanonicalLoginActionAndOmitsCredentialBody(t *test
 	require.Contains(t, auditBodyOmittedRoutes, route)
 }
 
-// Ollama 会话保存的请求体整体就是浏览器 Cookie 明文，键级脱敏清单曾漏掉裸键
-// "session"，必须走整体不入库路径，防止会话凭证长期留存在 audit_logs。
-func TestOllamaCloudUsageSessionRouteOmitsAuditBody(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	require.Contains(t, auditBodyOmittedRoutes, "PUT /api/v1/admin/accounts/:id/ollama-cloud-usage/session")
-
-	repository := &auditCaptureRepository{}
-	auditService := service.NewAuditLogService(repository, nil)
-	auditService.Start()
-
-	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
-		c.Set(string(ContextKeyUserRole), "admin")
-		c.Next()
-	})
-	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
-	router.PUT("/api/v1/admin/accounts/:id/ollama-cloud-usage/session", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"ok": true})
-	})
-
-	request := httptest.NewRequest(http.MethodPut, "/api/v1/admin/accounts/7/ollama-cloud-usage/session",
-		bytes.NewBufferString(`{"session":"wos-session=audit-canary-cookie; __Secure-authjs.session-token.0=audit-canary-shard"}`))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-	require.Equal(t, http.StatusOK, recorder.Code)
-	auditService.Stop()
-
-	repository.mu.Lock()
-	logs := append([]*service.AuditLog(nil), repository.logs...)
-	repository.mu.Unlock()
-	require.Len(t, logs, 1)
-	require.Equal(t, "<credential-bearing body omitted>", logs[0].RequestBody)
-	require.NotContains(t, logs[0].RequestBody, "audit-canary")
-}
-
 // MCP OAuth 是机器凭证：只读工具同样可以批量读取邮箱等数据，必须全部入审计并带上 grant。
 func TestAuditRecordsEveryMCPOAuthReadWithGrant(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -223,4 +189,45 @@ func TestAuditRecordsEveryMCPOAuthReadWithGrant(t *testing.T) {
 	require.Equal(t, "admin.users.read", logs[0].Action)
 	require.Equal(t, "grant-1", logs[0].Extra["mcp_grant_id"])
 	require.Equal(t, "admin_list_users", logs[0].Extra["mcp_tool"])
+}
+
+func TestSIWCAuditOmitsEntireBodies(t *testing.T) {
+	repo := &auditCaptureRepository{}
+	audit := service.NewAuditLogService(repo, nil)
+	audit.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 23})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	}, gin.HandlerFunc(NewAuditLogMiddleware(audit)))
+	routes := []string{"POST accounts", "POST accounts/bulk-update", "POST accounts/data", "PUT accounts/:id",
+		"POST openai/create-from-oauth", "POST openai/generate-auth-url", "POST openai/import-siwc", "POST openai/session-status",
+		"POST openai/accounts/:id/complete-reauth", "POST openai/accounts/:id/revoke", "POST openai/accounts/:id/refresh"}
+	const canary = `{"auth_url":"http://127.0.0.1:1455/auth/callback?code=private-code","credentials":{"id_token":"private-token"},"session_id":"private-id"}`
+	for _, route := range routes {
+		method, path, _ := strings.Cut(route, " ")
+		path = "/api/v1/admin/" + path
+		router.Handle(method, path, func(c *gin.Context) {
+			raw, err := io.ReadAll(c.Request.Body)
+			require.NoError(t, err)
+			require.Equal(t, canary, string(raw))
+			c.Status(http.StatusBadRequest)
+		})
+		request := httptest.NewRequest(method, strings.ReplaceAll(path, ":id", "44"), strings.NewReader(canary))
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+	}
+	audit.Stop()
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	require.Len(t, repo.logs, len(routes))
+	for _, entry := range repo.logs {
+		require.Equal(t, "<credential-bearing body omitted>", entry.RequestBody)
+		raw, err := json.Marshal(entry)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "private-")
+	}
 }

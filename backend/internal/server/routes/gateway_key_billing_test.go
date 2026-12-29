@@ -93,31 +93,19 @@ func newKeyBillingRouteTestRouter(runMode string, groups service.GroupRepository
 	apiKeyService := service.NewAPIKeyService(
 		&keyBillingRouteAPIKeyRepo{apiKey: apiKey}, nil, groups, nil, rateRepo, nil, cfg,
 	)
-	gatewayService := service.NewGatewayService(
-		nil, nil, nil, nil, nil, nil, rateRepo, nil, cfg, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-	)
 	openAIGatewayService := service.NewOpenAIGatewayService(
 		nil, nil, nil, nil, nil, rateRepo, nil, cfg, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
-	gatewayHandler := handler.NewGatewayHandler(
-		gatewayService, openAIGatewayService, nil, nil, nil, nil, nil, nil,
-		apiKeyService, nil, nil, nil, nil, cfg, nil,
-	)
-
+	gatewayHandler := handler.NewOpenAIGatewayHandler(openAIGatewayService, nil, nil, apiKeyService, nil, nil, nil, nil, cfg)
 	router := gin.New()
 	if web.HasEmbeddedFrontend() {
 		router.Use(web.ServeEmbeddedFrontend())
 	}
 	RegisterGatewayRoutes(
 		router,
-		&handler.Handlers{Gateway: gatewayHandler, OpenAIGateway: &handler.OpenAIGatewayHandler{}},
+		&handler.Handlers{OpenAIGateway: gatewayHandler},
 		servermiddleware.NewAPIKeyAuthMiddleware(apiKeyService, nil, cfg),
-		apiKeyService,
-		nil,
-		nil,
-		nil,
 		nil,
 		cfg,
 	)
@@ -125,7 +113,7 @@ func newKeyBillingRouteTestRouter(runMode string, groups service.GroupRepository
 }
 
 func TestGatewayRoutesKeyBillingInfoPathIsRegistered(t *testing.T) {
-	router := newGatewayRoutesTestRouter()
+	router := newGatewayRoutesTestRouterWithGroup(allowlistGroup(service.PlatformOpenAI, false))
 
 	for _, route := range router.Routes() {
 		if route.Method == http.MethodGet && route.Path == "/v1/sub2api/billing" {
@@ -238,14 +226,14 @@ func TestGatewayRoutesKeyBillingInfoEndToEnd(t *testing.T) {
 
 		router.ServeHTTP(w, req)
 
-		require.Equal(t, http.StatusNotFound, w.Code)
+		require.Equal(t, http.StatusForbidden, w.Code)
 		require.Contains(t, w.Header().Get("Content-Type"), "application/json")
 		require.NotContains(t, strings.ToLower(w.Body.String()), "<!doctype html>")
 		require.JSONEq(t, `{
-			"type": "error",
 			"error": {
-				"type": "not_found_error",
-				"message": "Billing information is not supported in simple mode"
+                "type": "permission_error",
+                "code": "group_unassigned",
+                "message": "API key is not assigned to any group."
 			}
 		}`, w.Body.String())
 		require.Zero(t, rateRepo.lookupCalls)

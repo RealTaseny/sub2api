@@ -66,16 +66,18 @@ func TestUpdateSettingsSMTPFromAliasIsWritable(t *testing.T) {
 	require.Equal(t, "new@example.com", repo.values[service.SettingKeySMTPFrom])
 }
 
-func TestUpdateSettingsGrokDefaultBaseURLModeIsWritable(t *testing.T) {
+func TestUpdateSettingsSIWCFieldsAreIndependent(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
-		service.SettingKeyGrokDefaultBaseURLMode: service.GrokDefaultBaseURLModeCLI,
+		service.SettingKeyOpenAISiwcStrict:        "true",
+		service.SettingKeyOpenAISiwcAgentNameHint: "Studio",
+		service.SettingKeyOpenAISIWCHostID:        "private-host-id",
 	})
-
-	rec := doUpdateSettings(t, h, map[string]any{
-		"grok_default_base_url_mode": service.GrokDefaultBaseURLModeEUWest1,
-	}, nil)
+	rec := doUpdateSettings(t, h, map[string]any{"openai_siwc_strict": false}, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, service.GrokDefaultBaseURLModeEUWest1, repo.values[service.SettingKeyGrokDefaultBaseURLMode])
+	require.Equal(t, "false", repo.values[service.SettingKeyOpenAISiwcStrict])
+	require.Equal(t, "Studio", repo.values[service.SettingKeyOpenAISiwcAgentNameHint])
+	require.NotContains(t, rec.Body.String(), "private-host-id")
+	require.Equal(t, "private-host-id", repo.values[service.SettingKeyOpenAISIWCHostID])
 }
 
 func TestUpdateSettingsRejectsTwoCaptchaProviders(t *testing.T) {

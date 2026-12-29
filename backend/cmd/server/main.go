@@ -1,6 +1,6 @@
 package main
 
-//go:generate go run github.com/google/wire/cmd/wire
+//go:generate go run -mod=mod github.com/google/wire/cmd/wire
 
 import (
 	"context"
@@ -89,9 +89,15 @@ func main() {
 			log.Printf("Warning: could not resolve executable path for supervisor (%v); falling back to single-process mode", err)
 		} else {
 			exitCode := graceful.RunSupervisor(graceful.SupervisorConfig{
-				ExecutablePath:         exePath,
-				Args:                   os.Args[1:],
-				ResolveAddress:         config.GetServerAddress,
+				ExecutablePath: exePath,
+				Args:           os.Args[1:],
+				ResolveAddress: config.GetServerAddress,
+				ResolveSIWCCallbackPort: func() int {
+					if setup.NeedsSetup() && !setup.AutoSetupEnabled() {
+						return 0
+					}
+					return config.GetSIWCCallbackPort()
+				},
 				ResolveHardStopTimeout: config.GetServerShutdownHardTimeout,
 			})
 			if exitCode != 0 {

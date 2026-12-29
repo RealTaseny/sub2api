@@ -22,18 +22,18 @@ func TestScopedAdminAccountFieldsRejectUnknown(t *testing.T) {
 	for _, body := range []string{`{"credentials":{}}`, `{"extra":{}}`, `{"platform":"openai"}`} {
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal([]byte(body), &fields)
-		if _, err := scopedAccountFieldPermissions(fields, false); err == nil {
+		if _, err := scopedAccountFieldPermissions(fields); err == nil {
 			t.Fatalf("应拒绝字段: %s", body)
 		}
 	}
 }
 
 func TestScopedAdminAccountModelMappingFieldPermissions(t *testing.T) {
-	for _, create := range []bool{false, true} {
+	{
 		for _, mapping := range []string{`{"gpt-6":"gpt-6","alias":"gpt-6"}`, `{}`, `null`} {
 			var fields map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal([]byte(`{"credentials":{"model_mapping":`+mapping+`}}`), &fields))
-			permissions, err := scopedAccountFieldPermissions(fields, create)
+			permissions, err := scopedAccountFieldPermissions(fields)
 			require.NoError(t, err)
 			require.Equal(t, []string{"accounts.models.write"}, permissions)
 		}
@@ -41,14 +41,14 @@ func TestScopedAdminAccountModelMappingFieldPermissions(t *testing.T) {
 	for _, mapping := range []string{`[]`, `"gpt-6"`, `{"gpt-6":42}`, `{"gpt-6":null}`, `{"gpt-6":{}}`, `{"":"gpt-6"}`, `{"gpt-6":" "}`, `{"gpt-6":"` + strings.Repeat("x", 65536) + `"}`} {
 		var fields map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal([]byte(`{"credentials":{"model_mapping":`+mapping+`}}`), &fields))
-		_, err := scopedAccountFieldPermissions(fields, false)
+		_, err := scopedAccountFieldPermissions(fields)
 		require.Equal(t, 400, infraerrors.Code(err), mapping)
 	}
 	var fields map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(`{"credentials":{"model_mapping":{},"access_token":"secret","base_url":"https://example.com"}}`), &fields))
-	permissions, err := scopedAccountFieldPermissions(fields, false)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"accounts.models.write", "accounts.credentials", "accounts.network"}, permissions)
+	permissions, err := scopedAccountFieldPermissions(fields)
+	require.Error(t, err)
+	require.Empty(t, permissions)
 }
 
 func TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials(t *testing.T) {
@@ -60,7 +60,7 @@ func TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials(t *tes
 	INSERT INTO account_groups VALUES(101,1),(101,2),(102,1),(103,2),(104,1);`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	admin := &adminServiceImpl{accountRepo: repo, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	admin := &adminServiceImpl{accountRepo: repo, accountMetadataRepo: repo, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	fields := func(body string) map[string]json.RawMessage {
 		var result map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal([]byte(body), &result))
@@ -79,7 +79,7 @@ func TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials(t *tes
 	}
 	for _, forbidden := range []string{`{"credentials":{"model_mapping":{},"access_token":"changed"}}`, `{"credentials":{"model_mapping":{},"base_url":"https://evil.example"}}`} {
 		_, err = admin.ScopedAdminWrite(ctx, 101, "", fields(forbidden), nil)
-		require.Equal(t, 403, infraerrors.Code(err), "模型权限不能混写凭证或网络")
+		require.Equal(t, 400, infraerrors.Code(err), "模型权限不能混写凭证或网络")
 	}
 	for _, mapping := range []string{`{"gpt-6":"gpt-6","alias":"gpt-6"}`, `{}`, `null`} {
 		_, err = admin.ScopedAdminWrite(ctx, 101, "", fields(`{"credentials":{"model_mapping":`+mapping+`}}`), nil)
@@ -126,7 +126,7 @@ func (r *scopedAdminWriteTestRepo) GetByID(ctx context.Context, id int64) (*Acco
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var group int64
 		if err = rows.Scan(&group); err != nil {
@@ -136,9 +136,7 @@ func (r *scopedAdminWriteTestRepo) GetByID(ctx context.Context, id int64) (*Acco
 	}
 	return a, rows.Err()
 }
-func (r *scopedAdminWriteTestRepo) ListShadowsByParent(context.Context, int64) ([]*Account, error) {
-	return nil, nil
-}
+
 func (r *scopedAdminWriteTestRepo) Update(ctx context.Context, a *Account) error {
 	credentials, err := json.Marshal(a.Credentials)
 	if err != nil {
@@ -152,7 +150,7 @@ func (r *scopedAdminWriteTestRepo) Create(ctx context.Context, a *Account) error
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		return errors.New("创建未返回 ID")
 	}
@@ -179,14 +177,14 @@ func (*scopedAdminWriteTestGroups) GetByID(_ context.Context, id int64) (*Group,
 	return &Group{ID: id}, nil
 }
 
-func TestScopedAdminWriteEnforcesScopeAndAtomicCreate(t *testing.T) {
+func TestScopedAdminWriteEnforcesScopeAndPreventsCredentialCreation(t *testing.T) {
 	login, db := scopedAdminAccountTestDB(t)
 	_, err := db.Exec(`CREATE TABLE account_groups(account_id BIGINT,group_id BIGINT);
 	INSERT INTO accounts(id,name,type) VALUES(101,'共享','oauth'),(102,'API','apikey'),(103,'其他组','oauth');
 	INSERT INTO account_groups VALUES(101,1),(101,2),(102,1),(103,2);`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	admin := &adminServiceImpl{accountRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	admin := &adminServiceImpl{accountRepo: repo, accountMetadataRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.groups", "accounts.update", "accounts.create", "accounts.credentials"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}}
 	ctx := adminaccess.WithPrincipal(context.Background(), principal)
 	fields := func(body string) map[string]json.RawMessage {
@@ -221,7 +219,7 @@ func TestScopedAdminWriteEnforcesScopeAndAtomicCreate(t *testing.T) {
 	require.Equal(t, 400, infraerrors.Code(err))
 	repo.failBind = true
 	_, err = admin.ScopedAdminWrite(ctx, 0, "", fields(`{"name":"必须回滚","type":"oauth","platform":"openai","credentials":{"access_token":"测试"},"group_ids":[1]}`), nil)
-	require.ErrorContains(t, err, "模拟绑定失败")
+	require.Equal(t, 400, infraerrors.Code(err))
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE name='必须回滚'`).Scan(&count))
 	require.Zero(t, count, "绑定失败不能留下未分组账户")
@@ -237,7 +235,7 @@ func TestScopedAdminWriteHidesAccountsOutsideGrantedScope(t *testing.T) {
 	INSERT INTO account_groups VALUES(101,1),(102,2),(103,1),(104,1),(106,3);`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	admin := &adminServiceImpl{accountRepo: repo, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	admin := &adminServiceImpl{accountRepo: repo, accountMetadataRepo: repo, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{
 		{Permissions: []string{"accounts.update"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}, Platforms: []string{"openai"}},
 		// 只有范围但未授予权限的规则不能暴露账户存在性。
@@ -285,41 +283,44 @@ func TestScopedAdminGroupReplacementPreservesForeignBindings(t *testing.T) {
 	}
 }
 
-func TestScopedAdminAccountCredentialsNeedIndependentPermissions(t *testing.T) {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal([]byte(`{"credentials":{"api_key":"secret","base_url":"https://example.com"},"status":"active","concurrency":2}`), &fields)
-	permissions, err := scopedAccountFieldPermissions(fields, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"accounts.credentials", "accounts.network", "accounts.status", "accounts.schedule"} {
-		found := false
-		for _, p := range permissions {
-			if p == want {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("缺少独立权限 %s", want)
-		}
+func TestScopedAdminAccountCredentialsCannotBeInjected(t *testing.T) {
+	for _, field := range []string{"api_key", "access_token", "id_token", "session_key", "refresh_token", "base_url", "client_id", "ext_agent_host_id", "siwc_state", "scope", "expires_at", "_token_version", "email", "subject"} {
+		raw, err := json.Marshal(map[string]any{field: "fake"})
+		require.NoError(t, err)
+		_, err = scopedAccountFieldPermissions(map[string]json.RawMessage{"credentials": raw})
+		require.Error(t, err, field)
 	}
 }
 
-func TestScopedAdminCreateWithCredentialWriteDoesNotRequireRead(t *testing.T) {
+func (r *scopedAdminWriteTestRepo) UpdateAccountMetadata(ctx context.Context, a *Account, patch AccountMetadataPatch) error {
+	if err := r.Update(ctx, a); err != nil {
+		return err
+	}
+	if patch.GroupIDs != nil {
+		return r.BindGroups(ctx, a.ID, *patch.GroupIDs)
+	}
+	return nil
+}
+func (g *scopedAdminWriteTestGroups) GetByIDLite(ctx context.Context, id int64) (*Group, error) {
+	return &Group{ID: id, Platform: PlatformOpenAI, Status: StatusActive}, nil
+}
+
+func TestScopedSIWCRefreshReleasesSQLTransactionBeforeRotation(t *testing.T) {
 	login, db := scopedAdminAccountTestDB(t)
-	_, err := db.Exec(`CREATE TABLE account_groups(account_id BIGINT,group_id BIGINT)`)
+	_, err := db.Exec(`CREATE TABLE account_groups(account_id BIGINT,group_id BIGINT);
+  INSERT INTO accounts(id) VALUES(101);
+  INSERT INTO account_groups VALUES(101,1);`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	s := &adminServiceImpl{accountRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
-	p := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}}}}}
-	ctx := adminaccess.WithPrincipal(context.Background(), p)
-	var fields map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(`{"name":"仅写凭证也可创建","platform":"openai","type":"oauth","group_ids":[2],"credentials":{"access_token":"TEST_TOKEN"}}`), &fields))
-	account, err := s.ScopedAdminWrite(ctx, 0, "", fields, nil)
+	admin := &adminServiceImpl{accountRepo: repo, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	ctx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.refresh"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}})
+	called := false
+	_, err = admin.ScopedAdminWrite(ctx, 101, "accounts.refresh", nil, func(remoteCtx context.Context, a *Account) (*Account, error) {
+		require.Nil(t, dbent.TxFromContext(remoteCtx))
+		require.NotNil(t, adminaccess.FromContext(remoteCtx))
+		called = true
+		return a, nil
+	})
 	require.NoError(t, err)
-	require.Positive(t, account.ID)
-	var count int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM accounts WHERE id=$1`, account.ID).Scan(&count))
-	require.Equal(t, 1, count)
-	require.False(t, p.Policy.AllowsAccount("accounts.read", scopedAccountResource(account)))
+	require.True(t, called)
 }

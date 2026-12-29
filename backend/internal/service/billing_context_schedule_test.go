@@ -36,9 +36,9 @@ func disabledGroup(platform string) *Group {
 	return &Group{ID: 100, Platform: platform, LongContextPricingEnabled: false}
 }
 
-func sonnetChannel(iv ...PricingInterval) []ChannelModelPricing {
+func testTokenChannel(iv ...PricingInterval) []ChannelModelPricing {
 	return []ChannelModelPricing{{
-		Platform: PlatformAnthropic, Models: []string{"claude-sonnet-4"}, BillingMode: BillingModeToken,
+		Platform: PlatformOpenAI, Models: []string{"gpt-test-card"}, BillingMode: BillingModeToken,
 		InputPrice: testPtrFloat64(2e-6), Intervals: iv,
 	}}
 }
@@ -95,15 +95,6 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "Grok 达到阈值即进高档", model: "grok-4.5", platform: PlatformGrok, groupPlatform: PlatformGrok,
-			group: enabledGroup(PlatformGrok), wantBasis: ContextPricingBasisWholeRequest,
-			check: func(t *testing.T, s *ContextPricingSchedule) {
-				require.Len(t, s.Tiers, 2)
-				requireTier(t, s.Tiers[0], 0, intPtr(199999), "<200K", p(2e-6), p(6e-6), nil, p(0.3e-6))
-				requireTier(t, s.Tiers[1], 199999, nil, "≥200K", p(4e-6), p(12e-6), nil, p(0.6e-6))
-			},
-		},
-		{
 			name: "分组关闭阶梯只剩基础档", model: "gpt-5.4", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
 			group: disabledGroup(PlatformOpenAI), catalog: openAILadderCatalog(), wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
@@ -120,9 +111,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "渠道倍率区间按渠道平价覆盖后的 base 折算（区间自定义标签不用于档位）", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "渠道倍率区间按渠道平价覆盖后的 base 折算（区间自定义标签不用于档位）", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(200000), InputMultiplier: p(1)},
 				PricingInterval{MinTokens: 200000, TierLabel: "long", InputMultiplier: p(2), OutputMultiplier: p(1.5), CacheWriteMultiplier: p(2), CacheReadMultiplier: p(2)},
 			),
@@ -133,9 +124,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "区间显式价优先于倍率", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "区间显式价优先于倍率", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(200000), InputMultiplier: p(1)},
 				PricingInterval{MinTokens: 200000, InputPrice: p(9e-6), InputMultiplier: p(2)},
 			),
@@ -145,9 +136,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "区间空洞按 base 补档且同价段合并", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "区间空洞按 base 补档且同价段合并", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(100000), InputMultiplier: p(0.5)},
 				PricingInterval{MinTokens: 200000, InputMultiplier: p(2)},
 			),
@@ -159,9 +150,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "首档同价空洞被合并", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "首档同价空洞被合并", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(100000), InputMultiplier: p(1)},
 				PricingInterval{MinTokens: 200000, InputMultiplier: p(2)},
 			),
@@ -172,9 +163,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "末档有上限时尾段回落 base", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "末档有上限时尾段回落 base", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(200000), InputMultiplier: p(1)},
 				PricingInterval{MinTokens: 200000, MaxTokens: intPtr(1000000), InputMultiplier: p(2)},
 			),
@@ -185,9 +176,9 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "分组关闭时渠道区间折叠到 1-token 档", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: disabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(
+			name: "分组关闭时渠道区间折叠到 1-token 档", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: disabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(
 				PricingInterval{MinTokens: 0, MaxTokens: intPtr(200000), InputMultiplier: p(0.5)},
 				PricingInterval{MinTokens: 200000, InputMultiplier: p(2)},
 			),
@@ -197,21 +188,21 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "分组关闭且首档不从 0 起时平价为 base", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: disabledGroup(PlatformAnthropic), wantBasis: ContextPricingBasisWholeRequest,
-			channel: sonnetChannel(PricingInterval{MinTokens: 200000, InputMultiplier: p(2)}),
+			name: "分组关闭且首档不从 0 起时平价为 base", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: disabledGroup(PlatformOpenAI), wantBasis: ContextPricingBasisWholeRequest,
+			channel: testTokenChannel(PricingInterval{MinTokens: 200000, InputMultiplier: p(2)}),
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 1)
 				requirePrice(t, p(2e-6), s.Tiers[0].Input, "input")
 			},
 		},
 		{
-			name: "分组 token 价卡整张替换渠道定价并剥区间", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: &Group{ID: 100, Platform: PlatformAnthropic, LongContextPricingEnabled: true, ModelPricing: []ChannelModelPricing{{
-				Models: []string{"claude-sonnet-*"}, BillingMode: BillingModeToken, InputPrice: p(1e-6),
+			name: "分组 token 价卡整张替换渠道定价并剥区间", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true, ModelPricing: []ChannelModelPricing{{
+				Models: []string{"gpt-test-*"}, BillingMode: BillingModeToken, InputPrice: p(1e-6),
 				Intervals: []PricingInterval{{MinTokens: 200000, InputMultiplier: p(5)}},
 			}}},
-			channel:   sonnetChannel(PricingInterval{MinTokens: 200000, InputMultiplier: p(3)}),
+			channel:   testTokenChannel(PricingInterval{MinTokens: 200000, InputMultiplier: p(3)}),
 			wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 1)
@@ -233,8 +224,8 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "Gemini 目录阶梯整单换档", model: "gemini-2.5-pro", platform: PlatformGemini, groupPlatform: PlatformGemini,
-			group: enabledGroup(PlatformGemini), catalog: mustCatalogFromJSON(geminiLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
+			name: "定制 目录阶梯整单换档", model: "gpt-test-long", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), catalog: mustCatalogFromJSON(customLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 2)
 				// 缓存写入按标准输入价，与 input 一同整单换档
@@ -243,17 +234,17 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "Gemini 分组关闭时无阶梯", model: "gemini-2.5-pro", platform: PlatformGemini, groupPlatform: PlatformGemini,
-			group: disabledGroup(PlatformGemini), catalog: mustCatalogFromJSON(geminiLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
+			name: "定制 分组关闭时无阶梯", model: "gpt-test-long", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: disabledGroup(PlatformOpenAI), catalog: mustCatalogFromJSON(customLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 1)
 			},
 		},
 		{
-			name: "Gemini 渠道平价之上叠加目录阶梯", model: "gemini-2.5-pro", platform: PlatformGemini, groupPlatform: PlatformGemini,
-			group: enabledGroup(PlatformGemini), catalog: mustCatalogFromJSON(geminiLadderCatalogJSON),
+			name: "定制 渠道平价之上叠加目录阶梯", model: "gpt-test-long", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), catalog: mustCatalogFromJSON(customLadderCatalogJSON),
 			channel: []ChannelModelPricing{{
-				Platform: PlatformGemini, Models: []string{"gemini-2.5-pro"}, BillingMode: BillingModeToken, InputPrice: p(3e-6),
+				Platform: PlatformOpenAI, Models: []string{"gpt-test-long"}, BillingMode: BillingModeToken, InputPrice: p(3e-6),
 			}},
 			wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
@@ -263,38 +254,24 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "Gemini 目录无阶梯字段时开关开启也无阶梯", model: "gemini-2.5-pro", platform: PlatformGemini, groupPlatform: PlatformGemini,
-			group: enabledGroup(PlatformGemini), catalog: geminiCatalogStub(), wantBasis: ContextPricingBasisWholeRequest,
+			name: "定制 目录无阶梯字段时开关开启也无阶梯", model: "gpt-test-long", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI), catalog: customPriceCatalogStub(), wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 1)
 			},
 		},
 		{
-			name: "Gemini 官方参考价与目录数据同源", model: "gemini-2.5-pro", platform: "", groupPlatform: PlatformGemini,
-			group: nil, catalog: mustCatalogFromJSON(geminiLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
+			name: "定制 官方参考价与目录数据同源", model: "gpt-test-long", platform: "", groupPlatform: PlatformOpenAI,
+			group: nil, catalog: mustCatalogFromJSON(customLadderCatalogJSON), wantBasis: ContextPricingBasisWholeRequest,
 			check: func(t *testing.T, s *ContextPricingSchedule) {
 				require.Len(t, s.Tiers, 2)
 			},
 		},
 		{
-			name: "composite 分组按模型平台取渠道定价并叠加官方阶梯", model: "gpt-5.4", platform: PlatformOpenAI, groupPlatform: PlatformComposite,
-			group: enabledGroup(PlatformComposite),
+			name: "渠道显式 cache_write=0 保留为 0", model: "gpt-test-card", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			group: enabledGroup(PlatformOpenAI),
 			channel: []ChannelModelPricing{{
-				Platform: PlatformOpenAI, Models: []string{"gpt-5.4"}, BillingMode: BillingModeToken, InputPrice: p(1e-6),
-			}},
-			catalog:   openAILadderCatalog(),
-			wantBasis: ContextPricingBasisWholeRequest,
-			check: func(t *testing.T, s *ContextPricingSchedule) {
-				require.Len(t, s.Tiers, 2)
-				requirePrice(t, p(1e-6), s.Tiers[0].Input, "input")
-				requirePrice(t, p(2e-6), s.Tiers[1].Input, "input")
-			},
-		},
-		{
-			name: "渠道显式 cache_write=0 保留为 0", model: "claude-sonnet-4", platform: PlatformAnthropic, groupPlatform: PlatformAnthropic,
-			group: enabledGroup(PlatformAnthropic),
-			channel: []ChannelModelPricing{{
-				Platform: PlatformAnthropic, Models: []string{"claude-sonnet-4"}, BillingMode: BillingModeToken,
+				Platform: PlatformOpenAI, Models: []string{"gpt-test-card"}, BillingMode: BillingModeToken,
 				InputPrice: p(2e-6), CacheWritePrice: p(0),
 			}},
 			wantBasis: ContextPricingBasisWholeRequest,
@@ -320,10 +297,10 @@ func scheduleScenarios() []scheduleScenario {
 			},
 		},
 		{
-			name: "图片模式返回 nil", model: "gpt-image-2", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
+			name: "按次模式返回 nil", model: "test-request", platform: PlatformOpenAI, groupPlatform: PlatformOpenAI,
 			group: enabledGroup(PlatformOpenAI),
 			channel: []ChannelModelPricing{{
-				Platform: PlatformOpenAI, Models: []string{"gpt-image-2"}, BillingMode: BillingModeImage, PerRequestPrice: p(0.04),
+				Platform: PlatformOpenAI, Models: []string{"test-request"}, BillingMode: BillingModePerRequest, PerRequestPrice: p(0.04),
 			}},
 			wantNil: true,
 		},
@@ -386,12 +363,12 @@ func TestResolveContextPricingSchedule_NilResolver(t *testing.T) {
 }
 
 func TestPlazaSchedulePreservesCacheWrite1h(t *testing.T) {
-	cp := sonnetChannel(PricingInterval{MinTokens: 272000, CacheWriteMultiplier: testPtrFloat64(2)})
+	cp := testTokenChannel(PricingInterval{MinTokens: 272000, CacheWriteMultiplier: testPtrFloat64(2)})
 	cp[0].CacheWritePrice = testPtrFloat64(12.5e-6)
 	cp[0].CacheWrite1hPrice = testPtrFloat64(20e-6)
-	group := enabledGroup(PlatformAnthropic)
-	bs, resolver := newScheduleTestEnv(t, scheduleScenario{channel: cp, groupPlatform: PlatformAnthropic})
-	sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{Model: "claude-sonnet-4", Group: group, Platform: PlatformAnthropic})
+	group := enabledGroup(PlatformOpenAI)
+	bs, resolver := newScheduleTestEnv(t, scheduleScenario{channel: cp, groupPlatform: PlatformOpenAI})
+	sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{Model: "gpt-test-card", Group: group, Platform: PlatformOpenAI})
 	require.NoError(t, err)
 	display := plazaPricingFromSchedule(&cp[0], sched)
 	requirePrice(t, testPtrFloat64(20e-6), display.CacheWrite1hPrice, "base 1h")
@@ -457,9 +434,7 @@ func TestResolveContextPricingSchedule_ParityWithBilling(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			bs, resolver := newScheduleTestEnv(t, sc)
 			ctx := context.Background()
-			if sc.platform != "" {
-				ctx = WithResolvedTargetPlatform(ctx, sc.platform)
-			}
+
 			sched, err := bs.ResolveContextPricingSchedule(ctx, resolver, ContextPricingScheduleInput{
 				Model: sc.model, Group: sc.group, Platform: sc.platform,
 			})
@@ -516,9 +491,9 @@ func assertCostClose(t *testing.T, want, got float64, format string, args ...any
 	require.InDeltaf(t, want, got, tolerance, format, args...)
 }
 
-func sonnetChannelWithTimePricing(tp *ChannelTimePricing) []ChannelModelPricing {
+func testTokenChannelWithTimePricing(tp *ChannelTimePricing) []ChannelModelPricing {
 	return []ChannelModelPricing{{
-		Platform: PlatformAnthropic, Models: []string{"claude-sonnet-4"}, BillingMode: BillingModeToken,
+		Platform: PlatformOpenAI, Models: []string{"gpt-test-card"}, BillingMode: BillingModeToken,
 		InputPrice: testPtrFloat64(2e-6), TimePricing: tp,
 	}}
 }
@@ -531,9 +506,9 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 	}}
 
 	t.Run("渠道分时按开始时间升序列出且跳过倍率 1 的时段", func(t *testing.T) {
-		bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, sonnetChannelWithTimePricing(valid), nil)
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, testTokenChannelWithTimePricing(valid), nil)
 		sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{
-			Model: "claude-sonnet-4", Group: enabledGroup(PlatformAnthropic), Platform: PlatformAnthropic,
+			Model: "gpt-test-card", Group: enabledGroup(PlatformOpenAI), Platform: PlatformOpenAI,
 		})
 		require.NoError(t, err)
 		require.NotNil(t, sched.TimePricing)
@@ -547,9 +522,9 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 		requirePrice(t, testPtrFloat64(2e-6), sched.Tiers[0].Input, "input")
 
 		// 对账：时段内的真实计费 = 标准单价 × token × 倍率
-		group := enabledGroup(PlatformAnthropic)
+		group := enabledGroup(PlatformOpenAI)
 		gid := group.ID
-		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "claude-sonnet-4", GroupID: &gid, Group: group})
+		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-card", GroupID: &gid, Group: group})
 		loc, err := time.LoadLocation("Asia/Shanghai")
 		require.NoError(t, err)
 		for _, tc := range []struct {
@@ -562,7 +537,7 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 			{time.Date(2026, 8, 23, 22, 0, 0, 0, loc), 1},
 		} {
 			cost, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-				Ctx: context.Background(), Model: "claude-sonnet-4", Group: group, Tokens: UsageTokens{InputTokens: 1000},
+				Ctx: context.Background(), Model: "gpt-test-card", Group: group, Tokens: UsageTokens{InputTokens: 1000},
 				RateMultiplier: 1, PricingAt: tc.at, Resolver: resolver, Resolved: resolved,
 			})
 			require.NoError(t, err)
@@ -574,9 +549,9 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 		weekdays := &ChannelTimePricing{Timezone: "Asia/Shanghai", WeekdaysOnly: true, Periods: []ChannelTimePricingPeriod{
 			{StartTime: "00:30", EndTime: "08:30", Multiplier: 0.5},
 		}}
-		bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, sonnetChannelWithTimePricing(weekdays), nil)
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, testTokenChannelWithTimePricing(weekdays), nil)
 		sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{
-			Model: "claude-sonnet-4", Group: enabledGroup(PlatformAnthropic), Platform: PlatformAnthropic,
+			Model: "gpt-test-card", Group: enabledGroup(PlatformOpenAI), Platform: PlatformOpenAI,
 		})
 		require.NoError(t, err)
 		require.NotNil(t, sched.TimePricing, "探针锚点必须落在工作日，否则仅工作日配置的时段会被整组剔除")
@@ -586,9 +561,9 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 		}, sched.TimePricing.Periods)
 
 		// 对账：工作日时段内乘倍率，周末同一时段按标准价
-		group := enabledGroup(PlatformAnthropic)
+		group := enabledGroup(PlatformOpenAI)
 		gid := group.ID
-		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "claude-sonnet-4", GroupID: &gid, Group: group})
+		resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-test-card", GroupID: &gid, Group: group})
 		loc, err := time.LoadLocation("Asia/Shanghai")
 		require.NoError(t, err)
 		for _, tc := range []struct {
@@ -599,7 +574,7 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 			{time.Date(2026, 8, 23, 3, 0, 0, 0, loc), 1},   // 周日
 		} {
 			cost, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
-				Ctx: context.Background(), Model: "claude-sonnet-4", Group: group, Tokens: UsageTokens{InputTokens: 1000},
+				Ctx: context.Background(), Model: "gpt-test-card", Group: group, Tokens: UsageTokens{InputTokens: 1000},
 				RateMultiplier: 1, PricingAt: tc.at, Resolver: resolver, Resolved: resolved,
 			})
 			require.NoError(t, err)
@@ -612,30 +587,30 @@ func TestResolveContextPricingSchedule_TimePricing(t *testing.T) {
 			{StartTime: "00:30", EndTime: "08:30", Multiplier: 0.5},
 			{StartTime: "08:00", EndTime: "09:00", Multiplier: 0.8}, // 与上一段重叠
 		}}
-		bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, sonnetChannelWithTimePricing(invalid), nil)
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, testTokenChannelWithTimePricing(invalid), nil)
 		sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{
-			Model: "claude-sonnet-4", Group: enabledGroup(PlatformAnthropic), Platform: PlatformAnthropic,
+			Model: "gpt-test-card", Group: enabledGroup(PlatformOpenAI), Platform: PlatformOpenAI,
 		})
 		require.NoError(t, err)
 		require.Nil(t, sched.TimePricing)
 	})
 
 	t.Run("分组价卡覆盖后渠道分时不再生效", func(t *testing.T) {
-		bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, sonnetChannelWithTimePricing(valid), nil)
-		group := &Group{ID: 100, Platform: PlatformAnthropic, LongContextPricingEnabled: true, ModelPricing: []ChannelModelPricing{{
-			Models: []string{"claude-sonnet-4"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(1e-6),
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, testTokenChannelWithTimePricing(valid), nil)
+		group := &Group{ID: 100, Platform: PlatformOpenAI, LongContextPricingEnabled: true, ModelPricing: []ChannelModelPricing{{
+			Models: []string{"gpt-test-card"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(1e-6),
 		}}}
 		sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{
-			Model: "claude-sonnet-4", Group: group, Platform: PlatformAnthropic,
+			Model: "gpt-test-card", Group: group, Platform: PlatformOpenAI,
 		})
 		require.NoError(t, err)
 		require.Nil(t, sched.TimePricing)
 	})
 
 	t.Run("无分时配置为 nil", func(t *testing.T) {
-		bs, resolver := newTokenCostTestEnv(t, PlatformAnthropic, sonnetChannelWithTimePricing(nil), nil)
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, testTokenChannelWithTimePricing(nil), nil)
 		sched, err := bs.ResolveContextPricingSchedule(context.Background(), resolver, ContextPricingScheduleInput{
-			Model: "claude-sonnet-4", Group: enabledGroup(PlatformAnthropic), Platform: PlatformAnthropic,
+			Model: "gpt-test-card", Group: enabledGroup(PlatformOpenAI), Platform: PlatformOpenAI,
 		})
 		require.NoError(t, err)
 		require.Nil(t, sched.TimePricing)

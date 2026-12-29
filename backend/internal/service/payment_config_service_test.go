@@ -10,6 +10,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -599,4 +600,35 @@ func TestUpdatePaymentConfig_RejectsBalanceRechargeMultiplierWithMoreThanSixDeci
 	if _, ok := repo.updates[SettingBalanceRechargeMult]; ok {
 		t.Fatalf("multiplier was persisted despite validation error: %q", repo.updates[SettingBalanceRechargeMult])
 	}
+}
+
+func TestPaymentConfigExplicitCompensationAndExchangeRateRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	repo := &paymentConfigSettingRepoStub{}
+	svc := &PaymentConfigService{settingRepo: repo}
+	before, err := svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, before.RetiredGroupBalanceCompensationEnabled)
+
+	enabled := true
+	fee, rate := 1.15, 7.16543
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{
+		RetiredGroupBalanceCompensationEnabled: &enabled,
+		SubscriptionUSDToCNYRate:               &rate, RechargeFeeRate: &fee,
+	}))
+	read, err := svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.True(t, read.RetiredGroupBalanceCompensationEnabled)
+	require.Equal(t, rate, read.SubscriptionUSDToCNYRate)
+	require.Equal(t, fee, read.RechargeFeeRate)
+
+	invalid := 1.151
+	require.Error(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{RechargeFeeRate: &invalid}))
+	enabled = false
+	require.NoError(t, svc.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{RetiredGroupBalanceCompensationEnabled: &enabled}))
+	read, err = svc.GetPaymentConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, read.RetiredGroupBalanceCompensationEnabled)
+	require.Equal(t, rate, read.SubscriptionUSDToCNYRate)
+	require.Equal(t, fee, read.RechargeFeeRate)
 }

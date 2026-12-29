@@ -3,11 +3,7 @@ package requestmodel
 import (
 	"bytes"
 	"hash/maphash"
-	"io"
-	"mime"
-	"mime/multipart"
 	"strconv"
-	"strings"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -26,7 +22,7 @@ func TrimUTF8BOM(body []byte) []byte {
 // LooksLikeJSON 判断（已去 BOM 的）请求体首个非空白字节是否为 JSON 对象或数组。
 //
 // 是否按 JSON 检查只看内容、不看 Content-Type：JSON handler 从不校验请求头，
-// 把 JSON 请求体标成 multipart/form-data 不能绕过检查。
+// 客户端错误声明内容类型不会影响 JSON 解析。
 func LooksLikeJSON(body []byte) bool {
 	for _, c := range body {
 		// 与 gjson 一致：首个值之前所有 <= 0x20 的字节都当空白跳过。
@@ -38,56 +34,15 @@ func LooksLikeJSON(body []byte) bool {
 	return false
 }
 
-// ConflictingField 返回请求体中第一个重复声明的字段路径。
-//
-// 网关读取 model、service_tier、reasoning.effort 等字段用的是 gjson（重复键取
-// 第一个、大小写敏感），sjson 改写（模型映射、推理强度降级、fast policy 删除
-// service_tier）也只改第一个；而改写并转发请求体的路径会经过 encoding/json
-// （解码到 map 时重复键取最后一个，绑定到结构体时键名大小写不敏感、取最后一个），
-// 上游解析器也可能取最后一个。同名字段一旦重复，准入、计费、策略看到的值和上游
-// 实际收到的值就可能分叉，例如 {"model":"便宜模型",...,"model":"贵模型"} 按便宜
-// 模型计费、转发贵模型。取值相同的重复同样拒绝：网关自己的 sjson 改写只动第一个，
-// 改写后两者就不再相同。调用方应在任何解析器读取字段之前拒绝这类请求。
-//
-// 判定范围：
-//   - JSON（按内容识别，见 LooksLikeJSON）：任意深度的对象（含数组元素）内，
-//     成员名经转义解码（无效 UTF-8 与孤立代理项按 encoding/json 替换为 U+FFFD）
-//     后按 encoding/json 结构体绑定的大小写折叠规则相同。用户自定义键空间
-//     （JSON Schema 的 properties/$defs、工具调用参数、模板变量等，见
-//     isFreeformMember）内只比较精确名字，因为 id 与 ID 在那里是合法的不同键。
-//     字段路径形如 reasoning.effort、messages[1].role。
-//   - multipart（按 Content-Type 声明）：见 multipartConflictingField。
-//   - 声明为 multipart、请求体又以 JSON 开头且解析出了表单 part：两种解读并存，
-//     报告 Content-Type。
-//
-// 扫描是一次线性遍历，键名以带随机种子的 64 位哈希判重，CPU 与内存都与请求体
-// 大小成线性关系；嵌套超过 maxConflictDepth 的部分只计括号不检查（encoding/json
-// 本身拒绝这种深度），其后的同层成员仍继续检查。扫描在首个顶层值结束时停止，
-// 与 gjson 读取的范围一致（其后的内容 encoding/json 会拒绝）。
-func ConflictingField(contentType string, body []byte) (string, bool) {
-	// 两种解读都要检查：JSON handler 不看请求头，按 JSON 读首个值；multipart
-	// handler 按 boundary 解析，并跳过首个 boundary 之前的前导内容（RFC 2046
-	// preamble），前导内容可以是任意 JSON。
-	looksJSON := LooksLikeJSON(TrimUTF8BOM(body))
-	if looksJSON {
-		if field, conflict := scanDuplicateMember(TrimUTF8BOM(body)); conflict {
-			return field, true
-		}
-	}
-	if !isMultipartContentType(contentType) {
+// ConflictingField detects duplicate JSON keys before billing or forwarding.
+// Protocol keys are case folded. Schema properties and user-defined objects
+// retain exact case. A single scan checks nested objects and array members.
+func ConflictingField(body []byte) (string, bool) {
+	doc := TrimUTF8BOM(body)
+	if !LooksLikeJSON(doc) {
 		return "", false
 	}
-	field, conflict, parts := multipartConflictingField(contentType, body)
-	if conflict {
-		return field, true
-	}
-	if looksJSON && parts > 0 {
-		// 同一请求体既是 JSON 又含 multipart 字段：合成路由、白名单、JSON 与
-		// multipart handler 会各取一种解读（例如前导 JSON 的 model 与表单的
-		// model），整体视为歧义。
-		return "Content-Type", true
-	}
-	return "", false
+	return scanDuplicateMember(doc)
 }
 
 // maxConflictDepth 与 encoding/json 的嵌套上限一致。
@@ -101,10 +56,9 @@ const conflictLinearScanLimit = 32
 var conflictHashSeed = maphash.MakeSeed()
 
 type scanFrame struct {
-	topLevelMetadata bool
-	object           bool
-	fold             bool // 是否按大小写折叠比较本对象的成员名
-	wantKey          bool // object：下一个字符串是成员名
+	object  bool
+	fold    bool // 是否按大小写折叠比较本对象的成员名
+	wantKey bool // object：下一个字符串是成员名
 	// 当前成员名在请求体中的原始范围（不含引号），用于路径与自由键判定。
 	keyStart, keyEnd int
 	keyEscaped       bool
@@ -177,26 +131,23 @@ func scanDuplicateMember(body []byte) (string, bool) {
 
 func (s *duplicateScanner) push(object bool) {
 	fold := true
-	topLevelMetadata := false
+
 	if n := len(s.stack); n > 0 {
 		parent := &s.stack[n-1]
 		fold = parent.fold
 		if fold && parent.object {
 			s.names = appendMemberName(s.names[:0], s.body[parent.keyStart:parent.keyEnd], parent.keyEscaped, false)
 			fold = !isFreeformMember(s.names, n > 1)
-			topLevelMetadata = n == 1 && object && bytes.EqualFold(s.names, []byte("metadata"))
+
 		}
 	}
-	s.stack = append(s.stack, scanFrame{object: object, fold: fold, topLevelMetadata: topLevelMetadata, wantKey: object, hashStart: len(s.hashes)})
+	s.stack = append(s.stack, scanFrame{object: object, fold: fold, wantKey: object, hashStart: len(s.hashes)})
 }
 
 // repeated 登记 top 的当前成员名，返回它是否与本对象中更早的成员重名。
 func (s *duplicateScanner) repeated(top *scanFrame) bool {
 	s.hash.Reset()
-	s.runes = appendMemberName(s.runes[:0], s.body[top.keyStart:top.keyEnd], top.keyEscaped, top.fold && !top.topLevelMetadata)
-	if top.topLevelMetadata && bytes.EqualFold(s.runes, []byte("user_id")) {
-		s.runes = append(s.runes[:0], "user_id"...)
-	}
+	s.runes = appendMemberName(s.runes[:0], s.body[top.keyStart:top.keyEnd], top.keyEscaped, top.fold)
 	_, _ = s.hash.Write(s.runes)
 	sum := s.hash.Sum64()
 
@@ -242,16 +193,11 @@ func (s *duplicateScanner) path() string {
 	return string(out)
 }
 
-// freeformMembers 的值是用户自定义键空间：JSON Schema 的属性表与取值、工具调用
-// 参数、提示词模板变量、MCP 请求头、标签。这些子树内的成员名只做精确比较（成员名
-// 解码后不区分大小写地匹配本表）。它们都不在网关计费/策略读取、也不被结构体绑定
-// 的字段路径上；input / response 只在非顶层时算（顶层 input 是 Responses 的输入
-// 列表，顶层 response 是 realtime response.create 的参数）。顶层 metadata 单独处理，自定义成员区分大小写，
-// user_id 仍折叠比较，以匹配 Antigravity 的结构体绑定。
+// User-defined keys can differ in case, e.g. schema properties id and ID.
 var freeformMembers = []string{
 	"properties", "patternProperties", "$defs", "definitions", "dependentSchemas",
 	"dependentRequired", "dependencies", "default", "const", "examples", "enum",
-	"args", "arguments", "variables", "headers", "labels",
+	"arguments", "variables", "headers", "labels", "metadata",
 }
 
 func isFreeformMember(name []byte, nested bool) bool {
@@ -388,98 +334,4 @@ func foldRune(r rune) rune {
 		folded += 'a' - 'A'
 	}
 	return folded
-}
-
-// hasExtendedNameParam 报告 Content-Disposition 是否带 RFC 2231 扩展形式的字段名
-// 参数（name*=、name*0=、name*0*=）。Go 以扩展值优先，忽略扩展参数的上游读的是
-// name=，同一 part 会被读成两个不同的字段。filename* 是非 ASCII 文件名的合法写法，
-// 不在此列。
-func hasExtendedNameParam(disposition string) bool {
-	inQuotes := false
-	for i := 0; i < len(disposition); i++ {
-		switch disposition[i] {
-		case '\\':
-			if inQuotes {
-				i++
-			}
-		case '"':
-			inQuotes = !inQuotes
-		default:
-			if inQuotes || i+len("name*") > len(disposition) {
-				continue
-			}
-			if !strings.EqualFold(disposition[i:i+len("name*")], "name*") {
-				continue
-			}
-			// Match the whitespace rules of mime.ParseMediaType.
-			prefix := strings.TrimRightFunc(disposition[:i], unicode.IsSpace)
-			if prefix == "" || prefix[len(prefix)-1] == ';' {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// isRepeatableMultipartField 报告表单字段是否按列表语义合法重复：以 [] 结尾的
-// 数组字段（如 timestamp_granularities[]）、多图输入（image、image[...]、
-// Grok 媒体的 image_url）。其余文本字段（model、n、size、quality、duration 等
-// 计费/策略标量）出现多次即为歧义。
-func isRepeatableMultipartField(name string) bool {
-	return strings.HasSuffix(name, "[]") || name == "image" || name == "image_url" || strings.HasPrefix(name, "image[")
-}
-
-// multipartConflictingField 检查 multipart 表单：同名标量字段出现多次（文件与
-// 文本 part 合并计数，列表字段见 isRepeatableMultipartField）；名为 model /
-// session 的文件 part（网关 handler 跳过文件 part，宽容的上游可能当字段读）；
-// 没有可解析名字、带多个 Content-Disposition 头或 RFC 2231 扩展字段名参数的 part
-// （各解析器可能取不同的名字）；session 字段的 JSON 值内部按 JSON 规则检查。
-//
-// parts 返回成功解析出的 part 数，供调用方判断请求体是否同时含 multipart 内容。
-func multipartConflictingField(contentType string, body []byte) (field string, conflict bool, parts int) {
-	_, params, err := mime.ParseMediaType(strings.TrimSpace(contentType))
-	if err != nil {
-		return "", false, 0
-	}
-	boundary := strings.TrimSpace(params["boundary"])
-	if boundary == "" {
-		return "", false, 0
-	}
-	reader := multipart.NewReader(bytes.NewReader(body), boundary)
-	seen := make(map[string]struct{})
-	for {
-		part, err := reader.NextPart()
-		if err != nil {
-			return "", false, parts
-		}
-		parts++
-		name := strings.TrimSpace(part.FormName())
-		dispositions := part.Header.Values("Content-Disposition")
-		if name == "" || len(dispositions) > 1 || hasExtendedNameParam(dispositions[0]) {
-			return "Content-Disposition", true, parts
-		}
-		isFile := part.FileName() != ""
-		if isFile && (name == "model" || name == "session") {
-			return name, true, parts
-		}
-		if isRepeatableMultipartField(name) {
-			continue
-		}
-		if _, dup := seen[name]; dup {
-			return name, true, parts
-		}
-		seen[name] = struct{}{}
-		if isFile || name != "session" {
-			continue
-		}
-		data, err := io.ReadAll(part)
-		if err != nil {
-			continue
-		}
-		if doc := TrimUTF8BOM(data); LooksLikeJSON(doc) {
-			if field, conflict := scanDuplicateMember(doc); conflict {
-				return "session." + field, true, parts
-			}
-		}
-	}
 }

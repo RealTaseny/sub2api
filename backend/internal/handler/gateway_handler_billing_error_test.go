@@ -65,30 +65,13 @@ func TestExtractQuotaResetSeconds_T19_HappyPath(t *testing.T) {
 	}
 }
 
-func TestExtractQuotaResetSeconds_T20_NoMetadataFallback(t *testing.T) {
-	if got := extractQuotaResetSeconds(errors.New("naked error")); got != 60 {
-		t.Errorf("T20: got %d, want 60 fallback", got)
-	}
-}
-
-func TestExtractQuotaResetSeconds_T21_BadFormatFallback(t *testing.T) {
-	err := service.ErrUserPlatformDailyQuotaExhausted.WithMetadata(map[string]string{
-		"window_resets_at": "not-a-time",
-	})
-	if got := extractQuotaResetSeconds(err); got != 60 {
-		t.Errorf("T21: got %d, want 60 fallback", got)
-	}
-}
-
-func TestExtractQuotaResetSeconds_T22_PastResetFallsBackToDefault(t *testing.T) {
-	// 当 window_resets_at 已过去时返回 fallback (60s) 而非 1s：
-	// 1 秒会导致客户端立即重试仍触发限额的退避循环；
-	// 60s 让客户端按常规节奏退避，cache/DB 自愈期间不会反复打抖。
-	err := service.ErrUserPlatformDailyQuotaExhausted.WithMetadata(map[string]string{
-		"window_resets_at": time.Now().Add(-5 * time.Second).UTC().Format(time.RFC3339),
-	})
-	if got := extractQuotaResetSeconds(err); got != 60 {
-		t.Errorf("T22: got %d, want 60 (fallback on past reset)", got)
+func TestExtractQuotaResetSecondsOmitsUncertainRetryHint(t *testing.T) {
+	require.Zero(t, extractQuotaResetSeconds(errors.New("missing metadata")))
+	for _, raw := range []string{"not-a-time", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)} {
+		err := service.ErrUserPlatformDailyQuotaExhausted.WithMetadata(map[string]string{"window_resets_at": raw})
+		status, _, _, after := billingErrorDetails(err)
+		require.Equal(t, http.StatusTooManyRequests, status)
+		require.Zero(t, after)
 	}
 }
 

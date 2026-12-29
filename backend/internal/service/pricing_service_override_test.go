@@ -90,19 +90,19 @@ func TestPricingOverride_LoadPipelineAddsNewModelAndPatchesFallbackOnly(t *testi
 	dir := t.TempDir()
 	catalogPath := filepath.Join(dir, "catalog.json")
 	require.NoError(t, os.WriteFile(catalogPath, []byte(`{
-		"remote-model": {"litellm_provider": "test", "mode": "chat",
+		"remote-model": {"litellm_provider": "openai", "mode": "chat",
 			"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06}
 	}`), 0644))
 	fallbackPath := filepath.Join(dir, "fallback.json")
 	require.NoError(t, os.WriteFile(fallbackPath, []byte(`{
-		"fallback-only-model": {"litellm_provider": "test", "mode": "chat",
+		"fallback-only-model": {"litellm_provider": "openai", "mode": "chat",
 			"input_cost_per_token": 4e-06, "output_cost_per_token": 8e-06,
 			"cache_read_input_token_cost": 4e-07}
 	}`), 0644))
 	overridePath := filepath.Join(dir, "overrides.json")
 	require.NoError(t, os.WriteFile(overridePath, []byte(`{
 		"fallback-only-model": {"input_cost_per_token": 9e-06},
-		"override-new-model": {"litellm_provider": "test", "mode": "chat",
+		"override-new-model": {"litellm_provider": "openai", "mode": "chat",
 			"input_cost_per_token": 5e-06, "output_cost_per_token": 1e-05}
 	}`), 0644))
 
@@ -133,7 +133,7 @@ func TestPricingOverride_IneffectiveEntryWarns(t *testing.T) {
 	dir := t.TempDir()
 	catalogPath := filepath.Join(dir, "catalog.json")
 	require.NoError(t, os.WriteFile(catalogPath, []byte(`{
-		"remote-model": {"litellm_provider": "test", "mode": "chat", "input_cost_per_token": 1e-06}
+		"remote-model": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06}
 	}`), 0644))
 	overridePath := filepath.Join(dir, "overrides.json")
 	require.NoError(t, os.WriteFile(overridePath, []byte(`{

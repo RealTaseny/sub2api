@@ -112,18 +112,18 @@ func TestBodyReadClassifiesHTTP1ClientDisconnect(t *testing.T) {
 	}
 }
 
-// End to end over a real HTTP/1 connection: a stalled Anthropic /v1/messages
-// upload is answered with an Anthropic-format 408 after the configured body
+// End to end over a real HTTP/1 connection: a stalled OpenAI /v1/responses
+// upload is answered with an OpenAI-format 408 after the configured body
 // read timeout instead of an empty 499 or a generic 400.
-func TestHTTPServerBodyReadTimeoutAnthropicMessages(t *testing.T) {
+func TestHTTPServerBodyReadTimeoutOpenAIResponses(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	groupID := int64(1)
-	r.POST("/v1/messages", func(c *gin.Context) {
-		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1, UserID: 1, GroupID: &groupID})
+	r.POST("/v1/responses", func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1, UserID: 1, GroupID: &groupID, User: &service.User{ID: 1}})
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1, Concurrency: 1})
 		c.Next()
-	}, (&handler.GatewayHandler{}).Messages)
+	}, (&handler.OpenAIGatewayHandler{}).Responses)
 	cfg := ingressTestConfig()
 	cfg.Server.MaxRequestBodySize = 0
 	cfg.Gateway.MaxBodySize = 0
@@ -135,8 +135,8 @@ func TestHTTPServerBodyReadTimeoutAnthropicMessages(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	partial := `{"model":"claude-sonnet-4-5","max_tokens":1,"messages":[`
-	_, err = io.WriteString(conn, "POST /v1/messages HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: 1048576\r\n\r\n"+partial)
+	partial := `{"model":"gpt-5.1","input":[`
+	_, err = io.WriteString(conn, "POST /v1/responses HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: 1048576\r\n\r\n"+partial)
 	require.NoError(t, err)
 
 	start := time.Now()

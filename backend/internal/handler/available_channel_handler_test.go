@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -145,129 +147,17 @@ func TestUserAvailableChannel_FieldWhitelist(t *testing.T) {
 	} {
 		got, exists := ivDecoded[key]
 		require.Truef(t, exists, "user pricing interval must expose %q", key)
-		require.InDelta(t, want, got.(float64), 1e-12)
+		require.InDelta(t, want, assertions.As[float64](t, got), 1e-12)
 	}
 }
 
-func TestBuildPlatformSections_GroupsByPlatform(t *testing.T) {
-	// 一个渠道横跨 anthropic / openai / 空平台：应该生成 2 个 section，
-	// 按 platform 字母序排序，各自 groups 和 supported_models 只含同平台条目。
-	ch := service.AvailableChannel{
-		Name: "ch",
-		SupportedModels: []service.SupportedModel{
-			{Name: "claude-sonnet-4-6", Platform: "anthropic"},
-			{Name: "gpt-4o", Platform: "openai"},
-		},
-	}
-	visible := []userAvailableGroup{
-		{ID: 1, Name: "g-openai", Platform: "openai"},
-		{ID: 2, Name: "g-ant", Platform: "anthropic"},
-		{ID: 3, Name: "g-empty", Platform: ""},
-	}
-	sections := buildPlatformSections(ch, visible)
-	require.Len(t, sections, 2)
-	require.Equal(t, "anthropic", sections[0].Platform)
-	require.Equal(t, "openai", sections[1].Platform)
-	require.Len(t, sections[0].Groups, 1)
-	require.Equal(t, int64(2), sections[0].Groups[0].ID)
-	require.Len(t, sections[0].SupportedModels, 1)
-	require.Equal(t, "claude-sonnet-4-6", sections[0].SupportedModels[0].Name)
-}
-
-func TestBuildPlatformSections_CompositeGroupExpandsAcrossConfiguredModelPlatforms(t *testing.T) {
-	anthropicPrice := 3e-6
-	openAIPrice := 2.5e-6
-	ch := service.AvailableChannel{
-		Name: "composite-channel",
-		SupportedModels: []service.SupportedModel{
-			{
-				Name:     "claude-sonnet-4-6",
-				Platform: service.PlatformAnthropic,
-				Pricing:  &service.ChannelModelPricing{InputPrice: &anthropicPrice},
-			},
-			{
-				Name:     "gpt-5",
-				Platform: service.PlatformOpenAI,
-				Pricing:  &service.ChannelModelPricing{InputPrice: &openAIPrice},
-			},
-		},
-	}
-	visible := []userAvailableGroup{
-		{ID: 9, Name: "composite", Platform: service.PlatformComposite},
-	}
-
-	sections := buildPlatformSections(ch, visible)
-
-	require.Len(t, sections, 2)
-	require.Equal(t, service.PlatformAnthropic, sections[0].Platform)
-	require.Equal(t, service.PlatformOpenAI, sections[1].Platform)
-	for _, section := range sections {
-		require.Len(t, section.Groups, 1)
-		require.Equal(t, int64(9), section.Groups[0].ID)
-		require.Equal(t, service.PlatformComposite, section.Groups[0].Platform)
-		require.Len(t, section.SupportedModels, 1)
-		require.Equal(t, section.Platform, section.SupportedModels[0].Platform)
-		require.NotNil(t, section.SupportedModels[0].Pricing)
-	}
-	require.Equal(t, "claude-sonnet-4-6", sections[0].SupportedModels[0].Name)
-	require.Equal(t, "gpt-5", sections[1].SupportedModels[0].Name)
-}
-
-func TestBuildPlatformSections_OrdinaryGroupRemainsPlatformIsolated(t *testing.T) {
-	ch := service.AvailableChannel{
-		SupportedModels: []service.SupportedModel{
-			{Name: "claude-sonnet-4-6", Platform: service.PlatformAnthropic},
-			{Name: "gpt-5", Platform: service.PlatformOpenAI},
-		},
-	}
-	visible := []userAvailableGroup{
-		{ID: 1, Name: "anthropic-only", Platform: service.PlatformAnthropic},
-	}
-
-	sections := buildPlatformSections(ch, visible)
-
+func TestBuildPlatformSectionsOnlyOpenAIGroups(t *testing.T) {
+	ch := service.AvailableChannel{SupportedModels: []service.SupportedModel{{Name: "retired", Platform: "retired"}, {Name: "gpt-6", Platform: service.PlatformOpenAI}}}
+	sections := buildPlatformSections(ch, []userAvailableGroup{{ID: 1, Platform: service.PlatformOpenAI}, {ID: 2, Platform: "retired"}, {ID: 3, Platform: ""}})
 	require.Len(t, sections, 1)
-	require.Equal(t, service.PlatformAnthropic, sections[0].Platform)
-	require.Len(t, sections[0].SupportedModels, 1)
-	require.Equal(t, "claude-sonnet-4-6", sections[0].SupportedModels[0].Name)
-}
-
-func TestBuildPlatformSections_CompositeAndOrdinaryGroupsShareConcreteSection(t *testing.T) {
-	ch := service.AvailableChannel{
-		SupportedModels: []service.SupportedModel{
-			{Name: "claude-sonnet-4-6", Platform: service.PlatformAnthropic},
-			{Name: "gpt-5", Platform: service.PlatformOpenAI},
-		},
-	}
-	visible := []userAvailableGroup{
-		{ID: 1, Name: "anthropic-only", Platform: service.PlatformAnthropic},
-		{ID: 9, Name: "composite", Platform: service.PlatformComposite},
-	}
-
-	sections := buildPlatformSections(ch, visible)
-
-	require.Len(t, sections, 2)
-	require.Equal(t, service.PlatformAnthropic, sections[0].Platform)
-	require.Equal(t, []int64{1, 9}, []int64{
-		sections[0].Groups[0].ID,
-		sections[0].Groups[1].ID,
-	})
-	require.Equal(t, service.PlatformOpenAI, sections[1].Platform)
-	require.Len(t, sections[1].Groups, 1)
-	require.Equal(t, int64(9), sections[1].Groups[0].ID)
-}
-
-func TestBuildPlatformSections_CompositeWithoutModelsKeepsEmptyCompositeSection(t *testing.T) {
-	visible := []userAvailableGroup{
-		{ID: 9, Name: "composite", Platform: service.PlatformComposite},
-	}
-
-	sections := buildPlatformSections(service.AvailableChannel{
-		SupportedModels: []service.SupportedModel{{Name: "invalid-without-platform"}},
-	}, visible)
-
-	require.Len(t, sections, 1)
-	require.Equal(t, service.PlatformComposite, sections[0].Platform)
+	require.Equal(t, service.PlatformOpenAI, sections[0].Platform)
 	require.Len(t, sections[0].Groups, 1)
-	require.Empty(t, sections[0].SupportedModels)
+	require.EqualValues(t, 1, sections[0].Groups[0].ID)
+	require.Len(t, sections[0].SupportedModels, 1)
+	require.Equal(t, "gpt-6", sections[0].SupportedModels[0].Name)
 }

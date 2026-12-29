@@ -3,6 +3,8 @@
 package graceful
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"sync"
@@ -73,4 +75,9 @@ func InitRuntime() (*Runtime, error) {
 			})
 		},
 	}, nil
+}
+
+// ListenSIWCCallback opens a private IPv4 loopback socket in standalone mode.
+func ListenSIWCCallback(port int) (net.Listener, error) {
+	return net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 }

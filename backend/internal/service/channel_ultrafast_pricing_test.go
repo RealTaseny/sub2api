@@ -11,8 +11,8 @@ import (
 )
 
 func TestChannelUltrafastPricingOverridesBothBillingPaths(t *testing.T) {
-	svc := &BillingService{fallbackPrices: make(map[string]*ModelPricing)}
-	svc.initFallbackPricing()
+	svc := &BillingService{builtinPrices: make(map[string]*ModelPricing)}
+	svc.initOpenAIPricing()
 	tokens := UsageTokens{InputTokens: 1_000_000, OutputTokens: 1_000_000, CacheCreationTokens: 1_000_000, CacheReadTokens: 1_000_000}
 	for _, tc := range []struct {
 		name string

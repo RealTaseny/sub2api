@@ -97,12 +97,8 @@ func TestUpdateUserPlatformQuotas_Success(t *testing.T) {
 	h := buildTestHandler(repo, cache)
 
 	body := `{"quotas":[
-		{"platform":"anthropic","daily_limit_usd":10.0,"weekly_limit_usd":null,"monthly_limit_usd":100.0},
-		{"platform":"openai","daily_limit_usd":80.0,"weekly_limit_usd":300.0,"monthly_limit_usd":null},
-		{"platform":"gemini","daily_limit_usd":null,"weekly_limit_usd":null,"monthly_limit_usd":null},
-		{"platform":"antigravity","daily_limit_usd":null,"weekly_limit_usd":null,"monthly_limit_usd":null},
-		{"platform":"grok","daily_limit_usd":null,"weekly_limit_usd":null,"monthly_limit_usd":null}
-	]}`
+		{"platform":"openai","daily_limit_usd":80.0,"weekly_limit_usd":300.0,"monthly_limit_usd":null}
+ ]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
 
@@ -114,11 +110,11 @@ func TestUpdateUserPlatformQuotas_Success(t *testing.T) {
 	}
 	// upsert 记录数 = 请求体中至少配置了一档限额的平台数；三档全空的平台不落库，
 	// 由 UpsertForUser 的"不在列表里就软删"分支处理。
-	if repo.upsertCalls[0].userID != 42 || len(repo.upsertCalls[0].records) != 2 {
+	if repo.upsertCalls[0].userID != 42 || len(repo.upsertCalls[0].records) != 1 {
 		t.Errorf("unexpected upsert call: %+v", repo.upsertCalls[0])
 	}
 	for _, r := range repo.upsertCalls[0].records {
-		if r.Platform != "anthropic" && r.Platform != "openai" {
+		if r.Platform != "openai" {
 			t.Errorf("platform %q has no configured limit and must not be upserted", r.Platform)
 		}
 	}
@@ -136,8 +132,7 @@ func TestUpdateUserPlatformQuotas_AllUnlimitedClearsRows(t *testing.T) {
 	h := buildTestHandler(repo, cache)
 
 	body := `{"quotas":[
-		{"platform":"anthropic","daily_limit_usd":null,"weekly_limit_usd":null,"monthly_limit_usd":null},
-		{"platform":"openai"}
+				{"platform":"openai"}
 	]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
@@ -154,7 +149,7 @@ func TestUpdateUserPlatformQuotas_AllUnlimitedClearsRows(t *testing.T) {
 
 	repo = &upsertCapturingQuotaRepo{}
 	h = buildTestHandler(repo, &billingCacheStub{})
-	c, w = putReq(t, `{"quotas":[{"platform":"gemini","daily_limit_usd":0}]}`)
+	c, w = putReq(t, `{"quotas":[{"platform":"openai","daily_limit_usd":0}]}`)
 	h.UpdateUserPlatformQuotas(c)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -162,7 +157,7 @@ func TestUpdateUserPlatformQuotas_AllUnlimitedClearsRows(t *testing.T) {
 	if len(repo.upsertCalls) != 1 || len(repo.upsertCalls[0].records) != 1 {
 		t.Fatalf("zero limit is a configured limit and must be upserted: %+v", repo.upsertCalls)
 	}
-	if r := repo.upsertCalls[0].records[0]; r.Platform != "gemini" || r.DailyLimitUSD == nil || *r.DailyLimitUSD != 0 {
+	if r := repo.upsertCalls[0].records[0]; r.Platform != "openai" || r.DailyLimitUSD == nil || *r.DailyLimitUSD != 0 {
 		t.Errorf("unexpected record: %+v", r)
 	}
 }
@@ -170,8 +165,8 @@ func TestUpdateUserPlatformQuotas_AllUnlimitedClearsRows(t *testing.T) {
 func TestUpdateUserPlatformQuotas_RejectsDuplicatePlatform(t *testing.T) {
 	h := buildTestHandler(&upsertCapturingQuotaRepo{}, &billingCacheStub{})
 	body := `{"quotas":[
-		{"platform":"anthropic","daily_limit_usd":1},
-		{"platform":"anthropic","daily_limit_usd":2}
+		{"platform":"openai","daily_limit_usd":1},
+		{"platform":"openai","daily_limit_usd":2}
 	]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
@@ -192,7 +187,7 @@ func TestUpdateUserPlatformQuotas_RejectsInvalidPlatform(t *testing.T) {
 
 func TestUpdateUserPlatformQuotas_RejectsNegativeLimit(t *testing.T) {
 	h := buildTestHandler(&upsertCapturingQuotaRepo{}, &billingCacheStub{})
-	body := `{"quotas":[{"platform":"anthropic","daily_limit_usd":-1}]}`
+	body := `{"quotas":[{"platform":"openai","daily_limit_usd":-1}]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
 	if w.Code != http.StatusBadRequest {
@@ -203,7 +198,7 @@ func TestUpdateUserPlatformQuotas_RejectsNegativeLimit(t *testing.T) {
 func TestUpdateUserPlatformQuotas_RejectsTooManyEntries(t *testing.T) {
 	h := buildTestHandler(&upsertCapturingQuotaRepo{}, &billingCacheStub{})
 	body := `{"quotas":[
-		{"platform":"anthropic"},{"platform":"openai"},{"platform":"gemini"},{"platform":"antigravity"},{"platform":"grok"},{"platform":"anthropic"}
+		{"platform":"openai"},{"platform":"openai"},{"platform":"openai"},{"platform":"antigravity"},{"platform":"grok"},{"platform":"openai"}
 	]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
@@ -215,13 +210,13 @@ func TestUpdateUserPlatformQuotas_RejectsTooManyEntries(t *testing.T) {
 func TestUpdateUserPlatformQuotas_ReturnsLatestState(t *testing.T) {
 	repo := &upsertCapturingQuotaRepo{
 		listRecords: []service.UserPlatformQuotaRecord{
-			{UserID: 42, Platform: "anthropic"},
+			{UserID: 42, Platform: "openai"},
 		},
 	}
 	cache := &billingCacheStub{}
 	h := buildTestHandler(repo, cache)
 
-	body := `{"quotas":[{"platform":"anthropic","daily_limit_usd":10}]}`
+	body := `{"quotas":[{"platform":"openai","daily_limit_usd":10}]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
 	if !strings.Contains(w.Body.String(), `"platform_quotas"`) {
@@ -247,7 +242,7 @@ func TestResetUserPlatformQuotaWindow_Success(t *testing.T) {
 	repo := &upsertCapturingQuotaRepo{}
 	cache := &billingCacheStub{}
 	h := buildTestHandler(repo, cache)
-	body := `{"platform":"anthropic","window":"daily"}`
+	body := `{"platform":"openai","window":"daily"}`
 	c, w := postReq(t, body)
 	h.ResetUserPlatformQuotaWindow(c)
 	if w.Code != http.StatusOK {
@@ -257,20 +252,20 @@ func TestResetUserPlatformQuotaWindow_Success(t *testing.T) {
 		t.Fatalf("ResetExpiredWindow should be called once, got %d", len(repo.resetCalls))
 	}
 	if repo.resetCalls[0].userID != 42 ||
-		repo.resetCalls[0].platform != "anthropic" ||
+		repo.resetCalls[0].platform != "openai" ||
 		repo.resetCalls[0].window != "daily" {
 		t.Errorf("unexpected reset call: %+v", repo.resetCalls[0])
 	}
 	if len(cache.deleteCalls) != 1 ||
 		cache.deleteCalls[0].userID != 42 ||
-		cache.deleteCalls[0].platform != "anthropic" {
-		t.Errorf("expected 1 cache delete for anthropic, got %+v", cache.deleteCalls)
+		cache.deleteCalls[0].platform != "openai" {
+		t.Errorf("expected 1 cache delete for openai, got %+v", cache.deleteCalls)
 	}
 }
 
 func TestResetUserPlatformQuotaWindow_RejectsInvalidWindow(t *testing.T) {
 	h := buildTestHandler(&upsertCapturingQuotaRepo{}, &billingCacheStub{})
-	c, w := postReq(t, `{"platform":"anthropic","window":"yearly"}`)
+	c, w := postReq(t, `{"platform":"openai","window":"yearly"}`)
 	h.ResetUserPlatformQuotaWindow(c)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", w.Code)
@@ -290,7 +285,7 @@ func TestResetUserPlatformQuotaWindow_NotFound(t *testing.T) {
 	// handler 检查 service.ErrUserPlatformQuotaNotFound（由 adapter 包装而来）
 	repo := &upsertCapturingQuotaRepo{resetErr: service.ErrUserPlatformQuotaNotFound}
 	h := buildTestHandler(repo, &billingCacheStub{})
-	c, w := postReq(t, `{"platform":"anthropic","window":"daily"}`)
+	c, w := postReq(t, `{"platform":"openai","window":"daily"}`)
 	h.ResetUserPlatformQuotaWindow(c)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
@@ -301,7 +296,7 @@ func TestUpdateUserPlatformQuotas_JSONErrorOnRepoFailure(t *testing.T) {
 	repo := &upsertCapturingQuotaRepo{upsertErr: errors.New("db down")}
 	cache := &billingCacheStub{}
 	h := buildTestHandler(repo, cache)
-	body := `{"quotas":[{"platform":"anthropic","daily_limit_usd":10}]}`
+	body := `{"quotas":[{"platform":"openai","daily_limit_usd":10}]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
 	if w.Code < 500 {
@@ -324,7 +319,7 @@ func TestUpdateUserPlatformQuotas_UserNotFound(t *testing.T) {
 		billingCache:          cache,
 		adminService:          adminSvc,
 	}
-	body := `{"quotas":[{"platform":"anthropic","daily_limit_usd":10}]}`
+	body := `{"quotas":[{"platform":"openai","daily_limit_usd":10}]}`
 	c, w := putReq(t, body)
 	h.UpdateUserPlatformQuotas(c)
 	if w.Code != http.StatusNotFound {
@@ -342,7 +337,7 @@ func TestResetUserPlatformQuotaWindow_UserNotFound(t *testing.T) {
 		billingCache:          cache,
 		adminService:          adminSvc,
 	}
-	c, w := postReq(t, `{"platform":"anthropic","window":"daily"}`)
+	c, w := postReq(t, `{"platform":"openai","window":"daily"}`)
 	h.ResetUserPlatformQuotaWindow(c)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404 when user not found, got %d: %s", w.Code, w.Body.String())

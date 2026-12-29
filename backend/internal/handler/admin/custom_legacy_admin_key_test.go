@@ -16,8 +16,8 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
-	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
@@ -40,9 +40,13 @@ func (r *legacyKeyReadBarrier) GetValue(ctx context.Context, key string) (string
 }
 
 func (r *legacyKeyReadBarrier) ReplaceExistingAdminAPIKey(ctx context.Context, value string) (bool, error) {
-	return r.SettingRepository.(interface {
+	setter, ok := r.SettingRepository.(interface {
 		ReplaceExistingAdminAPIKey(context.Context, string) (bool, error)
-	}).ReplaceExistingAdminAPIKey(ctx, value)
+	})
+	if !ok {
+		return false, fmt.Errorf("missing atomic setting writer")
+	}
+	return setter.ReplaceExistingAdminAPIKey(ctx, value)
 }
 
 func legacyKeyRequest(handler gin.HandlerFunc) *httptest.ResponseRecorder {
@@ -71,7 +75,7 @@ func TestLegacyAdminKeyRotationPostgres(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close(); _, _ = base.Exec(`DROP SCHEMA ` + schema + ` CASCADE`); _ = base.Close() })
 	_, err = db.Exec(`CREATE TABLE settings(id BIGSERIAL PRIMARY KEY, key VARCHAR(100) UNIQUE NOT NULL, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
 	require.NoError(t, err)
-	repo := repository.NewSettingRepository(client)
+	repo := testutil.NewTestSettingRepository(client)
 	settings := service.NewSettingService(repo, nil)
 	h := &SettingHandler{settingService: settings}
 	ctx := context.Background()

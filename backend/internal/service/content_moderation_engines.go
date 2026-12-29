@@ -8,8 +8,7 @@ import (
 )
 
 const (
-	ContentModerationEngineOpenAI   = "openai"
-	ContentModerationEngineTypeSafe = "typesafe"
+	ContentModerationEngineOpenAI = "openai"
 )
 
 type ContentModerationEngineConfig struct {
@@ -51,27 +50,16 @@ func moderationEngine(engine string) string {
 }
 
 func validModerationEngine(engine string) bool {
-	return engine == ContentModerationEngineOpenAI || engine == ContentModerationEngineTypeSafe
+	return engine == ContentModerationEngineOpenAI
 }
 
 func moderationEngineDefaults(engine string) *ContentModerationEngineConfig {
 	p := &ContentModerationEngineConfig{BaseURL: defaultContentModerationBaseURL, Model: defaultContentModerationModel, TimeoutMS: 3000, RetryCount: 2, Thresholds: ContentModerationDefaultThresholds()}
-	if engine == ContentModerationEngineTypeSafe {
-		p.BaseURL, p.Model = "https://api.typesafe.ai", "jev-latest"
-	}
 	return p
 }
 
 func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerationEngineConfig {
-	var p ContentModerationEngineConfig
-	if engine == ContentModerationEngineTypeSafe {
-		if cfg.TypeSafe == nil {
-			return moderationEngineDefaults(engine)
-		}
-		p = *cfg.TypeSafe
-	} else {
-		p = ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: cfg.apiKeys(), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
-	}
+	p := ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: cfg.apiKeys(), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
 	p.ProxyID = cloneInt64Ptr(p.ProxyID)
 	p.APIKeys = append([]string(nil), p.APIKeys...)
 	p.Thresholds = cloneFloatMap(p.Thresholds)
@@ -150,11 +138,7 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 		return err
 	}
 	p = &ContentModerationEngineConfig{BaseURL: check.BaseURL, Model: check.Model, ProxyID: check.ProxyID, APIKeys: check.APIKeys, TimeoutMS: check.TimeoutMS, RetryCount: check.RetryCount, Thresholds: check.Thresholds}
-	if engine == ContentModerationEngineTypeSafe {
-		cfg.TypeSafe = p
-	} else {
-		cfg.applyEngineProfile(p)
-	}
+	cfg.applyEngineProfile(p)
 	return nil
 }
 
@@ -166,7 +150,7 @@ func (s *ContentModerationService) engineConfigViewWithContext(ctx context.Conte
 	view := s.configView(cfg.effectiveEngine(cfg.Engine))
 	view.ExcludedAccounts = excludedAccounts
 	view.EngineConfigs = map[string]*ContentModerationConfigView{}
-	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
+	for _, engine := range []string{ContentModerationEngineOpenAI} {
 		subView := s.configView(cfg.effectiveEngine(engine))
 		subView.ExcludedAccounts = excludedAccounts
 		view.EngineConfigs[engine] = subView
@@ -175,8 +159,5 @@ func (s *ContentModerationService) engineConfigViewWithContext(ctx context.Conte
 }
 
 func scopedModerationKeyHash(key string, engine ...string) string {
-	if len(engine) > 0 && engine[0] == ContentModerationEngineTypeSafe {
-		return moderationAPIKeyHash("typesafe\x00" + key)
-	}
 	return moderationAPIKeyHash(key)
 }

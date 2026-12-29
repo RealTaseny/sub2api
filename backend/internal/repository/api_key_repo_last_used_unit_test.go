@@ -52,7 +52,7 @@ func mustCreateAPIKeyRepoAccount(t *testing.T, ctx context.Context, client *dben
 	a, err := client.Account.Create().
 		SetName(name).
 		SetPlatform(service.PlatformOpenAI).
-		SetType(service.AccountTypeAPIKey).
+		SetType(service.AccountTypeOAuth).
 		SetStatus(service.StatusActive).
 		SetCredentials(map[string]any{"api_key": "sk-test"}).
 		Save(ctx)

@@ -60,79 +60,20 @@ func newSettingServiceForPlatformQuotaTest(seed map[string]string) *SettingServi
 	return NewSettingService(repo, &config.Config{})
 }
 
-func TestGetDefaultPlatformQuotas_ReturnsAllowedPlatforms(t *testing.T) {
-	zero := 0.0
+func TestGetDefaultPlatformQuotas_ReturnsOnlyOpenAI(t *testing.T) {
 	svc := newSettingServiceForPlatformQuotaTest(map[string]string{
-		// 新 JSON 格式：anthropic daily=10.5, openai monthly=0, 其他平台无配置
-		SettingKeyDefaultPlatformQuotas: `{"anthropic":{"daily":10.5},"openai":{"monthly":0}}`,
+		SettingKeyDefaultPlatformQuotas:             `{"retired":{"daily":10.5},"openai":{"monthly":0}}`,
+		SettingKeyAuthSourcePlatformQuotas("email"): `{"retired":{"monthly":8},"openai":{"weekly":0}}`,
 	})
 	got, err := svc.GetDefaultPlatformQuotas(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// 必须包含全部允许 platform key（补齐契约）
-	for _, platform := range AllowedQuotaPlatforms {
-		if _, ok := got[platform]; !ok {
-			t.Errorf("missing platform key: %q", platform)
-		}
-	}
-	// anthropic daily = 10.5
-	if v := got["anthropic"].DailyLimitUSD; v == nil || *v != 10.5 {
-		t.Errorf("anthropic daily want 10.5, got %v", v)
-	}
-	// openai monthly = 0（显式禁用）
-	if v := got["openai"].MonthlyLimitUSD; v == nil || *v != zero {
-		t.Errorf("openai monthly want 0 (explicit disable), got %v", v)
-	}
-	// gemini 无配置 → weekly = nil
-	if v := got["gemini"].WeeklyLimitUSD; v != nil {
-		t.Errorf("gemini weekly want nil (not configured), got %v", *v)
-	}
-	// antigravity 无配置 → daily = nil
-	if v := got["antigravity"].DailyLimitUSD; v != nil {
-		t.Errorf("antigravity daily want nil (not configured), got %v", *v)
-	}
-}
-
-func TestGetAuthSourcePlatformQuotas_OnlyConfiguredReturned(t *testing.T) {
-	source := "email"
-	// 新 JSON 格式：anthropic daily=5, monthly=100；openai weekly=0；gemini/antigravity 无配置
-	svc := newSettingServiceForPlatformQuotaTest(map[string]string{
-		SettingKeyAuthSourcePlatformQuotas(source): `{"anthropic":{"daily":5,"monthly":100},"openai":{"weekly":0}}`,
-	})
-	got := svc.GetAuthSourcePlatformQuotas(context.Background(), source)
-
-	// anthropic 有配置 → 在结果中
-	anthro, ok := got["anthropic"]
-	if !ok {
-		t.Fatal("expected anthropic to be present")
-	}
-	if anthro.DailyLimitUSD == nil || *anthro.DailyLimitUSD != 5.0 {
-		t.Errorf("anthropic daily want 5.0, got %v", anthro.DailyLimitUSD)
-	}
-	if anthro.MonthlyLimitUSD == nil || *anthro.MonthlyLimitUSD != 100.0 {
-		t.Errorf("anthropic monthly want 100.0, got %v", anthro.MonthlyLimitUSD)
-	}
-	if anthro.WeeklyLimitUSD != nil {
-		t.Errorf("anthropic weekly not configured, want nil, got %v", *anthro.WeeklyLimitUSD)
-	}
-
-	// openai weekly=0 → 在结果中
-	oai, ok := got["openai"]
-	if !ok {
-		t.Fatal("expected openai to be present")
-	}
-	if oai.WeeklyLimitUSD == nil || *oai.WeeklyLimitUSD != 0 {
-		t.Errorf("openai weekly want 0, got %v", oai.WeeklyLimitUSD)
-	}
-
-	// gemini / antigravity 无配置 → 不在结果中（override 语义）
-	if _, ok := got["gemini"]; ok {
-		t.Error("gemini not configured, should be absent from result")
-	}
-	if _, ok := got["antigravity"]; ok {
-		t.Error("antigravity not configured, should be absent from result")
-	}
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, floatPtrPQ(0), got[PlatformOpenAI].MonthlyLimitUSD)
+	require.Nil(t, got[PlatformOpenAI].WeeklyLimitUSD)
+	source := svc.GetAuthSourcePlatformQuotas(context.Background(), "email")
+	require.Len(t, source, 1)
+	require.Equal(t, floatPtrPQ(0), source[PlatformOpenAI].WeeklyLimitUSD)
+	require.Nil(t, source[PlatformOpenAI].MonthlyLimitUSD)
 }
 
 func TestGetAuthSourcePlatformQuotas_AllNegativeOrEmpty_NoEntry(t *testing.T) {
@@ -160,7 +101,7 @@ func TestSystemPlatformQuotas_WriteReadRoundTrip(t *testing.T) {
 	ten := 10.0
 	ss := &SystemSettings{
 		DefaultPlatformQuotas: map[string]*DefaultPlatformQuotaSetting{
-			"anthropic": {DailyLimitUSD: &ten, WeeklyLimitUSD: nil, MonthlyLimitUSD: nil},
+			"openai": {DailyLimitUSD: &ten, WeeklyLimitUSD: nil, MonthlyLimitUSD: nil},
 		},
 	}
 	if err := svc.UpdateSettings(ctx, ss); err != nil {
@@ -178,13 +119,10 @@ func TestSystemPlatformQuotas_WriteReadRoundTrip(t *testing.T) {
 		}
 	}
 	// 写入值正确往返
-	if v := got["anthropic"].DailyLimitUSD; v == nil || *v != ten {
-		t.Fatalf("anthropic daily round-trip failed: got %v, want 10", v)
+	if v := got["openai"].DailyLimitUSD; v == nil || *v != ten {
+		t.Fatalf("openai daily round-trip failed: got %v, want 10", v)
 	}
-	// 未写入的平台字段为 nil
-	if got["openai"].DailyLimitUSD != nil {
-		t.Errorf("openai daily should be nil (not written), got %v", got["openai"].DailyLimitUSD)
-	}
+	require.Nil(t, got[PlatformOpenAI].WeeklyLimitUSD)
 }
 
 // TestSystemPlatformQuotas_EmptyMapClearsAll 验证空 map 的整体替换语义：
@@ -198,7 +136,7 @@ func TestSystemPlatformQuotas_EmptyMapClearsAll(t *testing.T) {
 	ten := 10.0
 	if err := svc.UpdateSettings(ctx, &SystemSettings{
 		DefaultPlatformQuotas: map[string]*DefaultPlatformQuotaSetting{
-			"anthropic": {DailyLimitUSD: &ten},
+			"openai": {DailyLimitUSD: &ten},
 		},
 	}); err != nil {
 		t.Fatalf("initial write: %v", err)
@@ -242,13 +180,10 @@ func TestUpdateSettingsWithAuthSourceDefaults_PlatformQuotaRoundTrip(t *testing.
 	authDefaults := &AuthSourceDefaultSettings{
 		Email: ProviderDefaultGrantSettings{
 			PlatformQuotas: map[string]*DefaultPlatformQuotaSetting{
-				"anthropic": {
+				"openai": {
 					DailyLimitUSD:   floatPtrPQ(5.0),
 					WeeklyLimitUSD:  nil, // 无限额
 					MonthlyLimitUSD: floatPtrPQ(100.0),
-				},
-				"openai": {
-					DailyLimitUSD: floatPtrPQ(0), // 显式禁用
 				},
 			},
 		},
@@ -257,19 +192,15 @@ func TestUpdateSettingsWithAuthSourceDefaults_PlatformQuotaRoundTrip(t *testing.
 		t.Fatalf("UpdateSettingsWithAuthSourceDefaults: %v", err)
 	}
 	got := svc.GetAuthSourcePlatformQuotas(context.Background(), "email")
-	anthro := got["anthropic"]
-	if anthro == nil || anthro.DailyLimitUSD == nil || *anthro.DailyLimitUSD != 5.0 {
-		t.Errorf("anthropic daily round-trip failed: %+v", anthro)
+	openaiQuota := got["openai"]
+	if openaiQuota == nil || openaiQuota.DailyLimitUSD == nil || *openaiQuota.DailyLimitUSD != 5.0 {
+		t.Errorf("openai daily round-trip failed: %+v", openaiQuota)
 	}
-	if anthro != nil && anthro.WeeklyLimitUSD != nil {
-		t.Errorf("anthropic weekly want nil (无限额), got %v", *anthro.WeeklyLimitUSD)
+	if openaiQuota != nil && openaiQuota.WeeklyLimitUSD != nil {
+		t.Errorf("openai weekly want nil (无限额), got %v", *openaiQuota.WeeklyLimitUSD)
 	}
-	if anthro == nil || anthro.MonthlyLimitUSD == nil || *anthro.MonthlyLimitUSD != 100.0 {
-		t.Errorf("anthropic monthly round-trip failed: %+v", anthro)
-	}
-	oai := got["openai"]
-	if oai == nil || oai.DailyLimitUSD == nil || *oai.DailyLimitUSD != 0 {
-		t.Errorf("openai daily=0 (禁用) round-trip failed: %+v", oai)
+	if openaiQuota == nil || openaiQuota.MonthlyLimitUSD == nil || *openaiQuota.MonthlyLimitUSD != 100.0 {
+		t.Errorf("openai monthly round-trip failed: %+v", openaiQuota)
 	}
 	// 其他 source 不应有 quota（authDefaults 只填了 Email）
 	if linux := svc.GetAuthSourcePlatformQuotas(context.Background(), "linuxdo"); len(linux) != 0 {
@@ -282,7 +213,7 @@ func TestUpdateSettingsWithAuthSourceDefaults_PlatformQuotaRoundTrip(t *testing.
 // 而非整体替换为空 map 清空（与系统层 nil 守卫一致）。
 func TestUpdateSettingsWithAuthSourceDefaults_NilPlatformQuotaPreservesExisting(t *testing.T) {
 	svc := newSettingServiceForPlatformQuotaTest(map[string]string{
-		SettingKeyAuthSourcePlatformQuotas("email"): `{"anthropic":{"daily":5,"weekly":null,"monthly":null}}`,
+		SettingKeyAuthSourcePlatformQuotas("email"): `{"openai":{"daily":5,"weekly":null,"monthly":null}}`,
 	})
 	// authDefaults 不携带 Email 的 PlatformQuotas（nil）——应保留既有配置
 	authDefaults := &AuthSourceDefaultSettings{
@@ -291,9 +222,9 @@ func TestUpdateSettingsWithAuthSourceDefaults_NilPlatformQuotaPreservesExisting(
 	if err := svc.UpdateSettingsWithAuthSourceDefaults(context.Background(), &SystemSettings{}, authDefaults); err != nil {
 		t.Fatalf("UpdateSettingsWithAuthSourceDefaults: %v", err)
 	}
-	anthro := svc.GetAuthSourcePlatformQuotas(context.Background(), "email")["anthropic"]
-	if anthro == nil || anthro.DailyLimitUSD == nil || *anthro.DailyLimitUSD != 5.0 {
-		t.Errorf("nil PlatformQuotas 应保留既有 anthropic daily=5，got %+v", anthro)
+	openaiQuota := svc.GetAuthSourcePlatformQuotas(context.Background(), "email")["openai"]
+	if openaiQuota == nil || openaiQuota.DailyLimitUSD == nil || *openaiQuota.DailyLimitUSD != 5.0 {
+		t.Errorf("nil PlatformQuotas 应保留既有 openai daily=5，got %+v", openaiQuota)
 	}
 }
 
@@ -320,10 +251,7 @@ func TestGetAuthSourcePlatformQuotas_JSON(t *testing.T) {
 		t.Errorf("openai weekly want nil, got %v", *oai.WeeklyLimitUSD)
 	}
 
-	// anthropic 未配置 → 不在结果中（override 语义）
-	if _, ok := got["anthropic"]; ok {
-		t.Error("anthropic not configured, should be absent from result")
-	}
+	require.Len(t, got, 1)
 }
 
 // TestUpdateSettingsWithAuthSourceDefaults_NegativeQuotaRejected 验证改动 C：
@@ -334,7 +262,7 @@ func TestUpdateSettingsWithAuthSourceDefaults_NegativeQuotaRejected(t *testing.T
 	authDefaults := &AuthSourceDefaultSettings{
 		Email: ProviderDefaultGrantSettings{
 			PlatformQuotas: map[string]*DefaultPlatformQuotaSetting{
-				"anthropic": {DailyLimitUSD: &neg},
+				"openai": {DailyLimitUSD: &neg},
 			},
 		},
 	}

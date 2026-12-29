@@ -14,29 +14,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
-// Exercise both public entry points. The TLS case uses the test server's trusted
+// The TLS case uses the test server's trusted
 // transport so the test remains local and does not depend on system trust roots.
-func lifecycleClient(t *testing.T, srv *httptest.Server, withTLS bool) (*httpUpstreamService, func(*http.Request) (*http.Response, error)) {
+func lifecycleClient(t *testing.T, srv *httptest.Server) (*httpUpstreamService, func(*http.Request) (*http.Response, error)) {
 	t.Helper()
 	s, ok := NewHTTPUpstream(nil).(*httpUpstreamService)
 	require.True(t, ok)
-	profile := &tlsfingerprint.Profile{Name: "body-lifecycle-test"}
-	var entry *upstreamClientEntry
-	var err error
-	if withTLS {
-		entry, err = s.getClientEntryWithTLS("", 1, 1, profile, service.HTTPUpstreamProfileDefault, false, true)
-	} else {
-		entry, err = s.acquireClientWithProfile("", 1, 1, service.HTTPUpstreamProfileDefault)
-		if err == nil {
-			atomic.AddInt64(&entry.inFlight, -1)
-		}
-	}
+	entry, err := s.acquireClientWithProfile("", 1, 1, service.HTTPUpstreamProfileDefault)
 	require.NoError(t, err)
+	atomic.AddInt64(&entry.inFlight, -1)
 	baseTransport, ok := srv.Client().Transport.(*http.Transport)
 	require.True(t, ok)
 	tr := baseTransport.Clone()
@@ -46,9 +36,6 @@ func lifecycleClient(t *testing.T, srv *httptest.Server, withTLS bool) (*httpUps
 	entry.client = &http.Client{Transport: tr}
 	t.Cleanup(tr.CloseIdleConnections)
 	return s, func(req *http.Request) (*http.Response, error) {
-		if withTLS {
-			return s.DoWithTLS(req, "", 1, 1, profile)
-		}
 		return s.Do(req, "", 1, 1)
 	}
 }
@@ -100,7 +87,7 @@ func TestHTTPUpstreamConcurrentEarlyCloseDoesNotPoisonNextResponse(t *testing.T)
 			}
 			defer srv.Close()
 			defer srv.CloseClientConnections()
-			s, do := lifecycleClient(t, srv, withTLS)
+			s, do := lifecycleClient(t, srv)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
@@ -167,7 +154,7 @@ func TestHTTPUpstreamCompletedBodyPreservesKeepAlive(t *testing.T) {
 			}))
 			defer srv.Close()
 			defer srv.CloseClientConnections()
-			s, do := lifecycleClient(t, srv, false)
+			s, do := lifecycleClient(t, srv)
 			for i := 0; i < 20; i++ {
 				var reused bool
 				ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }})
@@ -206,7 +193,7 @@ func TestHTTPUpstreamCancellationReleasesAttempt(t *testing.T) {
 			}))
 			defer srv.Close()
 			defer srv.CloseClientConnections()
-			s, do := lifecycleClient(t, srv, false)
+			s, do := lifecycleClient(t, srv)
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
@@ -237,7 +224,7 @@ func TestHTTPUpstreamCompressedEarlyCloseStopsReader(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer srv.CloseClientConnections()
-	s, do := lifecycleClient(t, srv, false)
+	s, do := lifecycleClient(t, srv)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
 	require.NoError(t, err)
 	req.Header.Set("Accept-Encoding", "gzip")
@@ -282,7 +269,7 @@ func TestHTTPUpstreamHTTP2CloseDoesNotCancelOtherStream(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 	defer srv.CloseClientConnections()
-	s, do := lifecycleClient(t, srv, false)
+	s, do := lifecycleClient(t, srv)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/held", nil)
 	require.NoError(t, err)
 	held, err := do(req)
@@ -318,7 +305,7 @@ func TestHTTPUpstreamDetachedRequestDrainsAfterClientDisconnect(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer srv.CloseClientConnections()
-	s, do := lifecycleClient(t, srv, false)
+	s, do := lifecycleClient(t, srv)
 	req, err := http.NewRequestWithContext(context.WithoutCancel(disconnectCtx), http.MethodGet, srv.URL, nil)
 	require.NoError(t, err)
 	resp, err := do(req)

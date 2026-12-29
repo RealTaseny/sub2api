@@ -341,7 +341,7 @@ func (s *ProxyRepoSuite) mustInsertAccount(name string, proxyID *int64) {
 		s.ctx,
 		"INSERT INTO accounts (name, platform, type, proxy_id) VALUES ($1, $2, $3, $4)",
 		name,
-		service.PlatformAnthropic,
+		service.PlatformOpenAI,
 		service.AccountTypeOAuth,
 		pid,
 	)

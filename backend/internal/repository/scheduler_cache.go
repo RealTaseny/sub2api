@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 	"github.com/tidwall/gjson"
@@ -24,24 +23,24 @@ import (
 )
 
 const (
-	schedulerBucketSetKey          = "sched:buckets"
-	schedulerOutboxWatermarkKey    = "sched:outbox:watermark"
-	schedulerAccountPrefix         = "sched:acc:"
-	schedulerAccountMetaPrefix     = "sched:meta:"
-	schedulerAccountLastUsedPrefix = "sched:acc:last_used:"
-	schedulerActivePrefix          = "sched:active:"
-	schedulerReadyPrefix           = "sched:ready:"
-	schedulerVersionPrefix         = "sched:ver:"
-	schedulerEpochPrefix           = "sched:epoch:"
-	schedulerRetiredPrefix         = "sched:retired:"
-	schedulerSnapshotPrefix        = "sched:"
-	schedulerLockPrefix            = "sched:lock:"
-	// 账号精简记录（sched:meta:<id>）的修订号：全局修订号与按平台划分的修订号（前缀后接平台名）。
+	schedulerBucketSetKey          = "sched:v2:buckets"
+	schedulerOutboxWatermarkKey    = "sched:v2:outbox:watermark"
+	schedulerAccountPrefix         = "sched:v2:acc:"
+	schedulerAccountMetaPrefix     = "sched:v2:meta:"
+	schedulerAccountLastUsedPrefix = "sched:v2:acc:last_used:"
+	schedulerActivePrefix          = "sched:v2:active:"
+	schedulerReadyPrefix           = "sched:v2:ready:"
+	schedulerVersionPrefix         = "sched:v2:ver:"
+	schedulerEpochPrefix           = "sched:v2:epoch:"
+	schedulerRetiredPrefix         = "sched:v2:retired:"
+	schedulerSnapshotPrefix        = "sched:v2:"
+	schedulerLockPrefix            = "sched:v2:lock:"
+	// 账号精简记录（sched:v2:meta:<id>）的修订号：全局修订号与按平台划分的修订号（前缀后接平台名）。
 	// 改写精简记录后写入所涉平台的修订号；删除记录、改写平台为空或平台发生变化的记录、写入出错时写入全局修订号。
 	// 取值都是新的随机串，读侧只比较是否相等，键丢失后重建也不会与旧取值相同；
 	// Redis 回滚恢复出缓存记录过的旧取值时，由进程内快照缓存的直接复用时长与宽限期兜底。
-	schedulerAccountMetaRevisionKey            = "sched:meta:rev"
-	schedulerAccountMetaPlatformRevisionPrefix = "sched:meta:rev:"
+	schedulerAccountMetaRevisionKey            = "sched:v2:meta:rev"
+	schedulerAccountMetaPlatformRevisionPrefix = "sched:v2:meta:rev:"
 
 	defaultSchedulerSnapshotMGetChunkSize  = 128
 	defaultSchedulerSnapshotWriteChunkSize = 256
@@ -71,7 +70,7 @@ const (
 )
 
 const (
-	schedulerGroupLifecycleLockPrefix      = "sched:group:lifecycle-lock:"
+	schedulerGroupLifecycleLockPrefix      = "sched:v2:group:lifecycle-lock:"
 	schedulerGroupLifecycleOwnerTokenBytes = 16
 )
 
@@ -203,9 +202,9 @@ return 0
 	// 仅当新版本号 >= 当前激活版本时才切换，防止并发写入导致版本回滚。
 	// 旧快照使用 EXPIRE 设置宽限期而非立即 DEL，避免与 reader 竞态。
 	//
-	// KEYS[1] = activeKey     (sched:active:{bucket})
-	// KEYS[2] = readyKey      (sched:ready:{bucket})
-	// KEYS[3] = bucketSetKey  (sched:buckets)
+	// KEYS[1] = activeKey     (sched:v2:active:{bucket})
+	// KEYS[2] = readyKey      (sched:v2:ready:{bucket})
+	// KEYS[3] = bucketSetKey  (sched:v2:buckets)
 	// KEYS[4] = snapshotKey   (新写入的快照 key)
 	// KEYS[5] = epochKey
 	// KEYS[6] = retiredKey
@@ -309,6 +308,11 @@ func (v *schedulerLastUsedValues) freshAt(now time.Time, generation uint64) bool
 }
 
 func NewSchedulerCache(rdb *redis.Client) service.SchedulerCache {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := removeLegacySchedulerSnapshots(ctx, rdb); err != nil {
+		slog.Warn("failed to remove legacy scheduler keys", "error", err)
+	}
 	return newSchedulerCacheWithChunkSizes(rdb, defaultSchedulerSnapshotMGetChunkSize, defaultSchedulerSnapshotWriteChunkSize)
 }
 
@@ -657,8 +661,6 @@ func (c *schedulerCache) dropSnapshotEntry(bucketKey string) {
 }
 
 // schedulerSnapshotTagKeys 返回 GetSnapshot 一次读取的键：ready、active、全局修订号、bucket 平台的修订号，
-// mixed 模式再加 antigravity 平台的修订号。按平台判定失效依赖 bucket 成员只取自 bucket 平台
-// （mixed 模式另含开启混合调度的 antigravity 账号）；账号平台发生变化时，写入方另行写入全局修订号。
 func schedulerSnapshotTagKeys(bucket service.SchedulerBucket) []string {
 	keys := make([]string, 0, 5)
 	keys = append(keys,
@@ -667,9 +669,6 @@ func schedulerSnapshotTagKeys(bucket service.SchedulerBucket) []string {
 		schedulerAccountMetaRevisionKey,
 		schedulerAccountMetaRevisionKeyForPlatform(bucket.Platform),
 	)
-	if bucket.Mode == service.SchedulerModeMixed && bucket.Platform != service.PlatformAntigravity {
-		keys = append(keys, schedulerAccountMetaRevisionKeyForPlatform(service.PlatformAntigravity))
-	}
 	return keys
 }
 
@@ -1297,7 +1296,7 @@ func (c *schedulerCache) writeAccountIDs(ctx context.Context, accounts []service
 			}
 			write := chunk[offset]
 			if change.fullChanged {
-				pipe.Set(ctx, schedulerAccountKey(write.keyID), write.fullPayload, 0)
+				pipe.Set(ctx, schedulerAccountKey(write.keyID), write.fullPayload, 24*time.Hour)
 				queued++
 			}
 			if change.metaChanged {
@@ -1487,6 +1486,13 @@ func marshalSchedulerCacheAccount(account service.Account) ([]byte, []byte, erro
 	// group objects (also repeated in AccountGroups). Keep the caller's graph intact.
 	account.Groups = nil
 	account.AccountGroups = filterSchedulerAccountGroups(account.AccountGroups)
+	// Project both payloads. Proxies are hydrated by ID only at the outbound boundary.
+	account.Proxy = nil
+	account.Notes = nil
+	account.ErrorMessage = ""
+	account.TempUnschedulableReason = ""
+	account.Credentials = filterSchedulerCredentials(account.Credentials)
+	account.Extra = filterSchedulerExtra(account.Extra)
 	fullPayload, err := json.Marshal(account)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal account: %w", err)
@@ -1532,53 +1538,32 @@ func (c *schedulerCache) mgetChunked(ctx context.Context, keys []string) ([]any,
 
 func buildSchedulerMetadataAccount(account service.Account) service.Account {
 	metadata := service.Account{
-		ID:                      account.ID,
-		Name:                    account.Name,
-		Platform:                account.Platform,
-		Type:                    account.Type,
-		Concurrency:             account.Concurrency,
-		LoadFactor:              account.LoadFactor,
-		Priority:                account.Priority,
-		RateMultiplier:          account.RateMultiplier,
-		Status:                  account.Status,
-		LastUsedAt:              account.LastUsedAt,
-		ExpiresAt:               account.ExpiresAt,
-		AutoPauseOnExpired:      account.AutoPauseOnExpired,
-		Schedulable:             account.Schedulable,
-		RateLimitedAt:           account.RateLimitedAt,
-		RateLimitResetAt:        account.RateLimitResetAt,
-		OverloadUntil:           account.OverloadUntil,
-		TempUnschedulableUntil:  account.TempUnschedulableUntil,
-		TempUnschedulableReason: account.TempUnschedulableReason,
-		SessionWindowStart:      account.SessionWindowStart,
-		SessionWindowEnd:        account.SessionWindowEnd,
-		SessionWindowStatus:     account.SessionWindowStatus,
-		ParentAccountID:         account.ParentAccountID,
-		QuotaDimension:          account.QuotaDimension,
-		AccountGroups:           filterSchedulerAccountGroups(account.AccountGroups),
-		GroupIDs:                filterSchedulerGroupIDs(account.GroupIDs, account.AccountGroups),
-		Credentials:             filterSchedulerCredentials(account.Credentials),
-		Extra:                   filterSchedulerExtra(account.Extra),
-	}
-	// Media admission runs on this projection before full-account hydration.
-	// Preserve the live JWT tier precedence without copying tokens to metadata.
-	if account.IsGrokOAuth() {
-		tier := xai.SubscriptionTierFromJWT(account.GetCredential("access_token"))
-		if tier == "" {
-			tier = account.GetCredential("subscription_tier")
-		}
-		if tier != "" {
-			if metadata.Credentials == nil {
-				metadata.Credentials = make(map[string]any)
-			}
-			metadata.Credentials["subscription_tier"] = tier
-		}
-	}
-	if override := account.CodexVideoReadBridgeOverride(); override != nil {
-		if metadata.Extra == nil {
-			metadata.Extra = make(map[string]any)
-		}
-		metadata.Extra[service.CodexVideoReadBridgeExtraKey] = *override
+		ID:                     account.ID,
+		Name:                   account.Name,
+		Platform:               account.Platform,
+		Type:                   account.Type,
+		Concurrency:            account.Concurrency,
+		LoadFactor:             account.LoadFactor,
+		ProxyID:                account.ProxyID,
+		Priority:               account.Priority,
+		RateMultiplier:         account.RateMultiplier,
+		Status:                 account.Status,
+		LastUsedAt:             account.LastUsedAt,
+		ExpiresAt:              account.ExpiresAt,
+		AutoPauseOnExpired:     account.AutoPauseOnExpired,
+		Schedulable:            account.Schedulable,
+		RateLimitedAt:          account.RateLimitedAt,
+		RateLimitResetAt:       account.RateLimitResetAt,
+		OverloadUntil:          account.OverloadUntil,
+		TempUnschedulableUntil: account.TempUnschedulableUntil,
+		SessionWindowStart:     account.SessionWindowStart,
+		SessionWindowEnd:       account.SessionWindowEnd,
+		SessionWindowStatus:    account.SessionWindowStatus,
+		ParentAccountID:        account.ParentAccountID,
+		AccountGroups:          filterSchedulerAccountGroups(account.AccountGroups),
+		GroupIDs:               filterSchedulerGroupIDs(account.GroupIDs, account.AccountGroups),
+		Credentials:            filterSchedulerCredentials(account.Credentials),
+		Extra:                  filterSchedulerExtra(account.Extra),
 	}
 	return metadata
 }
@@ -1640,193 +1625,51 @@ func filterSchedulerGroupIDs(groupIDs []int64, accountGroups []service.AccountGr
 }
 
 func filterSchedulerCredentials(credentials map[string]any) map[string]any {
-	if len(credentials) == 0 {
-		return nil
-	}
-	// Candidate-list admission evaluates the account override before hydrating
-	// the full account. Dropping it silently falls back to the platform threshold.
-	keys := []string{"model_mapping", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold",
-		// OpenAI OAuth video_read 候选过滤按 SupportsOpenAIEndpointCapability 校验
-		// GetChatGPTAccountID() 非空；缺失 chatgpt_account_id 会导致快照态下全部直连
-		// OAuth 账号在选号阶段被判 capability_mismatch，表现为 /v1/files 成功但 /v1/responses 503。
-		"chatgpt_account_id",
-		// OpenAI 端点能力集必须进投影：候选过滤按 SupportsOpenAIEndpointCapability 判
-		// capability_mismatch，而 Seedance 分支直接读该键、不走「未配置即放行」。
-		// 裁掉后 Seedance 账号在选号阶段必然被剔除，表现为 /v1/models 能列出模型、
-		// 建任务恒定 503 seedance_no_eligible_account。
-		"openai_capabilities",
-		// Gemini 显式缓存的候选过滤（GeminiExplicitCacheExclusions）读本投影判定账号是否支持显式缓存：
-		// 官方地址、Vertex 认证方式与上游网关的显式缓存声明。缺这几个键时只能按类型粗筛，
-		// 不支持的账号要逐个选中后才被剔除。
-		"base_url", "auth_mode", service.GeminiExplicitCacheUpstreamCredentialKey, service.GeminiExplicitCacheUpstreamMaxTTLCredentialKey,
-		// Ollama Cloud 调度阈值过滤（GetOllamaCloudAccountMode）与 generic 跨平台池候选资格
-		// （GetAPIProtocol / GetAnthropicProtocolBaseURL）均跑在本投影上：缺 account_mode
-		// 会使 credits 账号误入 legacy 窗口评估，缺 api_protocol / api_base_urls 会使多协议账号
-		// 在快照态丢失协议配置（如绕过非 APIKey 多协议账号防入池守卫）。
-		"account_mode", "api_protocol", "api_base_urls"}
-	filtered := make(map[string]any)
-	for _, key := range keys {
-		if value, ok := credentials[key]; ok && value != nil {
-			filtered[key] = value
-		}
-	}
-	if len(filtered) == 0 {
-		return nil
-	}
-	return filtered
+	return schedulerProjection(credentials, "model_mapping", "siwc_state", "_token_version")
 }
 
 func filterSchedulerExtra(extra map[string]any) map[string]any {
-	if len(extra) == 0 {
-		return nil
-	}
-	keys := []string{
-		// Anthropic shared-window and Fable-only threshold checks run on this
-		// projection. UpdateExtra refreshes both payloads without a bucket rebuild.
-		"session_window_utilization",
-		"passive_usage_7d_utilization",
-		"passive_usage_7d_reset",
-		"passive_usage_7d_oi_utilization",
-		"passive_usage_7d_oi_reset",
-		"quota_limit",
-		"quota_used",
-		"quota_daily_limit",
-		"quota_daily_used",
-		"quota_daily_start",
-		"quota_daily_reset_mode",
-		"quota_daily_reset_hour",
-		"quota_weekly_limit",
-		"quota_weekly_used",
-		"quota_weekly_start",
-		"quota_weekly_reset_mode",
-		"quota_weekly_reset_day",
-		"quota_weekly_reset_hour",
-		"quota_reset_timezone",
-		"mixed_scheduling",
-		"window_cost_limit",
-		"window_cost_sticky_reserve",
-		// RPM 门与窗口费用门一样跑在本投影上：isAccountSchedulableForRPM 读 base_rpm，
-		// 缺失时 GetBaseRPM() 返回 0 并直接放行，已配置限流的账号会被超额调度。
-		"base_rpm",
-		"rpm_strategy",
-		"rpm_sticky_buffer",
-		"max_sessions",
-		"session_idle_timeout_minutes",
-		"openai_oauth_responses_websockets_v2_enabled",
-		"openai_oauth_responses_websockets_v2_mode",
-		"openai_apikey_responses_websockets_v2_enabled",
-		"openai_apikey_responses_websockets_v2_mode",
-		"responses_websockets_v2_enabled",
-		"openai_ws_enabled",
-		"openai_ws_force_http",
-		"openai_responses_mode",
-		"openai_responses_supported",
-		// 透传开关必须进投影：候选过滤(ListSchedulableAccounts)读的是本投影，
-		// 而 Account.IsModelSupported 靠 extra 上的这两个键短路 model_mapping 白名单。
-		// 裁掉它们，透传账号在选号阶段会退回按(常为过期的)白名单判定并被误判为
-		// model_not_supported —— 转发阶段却仍按透传工作，表现为"单独测账号能通、
-		// 走网关报 no available accounts"。
-		"openai_passthrough",
-		"openai_oauth_passthrough",
-		// 透传账号显式开启按模型筛选后，候选过滤同样依赖本投影里的开关判定白名单。
-		"openai_passthrough_model_filter",
-		// OpenAI video_read 账号级桥接开关必须进投影：候选过滤按
-		// CodexVideoReadBridgeOverride 判断 OAuth 与 API Key 账号是否显式启用/禁用 video_read。
-		service.CodexVideoReadBridgeExtraKey,
-		service.CodexVideoReadBridgeLegacyExtraKey,
-		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
-		service.AccountExtraOpenAIImageSizeTiers,
-		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
-		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
-		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，
-		// 表现为 ollama_cloud 分组恒 no available accounts。
-		service.OllamaCloudAllowedModelsExtraKey,
-		// ollama_cloud legacy 账号的 5h/7d 调度阈值停调跑在本投影上：
-		// 缺该快照键会导致快照态 decodeOllamaCloudUsageSnapshot 恒为 nil 而失去停调保护。
-		service.OllamaCloudUsageSnapshotExtraKey,
-		"codex_fingerprint_mode",
-		"codex_fingerprint_seed",
-		"codex_5h_used_percent",
-		"codex_7d_used_percent",
-		"codex_5h_reset_at",
-		"codex_7d_reset_at",
-		"codex_5h_reset_after_seconds",
-		"codex_7d_reset_after_seconds",
-		"codex_usage_updated_at",
-		"auto_pause_5h_threshold",
-		"auto_pause_7d_threshold",
-		"auto_pause_5h_disabled",
-		"auto_pause_7d_disabled",
-		// 自动用卡：卡可用的 OpenAI 号在暂停阈值与用卡阈值之间继续调度。
-		// 候选过滤读的是本投影，缺这几个键时放行分支永远不会生效，
-		// 账号会在暂停阈值处被一刀切停调，直到窗口自然重置。
-		service.OpenAIAutoResetCreditEnabledExtraKey,
-		service.OpenAIAutoResetCredit5hThresholdExtraKey,
-		service.OpenAIAutoResetCredit7dThresholdExtraKey,
-		service.OpenAIAutoResetCredit5hDisabledExtraKey,
-		service.OpenAIAutoResetCredit7dDisabledExtraKey,
-		service.OpenAIAutoResetCreditStateExtraKey,
-		"model_rate_limits",
-		service.UpstreamBillingProbeExtraKey,
-		service.GrokMediaEligibleExtraKey,
-		"grok_billing_snapshot",
-		"grok_usage_snapshot",
-	}
-	filtered := make(map[string]any)
-	for _, key := range keys {
-		if value, ok := extra[key]; ok && value != nil {
-			if key == service.UpstreamBillingProbeExtraKey {
-				filteredProbe := filterSchedulerUpstreamBillingProbe(value)
-				if filteredProbe == nil {
-					continue
-				}
-				value = filteredProbe
-			}
-			filtered[key] = value
-		}
-	}
-	if len(filtered) == 0 {
-		return nil
-	}
-	return filtered
+	return schedulerProjection(extra, "admin_paused", "openai_long_context_billing_enabled", "model_rate_limits", "session_window_utilization",
+		"window_cost_limit", "window_cost_sticky_reserve", "base_rpm", "rpm_strategy", "rpm_sticky_buffer", "max_sessions", "session_idle_timeout_minutes",
+		"codex_5h_used_percent", "codex_5h_reset_at", "codex_7d_used_percent", "codex_7d_reset_at")
 }
 
-func filterSchedulerUpstreamBillingProbe(value any) map[string]any {
-	source, ok := value.(map[string]any)
-	if !ok {
-		return nil
+func schedulerProjection(source map[string]any, keys ...string) map[string]any {
+	var result map[string]any
+	for _, key := range keys {
+		if value, ok := source[key]; ok && value != nil {
+			if result == nil {
+				result = make(map[string]any)
+			}
+			result[key] = value
+		}
 	}
+	return result
+}
 
-	status, ok := source["status"].(string)
-	if !ok || status == "" {
-		return nil
-	}
-	filtered := map[string]any{"status": status}
-	for _, key := range []string{"received_at", "fresh_until", "next_probe_at"} {
-		if field, exists := source[key]; exists && field != nil {
-			filtered[key] = field
+// Old snapshots contain raw tokens. SCAN keeps startup work bounded per command
+// and UNLINK lets Redis reclaim large snapshots off its event loop.
+func removeLegacySchedulerSnapshots(ctx context.Context, rdb *redis.Client) error {
+	var cursor uint64
+	for {
+		keys, next, err := rdb.Scan(ctx, cursor, "sched:*", 500).Result()
+		if err != nil {
+			return err
 		}
-	}
-	data, ok := source["data"].(map[string]any)
-	if !ok {
-		return filtered
-	}
-	filteredData := make(map[string]any)
-	for _, key := range []string{
-		"billing_scope",
-		"resolved_rate_multiplier",
-		"peak_rate_enabled",
-		"peak_start",
-		"peak_end",
-		"peak_rate_multiplier",
-		"timezone",
-	} {
-		if field, exists := data[key]; exists && field != nil {
-			filteredData[key] = field
+		stale := keys[:0]
+		for _, key := range keys {
+			if !strings.HasPrefix(key, "sched:v2:") {
+				stale = append(stale, key)
+			}
 		}
+		if len(stale) > 0 {
+			if err := rdb.Unlink(ctx, stale...).Err(); err != nil {
+				return err
+			}
+		}
+		if next == 0 {
+			return nil
+		}
+		cursor = next
 	}
-	if len(filteredData) > 0 {
-		filtered["data"] = filteredData
-	}
-	return filtered
 }

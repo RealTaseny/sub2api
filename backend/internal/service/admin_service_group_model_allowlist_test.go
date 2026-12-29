@@ -55,14 +55,14 @@ func TestAdminService_CreateGroup_NormalizesModelAllowlist(t *testing.T) {
 		RateMultiplier: 1,
 		ModelAllowlist: GroupModelAllowlist{
 			Enabled: true,
-			Models:  []string{" gpt-5.4 ", "GPT-5.4", "claude-*", "  "},
+			Models:  []string{" gpt-5.4 ", "GPT-5.4", "gpt-*", "  "},
 		},
 	})
 
 	require.NoError(t, err)
 	require.NotNil(t, repo.created)
 	require.True(t, repo.created.ModelAllowlist.Enabled)
-	require.Equal(t, []string{"gpt-5.4", "claude-*"}, repo.created.ModelAllowlist.Models)
+	require.Equal(t, []string{"gpt-5.4", "gpt-*"}, repo.created.ModelAllowlist.Models)
 }
 
 func TestAdminService_UpdateGroup_RejectsEmptyEnabledModelAllowlist(t *testing.T) {
@@ -104,11 +104,11 @@ func TestAdminService_UpdateGroup_NormalizesAndResetsModelAllowlist(t *testing.T
 	svc := &adminServiceImpl{groupRepo: repo}
 
 	// 归一化：按小写去重保序（保留首次出现的原始拼写）。
-	updated := GroupModelAllowlist{Enabled: true, Models: []string{" GPT-5.4 ", "claude-*"}}
+	updated := GroupModelAllowlist{Enabled: true, Models: []string{" GPT-5.4 ", "gpt-*"}}
 	_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{ModelAllowlist: &updated})
 	require.NoError(t, err)
 	require.NotNil(t, repo.updated)
-	require.Equal(t, []string{"GPT-5.4", "claude-*"}, repo.updated.ModelAllowlist.Models)
+	require.Equal(t, []string{"GPT-5.4", "gpt-*"}, repo.updated.ModelAllowlist.Models)
 
 	// 关闭且清空条目也应被接受（关闭白名单）。
 	repo.updated = nil

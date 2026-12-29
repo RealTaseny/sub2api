@@ -11,7 +11,6 @@ import (
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -35,10 +34,10 @@ type usageBillingRequestKey struct {
 //     认领后在归档表命中的命令同样判定，并删除本事务插入的认领行。
 //   - 同一行的多次累加合并为一条语句，累加值取各命令金额之和。同一事务内 NOW() 不变，
 //     窗口重置类表达式的合并结果与逐条执行相同。
-//   - 逐条命令的扣费后余额、是否透支、Key 额度是否在该条耗尽、账号额度状态，
+//   - 逐条命令的扣费后余额、是否透支、Key 额度是否在该条耗尽，
 //     由合并语句返回的累加后值按命令顺序推算。
 //
-// 行锁按 user_subscriptions → users → api_keys → accounts 的顺序获取，表内按主键升序，
+// 行锁按 user_subscriptions → users → api_keys 的顺序获取，表内按主键升序，
 // 与 Apply 的加锁顺序一致。
 //
 // 命令校验失败（混合用户、重复请求键、缺 request_id、非有限金额）时直接返回 error。
@@ -86,9 +85,6 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, outcomes); err != nil {
 		return nil, err
 	}
-	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
-		return nil, err
-	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -109,7 +105,7 @@ func validateUsageBillingBatch(cmds []*service.UsageBillingCommand) (int64, erro
 		if cmd.RequestID == "" {
 			return 0, service.ErrUsageBillingRequestIDRequired
 		}
-		for _, amount := range []float64{cmd.BalanceCost, cmd.SubscriptionCost, cmd.APIKeyQuotaCost, cmd.APIKeyRateLimitCost, cmd.AccountQuotaCost} {
+		for _, amount := range []float64{cmd.BalanceCost, cmd.SubscriptionCost, cmd.APIKeyQuotaCost, cmd.APIKeyRateLimitCost} {
 			if math.IsNaN(amount) || math.IsInf(amount, 0) {
 				return 0, errUsageBillingBatchNonFiniteAmount
 			}
@@ -423,103 +419,6 @@ func applyUsageBillingBatchAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID
 		}
 	}
 	return nil
-}
-
-func applyUsageBillingBatchAccountQuotas(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
-	groups, ids := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
-		return cmd.AccountID, cmd.AccountQuotaCost, service.AccountTypeSupportsQuota(cmd.AccountType)
-	})
-	query := accountQuotaIncrementSQLs[accountQuotaIncrementSQLIndex(true, true)]
-	for _, id := range ids {
-		group := groups[id]
-		state, err := queryAccountQuotaIncrementDecimal(ctx, tx, query, id, group.sum)
-		if err != nil {
-			return err
-		}
-		if state == nil {
-			continue
-		}
-		if state.crossed(group.sum) {
-			accountID := id
-			if err := enqueueSchedulerOutbox(ctx, tx, service.SchedulerOutboxEventAccountChanged, &accountID, nil, nil); err != nil {
-				logger.LegacyPrintf("repository.usage_billing", "[SchedulerOutbox] enqueue quota exceeded failed: account=%d err=%v", accountID, err)
-				return err
-			}
-		}
-
-		// 日/周维度只在库中设置了对应上限时累加，未累加的维度各条命令看到的都是语句返回值。
-		total := state.totalUsed.Sub(group.sum)
-		daily := state.dailyUsed
-		if state.dailyLimit.IsPositive() {
-			daily = daily.Sub(group.sum)
-		}
-		weekly := state.weeklyUsed
-		if state.weeklyLimit.IsPositive() {
-			weekly = weekly.Sub(group.sum)
-		}
-		for _, i := range group.indexes {
-			cost := usageBillingAmount(cmds[i].AccountQuotaCost)
-			total = total.Add(cost)
-			if state.dailyLimit.IsPositive() {
-				daily = daily.Add(cost)
-			}
-			if state.weeklyLimit.IsPositive() {
-				weekly = weekly.Add(cost)
-			}
-			outcomes[i].Result.QuotaState = &service.AccountQuotaState{
-				TotalUsed:   total.InexactFloat64(),
-				TotalLimit:  state.totalLimit.InexactFloat64(),
-				DailyUsed:   daily.InexactFloat64(),
-				DailyLimit:  state.dailyLimit.InexactFloat64(),
-				WeeklyUsed:  weekly.InexactFloat64(),
-				WeeklyLimit: state.weeklyLimit.InexactFloat64(),
-			}
-		}
-	}
-	return nil
-}
-
-// accountQuotaDecimalState 是账号配额累加语句返回的累加后状态（精确十进制）。
-type accountQuotaDecimalState struct {
-	totalUsed, totalLimit   decimal.Decimal
-	dailyUsed, dailyLimit   decimal.Decimal
-	weeklyUsed, weeklyLimit decimal.Decimal
-}
-
-// crossed 判断本次累加 amount 是否让任一设置了上限的维度从未超跨到已超。
-func (s *accountQuotaDecimalState) crossed(amount decimal.Decimal) bool {
-	cross := func(used, limit decimal.Decimal) bool {
-		return limit.IsPositive() && used.GreaterThanOrEqual(limit) && used.Sub(amount).LessThan(limit)
-	}
-	return cross(s.totalUsed, s.totalLimit) || cross(s.dailyUsed, s.dailyLimit) || cross(s.weeklyUsed, s.weeklyLimit)
-}
-
-// queryAccountQuotaIncrementDecimal 执行一条账号配额累加语句，未命中任何行时返回 nil 状态。
-func queryAccountQuotaIncrementDecimal(ctx context.Context, tx *sql.Tx, query string, accountID int64, amount decimal.Decimal) (*accountQuotaDecimalState, error) {
-	rows, err := tx.QueryContext(ctx, query, amount, accountID)
-	if err != nil {
-		return nil, err
-	}
-	var state *accountQuotaDecimalState
-	if rows.Next() {
-		state = &accountQuotaDecimalState{}
-		if err := rows.Scan(
-			&state.totalUsed, &state.totalLimit,
-			&state.dailyUsed, &state.dailyLimit,
-			&state.weeklyUsed, &state.weeklyLimit,
-		); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	return state, nil
 }
 
 // mergeSortedIDs 合并两个升序 id 列表并去重。

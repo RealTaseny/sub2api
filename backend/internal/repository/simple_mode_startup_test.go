@@ -31,18 +31,9 @@ func TestEnsureSimpleModeStartup(t *testing.T) {
 			t.Cleanup(func() { _ = client.Close() })
 			if tt.mode == config.RunModeSimple {
 				if tt.seed {
-					// The first seeding operation backfills auto-created Grok groups.
-					mock.ExpectExec(`UPDATE "groups"`).WillReturnResult(sqlmock.NewResult(0, 0))
-					// Existing groups exercise the complete seeding path without inserts.
-					for i := 0; i < 5; i++ {
-						mock.ExpectQuery(`SELECT COUNT\(.*FROM "groups"`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-					}
-					// Antigravity only counts; other platforms check the default name.
-					for i := 0; i < 4; i++ {
-						mock.ExpectQuery(`SELECT "groups"\."id" FROM "groups"`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
-					}
-					// Platform map iteration order is unspecified.
-					mock.MatchExpectationsInOrder(false)
+					mock.ExpectQuery(`SELECT "groups"\."id" FROM "groups"`).
+						WithArgs("openai-default").
+						WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 				}
 				mock.ExpectQuery(`SELECT .*FROM "settings"`).
 					WithArgs(simpleModeAdminConcurrencyUpgradeKey).
@@ -61,7 +52,7 @@ func TestEnsureSimpleModeStartupSeedingFailure(t *testing.T) {
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { _ = client.Close() })
 	seedErr := errors.New("group seeding failed")
-	mock.ExpectExec(`UPDATE "groups"`).WillReturnError(seedErr)
+	mock.ExpectQuery(`SELECT "groups"\."id" FROM "groups"`).WithArgs("openai-default").WillReturnError(seedErr)
 	cfg := &config.Config{RunMode: config.RunModeSimple, SimpleMode: config.SimpleModeConfig{AutoCreateDefaultGroups: true}}
 	// No admin setup query is expected after a seeding failure.
 	require.ErrorIs(t, ensureSimpleModeStartup(context.Background(), client, cfg), seedErr)

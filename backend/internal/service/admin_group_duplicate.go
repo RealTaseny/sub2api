@@ -67,99 +67,50 @@ func cloneGroupModelRouting(value map[string][]int64) map[string][]int64 {
 	return cloned
 }
 
-func cloneGroupVideoModelPrices(value map[string]map[string]float64) map[string]map[string]float64 {
-	if value == nil {
-		return nil
-	}
-	cloned := make(map[string]map[string]float64, len(value))
-	for model, prices := range value {
-		clonedPrices := make(map[string]float64, len(prices))
-		for resolution, price := range prices {
-			clonedPrices[resolution] = price
-		}
-		cloned[model] = clonedPrices
-	}
-	return cloned
-}
-
-func cloneGroupMessagesDispatchModelConfig(value OpenAIMessagesDispatchModelConfig) OpenAIMessagesDispatchModelConfig {
-	cloned := value
-	if value.ExactModelMappings != nil {
-		cloned.ExactModelMappings = make(map[string]string, len(value.ExactModelMappings))
-		for requestedModel, mappedModel := range value.ExactModelMappings {
-			cloned.ExactModelMappings[requestedModel] = mappedModel
-		}
-	}
-	return cloned
-}
-
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
+	pricing := make([]ChannelModelPricing, len(source.ModelPricing))
+	for i := range source.ModelPricing {
+		pricing[i] = source.ModelPricing[i].Clone()
+	}
 	return &Group{
-		Name:                            duplicateGroupName(source.Name, 1),
-		Description:                     source.Description,
-		I18n:                            cloneGroupI18nForDuplicate(source.I18n),
-		Platform:                        source.Platform,
-		RateMultiplier:                  source.RateMultiplier,
-		PeakRateEnabled:                 source.PeakRateEnabled,
-		PeakStart:                       source.PeakStart,
-		PeakEnd:                         source.PeakEnd,
-		PeakRateMultiplier:              source.PeakRateMultiplier,
-		ProfitControlEnabled:            source.ProfitControlEnabled,
-		ProfitMinMargin:                 source.ProfitMinMargin,
-		ProfitSafetyBuffer:              source.ProfitSafetyBuffer,
-		IsExclusive:                     source.IsExclusive,
-		Status:                          duplicateGroupInactiveStatus,
-		DuplicateOperationID:            operationID,
-		SubscriptionType:                source.SubscriptionType,
-		DailyLimitUSD:                   cloneGroupValuePointer(source.DailyLimitUSD),
-		WeeklyLimitUSD:                  cloneGroupValuePointer(source.WeeklyLimitUSD),
-		MonthlyLimitUSD:                 cloneGroupValuePointer(source.MonthlyLimitUSD),
-		DefaultValidityDays:             source.DefaultValidityDays,
-		AllowImageGeneration:            source.AllowImageGeneration,
-		AllowBatchImageGeneration:       source.AllowBatchImageGeneration,
-		ImageCountBilling:               source.ImageCountBilling,
-		ImageRateIndependent:            source.ImageRateIndependent,
-		ImageRateMultiplier:             source.ImageRateMultiplier,
-		ImagePrice1K:                    cloneGroupValuePointer(source.ImagePrice1K),
-		ImagePrice2K:                    cloneGroupValuePointer(source.ImagePrice2K),
-		ImagePrice4K:                    cloneGroupValuePointer(source.ImagePrice4K),
-		ImagePrice8K:                    cloneGroupValuePointer(source.ImagePrice8K),
-		BatchImageDiscountMultiplier:    source.BatchImageDiscountMultiplier,
-		BatchImageHoldMultiplier:        source.BatchImageHoldMultiplier,
-		VideoRateIndependent:            source.VideoRateIndependent,
-		VideoRateMultiplier:             source.VideoRateMultiplier,
-		VideoPrice480P:                  cloneGroupValuePointer(source.VideoPrice480P),
-		VideoPrice720P:                  cloneGroupValuePointer(source.VideoPrice720P),
-		VideoPrice1080P:                 cloneGroupValuePointer(source.VideoPrice1080P),
-		VideoModelPrices:                cloneGroupVideoModelPrices(source.VideoModelPrices),
-		WebSearchPricePerCall:           cloneGroupValuePointer(source.WebSearchPricePerCall),
-		SearchPricePer1k:                cloneGroupValuePointer(source.SearchPricePer1k),
-		AudioRealtimePricePerMin:        cloneGroupValuePointer(source.AudioRealtimePricePerMin),
-		AudioTTSPricePerMillionChars:    cloneGroupValuePointer(source.AudioTTSPricePerMillionChars),
-		AudioSTTPricePerHour:            cloneGroupValuePointer(source.AudioSTTPricePerHour),
-		ClaudeCodeOnly:                  source.ClaudeCodeOnly,
-		FallbackGroupID:                 cloneGroupValuePointer(source.FallbackGroupID),
-		FallbackGroupIDOnInvalidRequest: cloneGroupValuePointer(source.FallbackGroupIDOnInvalidRequest),
-		ModelRouting:                    cloneGroupModelRouting(source.ModelRouting),
-		ModelRoutingEnabled:             source.ModelRoutingEnabled,
-		MCPXMLInject:                    source.MCPXMLInject,
-		SupportedModelScopes:            append([]string(nil), source.SupportedModelScopes...),
-		SortOrder:                       source.SortOrder,
-		AllowMessagesDispatch:           source.AllowMessagesDispatch,
-		AllowLive:                       source.AllowLive,
-		ForceOpenAIFast:                 source.ForceOpenAIFast,
-		ForceOpenAIUltrafast:            source.ForceOpenAIUltrafast,
-		FreeOpenAIFast:                  source.FreeOpenAIFast,
-		RequireOAuthOnly:                source.RequireOAuthOnly,
-		RequirePrivacySet:               source.RequirePrivacySet,
-		DefaultMappedModel:              source.DefaultMappedModel,
-		MessagesDispatchModelConfig:     cloneGroupMessagesDispatchModelConfig(source.MessagesDispatchModelConfig),
+		LongContextPricingEnabled: source.LongContextPricingEnabled,
+		ModelPricing:              pricing,
+		Name:                      duplicateGroupName(source.Name, 1),
+		Description:               source.Description,
+		I18n:                      cloneGroupI18nForDuplicate(source.I18n),
+		Platform:                  source.Platform,
+		RateMultiplier:            source.RateMultiplier,
+		PeakRateEnabled:           source.PeakRateEnabled,
+		PeakStart:                 source.PeakStart,
+		PeakEnd:                   source.PeakEnd,
+		PeakRateMultiplier:        source.PeakRateMultiplier,
+		ProfitControlEnabled:      source.ProfitControlEnabled,
+		ProfitMinMargin:           source.ProfitMinMargin,
+		ProfitSafetyBuffer:        source.ProfitSafetyBuffer,
+		IsExclusive:               source.IsExclusive,
+		Status:                    duplicateGroupInactiveStatus,
+		DuplicateOperationID:      operationID,
+		SubscriptionType:          source.SubscriptionType,
+		DailyLimitUSD:             cloneGroupValuePointer(source.DailyLimitUSD),
+		WeeklyLimitUSD:            cloneGroupValuePointer(source.WeeklyLimitUSD),
+		MonthlyLimitUSD:           cloneGroupValuePointer(source.MonthlyLimitUSD),
+		DefaultValidityDays:       source.DefaultValidityDays,
+
+		ModelRouting:        cloneGroupModelRouting(source.ModelRouting),
+		ModelRoutingEnabled: source.ModelRoutingEnabled,
+
+		SupportedModelScopes: append([]string(nil), source.SupportedModelScopes...),
+		SortOrder:            source.SortOrder,
+
+		ForceOpenAIFast:      source.ForceOpenAIFast,
+		ForceOpenAIUltrafast: source.ForceOpenAIUltrafast,
+		FreeOpenAIFast:       source.FreeOpenAIFast,
+
 		ModelAllowlist: GroupModelAllowlist{
 			Enabled: source.ModelAllowlist.Enabled,
 			Models:  append([]string(nil), source.ModelAllowlist.Models...),
 		},
-		// 固定账号 manifest 配置指向源分组的账号 ID，复制后成员关系可能变化，重置为关闭且列表为空。
-		CodexModelsManifestConfig:   GroupCodexModelsManifestConfig{},
+
 		RPMLimit:                    source.RPMLimit,
 		MaxReasoningEffort:          source.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit: source.MaxReasoningEffortOverLimit,
@@ -217,6 +168,9 @@ func (s *adminServiceImpl) DuplicateGroup(ctx context.Context, id int64, actorSc
 		return nil, errors.New("group duplicate repository is not configured")
 	}
 
+	if source.Platform != PlatformOpenAI {
+		return nil, ErrGroupNotFound
+	}
 	duplicate := cloneGroupForDuplicate(source, duplicateGroupOperationID(id, actorScope, operationKey))
 	sanitizeGroupReasoningEffortPolicy(duplicate)
 	for copyNumber := 1; ; copyNumber++ {

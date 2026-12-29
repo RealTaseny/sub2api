@@ -324,16 +324,7 @@ func expectedGroupLifecycleBuckets(groupID int64) []SchedulerBucket {
 	return schedulerCanonicalBuckets(groupID)
 }
 
-func schedulerCanonicalAccountQueryCount() int {
-	count := 0
-	for _, platform := range schedulerSnapshotPlatforms() {
-		count++
-		if platform == PlatformAnthropic || platform == PlatformGemini {
-			count++
-		}
-	}
-	return count
-}
+func schedulerCanonicalAccountQueryCount() int { return len(schedulerSnapshotPlatforms()) }
 
 func bucketStrings(buckets []SchedulerBucket) map[string]struct{} {
 	out := make(map[string]struct{}, len(buckets))
@@ -456,9 +447,6 @@ func TestSchedulerGroupLifecycleActiveReopensAndRebuildsAllCurrentBuckets(t *tes
 		_, published := cache.counts(bucket)
 		require.Equal(t, 1, published, bucket.String())
 	}
-	require.Contains(t, bucketStrings(current), SchedulerBucket{GroupID: groupID, Platform: PlatformAntigravity, Mode: SchedulerModeForced}.String())
-	require.Contains(t, bucketStrings(current), SchedulerBucket{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeMixed}.String())
-	require.Contains(t, bucketStrings(current), SchedulerBucket{GroupID: groupID, Platform: PlatformGemini, Mode: SchedulerModeMixed}.String())
 	acquires, releases, listCalls := cache.lifecycleCounts()
 	require.Equal(t, 1, acquires)
 	require.Equal(t, 1, releases)

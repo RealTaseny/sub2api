@@ -13,8 +13,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS user_provider_default_grants (
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 	t.Cleanup(func() { _ = client.Close() })
 
-	repo := repository.NewUserRepository(client, db)
+	repo := testutil.NewTestUserRepository(client, db)
 	cfg := &config.Config{
 		JWT: config.JWTConfig{
 			Secret:     "test-auth-identity-secret",
@@ -521,7 +521,7 @@ func countProviderGrantRecords(
 		grantReason,
 	)
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	require.True(t, rows.Next())
 	require.NoError(t, rows.Scan(&count))
 	require.NoError(t, rows.Err())

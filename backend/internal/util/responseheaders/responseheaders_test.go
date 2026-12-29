@@ -88,3 +88,29 @@ func TestFilterHeadersEnabledUsesAllowlist(t *testing.T) {
 		t.Fatalf("expected X-Blocked removed, got %q", filtered.Get("X-Blocked"))
 	}
 }
+
+func TestSIWCResponseHeadersRespectForcedRemoval(t *testing.T) {
+	src := http.Header{
+		"x-oai-request-id":             {"req-original"},
+		"x-ratelimit-remaining-tokens": {"213"},
+		"X-Codex-Primary-Used-Percent": {"4"},
+		"Openai-Processing-Ms":         {"70"},
+		"Retry-After-Ms":               {"40"},
+		"Set-Cookie":                   {"private"},
+		"Content-Encoding":             {"gzip"},
+	}
+	got := FilterHeaders(src, nil)
+	if got.Get("X-Request-ID") != "req-original" || got.Get("Retry-After-Ms") != "40" || got.Get("X-RateLimit-Remaining-Tokens") != "213" || got.Get("X-Codex-Primary-Used-Percent") != "4" || got.Get("OpenAI-Processing-Ms") != "70" {
+		t.Fatalf("Missing SIWC metadata: %v", got)
+	}
+	filter := CompileHeaderFilter(config.ResponseHeaderConfig{
+		Enabled: true, AdditionalAllowed: []string{"set-cookie", "content-encoding"},
+		ForceRemove: []string{"x-request-id", "X-Codex-Primary-Used-Percent"},
+	})
+	got = FilterHeaders(src, filter)
+	for _, name := range []string{"Set-Cookie", "X-Request-ID", "x-codex-primary-used-percent", "Content-Encoding"} {
+		if got.Get(name) != "" {
+			t.Fatalf("unsafe header %s relayed", name)
+		}
+	}
+}

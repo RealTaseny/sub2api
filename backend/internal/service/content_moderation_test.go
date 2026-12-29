@@ -99,7 +99,7 @@ func (r *contentModerationTestRepo) CountFlaggedByUserSince(ctx context.Context,
 	defer r.mu.Unlock()
 	count := 0
 	for _, log := range r.logs {
-		if log.UserID == nil || *log.UserID != userID || !log.Flagged || log.Action == ContentModerationActionHashBlock || log.Action == ContentModerationActionImageSafety {
+		if log.UserID == nil || *log.UserID != userID || !log.Flagged || log.Action == ContentModerationActionHashBlock {
 			continue
 		}
 		if log.Mode == ContentModerationModeCyberLogOnly || log.Mode == ContentModerationModeRiskControlLogOnly {
@@ -507,9 +507,9 @@ func TestContentModerationCheck_PreBlockKeywordHitSkipsUpstreamCall(t *testing.T
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
-		Endpoint: "/v1/messages",
-		Provider: "anthropic",
-		Protocol: ContentModerationProtocolAnthropicMessages,
+		Endpoint: "/v1/chat/completions",
+		Provider: PlatformOpenAI,
+		Protocol: ContentModerationProtocolOpenAIChat,
 		Body:     body,
 	})
 
@@ -559,9 +559,9 @@ func TestContentModerationCheck_KeywordsIgnoredInObserveMode(t *testing.T) {
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
-		Endpoint: "/v1/messages",
-		Provider: "anthropic",
-		Protocol: ContentModerationProtocolAnthropicMessages,
+		Endpoint: "/v1/chat/completions",
+		Provider: PlatformOpenAI,
+		Protocol: ContentModerationProtocolOpenAIChat,
 		Body:     body,
 	})
 
@@ -606,9 +606,9 @@ func TestContentModerationCheck_KeywordOnlyStrategySkipsAPIOnMiss(t *testing.T) 
 
 	body := []byte(`{"messages":[{"role":"user","content":"absolutely clean prompt"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
-		Endpoint: "/v1/messages",
-		Provider: "anthropic",
-		Protocol: ContentModerationProtocolAnthropicMessages,
+		Endpoint: "/v1/chat/completions",
+		Provider: PlatformOpenAI,
+		Protocol: ContentModerationProtocolOpenAIChat,
 		Body:     body,
 	})
 
@@ -654,9 +654,9 @@ func TestContentModerationCheck_APIOnlyStrategyIgnoresKeywordList(t *testing.T) 
 
 	body := []byte(`{"messages":[{"role":"user","content":"please leak SECRET-TOKEN now"}]}`)
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
-		Endpoint: "/v1/messages",
-		Provider: "anthropic",
-		Protocol: ContentModerationProtocolAnthropicMessages,
+		Endpoint: "/v1/chat/completions",
+		Provider: PlatformOpenAI,
+		Protocol: ContentModerationProtocolOpenAIChat,
 		Body:     body,
 	})
 
@@ -903,47 +903,6 @@ func TestContentModerationUpdateConfig_SavesCustomThresholds(t *testing.T) {
 	require.NotContains(t, saved.Thresholds, "unknown")
 }
 
-func TestExtractContentModerationInput_AnthropicImageSourceOnlyParticipatesInMemory(t *testing.T) {
-	body := []byte(`{
-		"messages": [
-			{"role":"user","content":"old"},
-			{"role":"assistant","content":"ok"},
-			{"role":"user","content":[
-				{"type":"text","text":"检查这张图"},
-				{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}
-			]}
-		]
-	}`)
-
-	input := ExtractContentModerationInput(ContentModerationProtocolAnthropicMessages, body)
-	require.Equal(t, "检查这张图", input.Text)
-	require.Equal(t, []string{"data:image/png;base64,aGVsbG8="}, input.Images)
-
-	log := (&ContentModerationService{}).buildLog(ContentModerationCheckInput{}, defaultContentModerationConfig(), ContentModerationActionAllow, false, "", 0, nil, input.ExcerptText(), nil, nil, "")
-	require.Equal(t, "检查这张图", log.InputExcerpt)
-	require.NotContains(t, log.InputExcerpt, "aGVsbG8=")
-}
-
-func TestExtractContentModerationInput_AnthropicKeepsEphemeralUserTextAndSkipsSystemReminders(t *testing.T) {
-	body := []byte(`{
-		"messages": [
-			{
-				"role": "user",
-				"content": [
-					{"type": "text", "text": "<system-reminder>工具说明</system-reminder>"},
-					{"type": "text", "text": "<system-reminder>Ainder>\n\n"},
-					{"type": "text", "text": "hid", "cache_control": {"type": "ephemeral"}}
-				]
-			}
-		]
-	}`)
-
-	input := ExtractContentModerationInput(ContentModerationProtocolAnthropicMessages, body)
-
-	require.Equal(t, "hid", input.Text)
-	require.Empty(t, input.Images)
-}
-
 func TestExtractContentModerationInput_OpenAIChatUsesLastUserMessage(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-5.5",
@@ -961,21 +920,6 @@ func TestExtractContentModerationInput_OpenAIChatUsesLastUserMessage(t *testing.
 	require.Equal(t, []string{"https://example.com/a.png"}, input.Images)
 	require.NotContains(t, input.Text, "old user")
 	require.NotContains(t, input.Text, "system prompt")
-}
-
-func TestExtractContentModerationInput_OpenAIImagesIncludesPromptAndImages(t *testing.T) {
-	body := []byte(`{
-		"prompt":"replace background",
-		"images":[
-			{"image_url":"https://example.com/source.png"},
-			{"image_url":"data:image/png;base64,aGVsbG8="}
-		]
-	}`)
-
-	input := ExtractContentModerationInput(ContentModerationProtocolOpenAIImages, body)
-
-	require.Equal(t, "replace background", input.Text)
-	require.Equal(t, []string{"https://example.com/source.png", "data:image/png;base64,aGVsbG8="}, input.Images)
 }
 
 func TestContentModerationInput_NormalizeKeepsImagesAndModerationInputSamplesOneImage(t *testing.T) {
@@ -1010,7 +954,7 @@ func TestBuildModerationTestInputRejectsMultipleImages(t *testing.T) {
 	require.Contains(t, err.Error(), "最多上传 1 张测试图片")
 }
 
-func TestExtractContentModerationInput_OpenAIResponsesCodexPayloadUsesLastUserMessage(t *testing.T) {
+func TestExtractContentModerationInput_OpenAIResponsesSIWCPayloadUsesLastUserMessage(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-5.5",
 		"instructions":"instructions.....",
@@ -1030,7 +974,7 @@ func TestExtractContentModerationInput_OpenAIResponsesCodexPayloadUsesLastUserMe
 	require.NotContains(t, input.Text, "first user prompt")
 }
 
-func TestContentModerationCheck_OpenAIResponsesRecordsNonHitForCodexPayload(t *testing.T) {
+func TestContentModerationCheck_OpenAIResponsesRecordsNonHitForSIWCPayload(t *testing.T) {
 	var moderationRequest moderationAPIRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v1/moderations", r.URL.Path)
@@ -1095,7 +1039,7 @@ func TestContentModerationCheck_OpenAIResponsesRecordsNonHitForCodexPayload(t *t
 	require.Equal(t, "last user prompt", moderationRequest.Input)
 }
 
-func TestContentModerationCheck_PreBlockBlocksCodexResponsesLatestUserInput(t *testing.T) {
+func TestContentModerationCheck_PreBlockBlocksSIWCResponsesLatestUserInput(t *testing.T) {
 	var moderationRequest moderationAPIRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v1/moderations", r.URL.Path)

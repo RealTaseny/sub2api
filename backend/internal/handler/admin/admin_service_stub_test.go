@@ -10,54 +10,42 @@ import (
 )
 
 type stubAdminService struct {
-	users                               []service.User
-	apiKeys                             []service.APIKey
-	groups                              []service.Group
-	accounts                            []service.Account
-	accountSchedulerScoreFilterAccounts []service.Account
-	openAISchedulerScorePoolAccounts    []service.Account
-	schedulerScoreFilterCalls           int
-	openAISchedulerScorePoolCalls       int
-	proxies                             []service.Proxy
-	proxyCounts                         []service.ProxyWithAccountCount
-	redeems                             []service.RedeemCode
-	boundAuthIdentity                   *service.AdminBindAuthIdentityInput
-	boundAuthIdentityFor                int64
-	createdAccounts                     []*service.CreateAccountInput
-	createdGroups                       []*service.CreateGroupInput
-	updatedGroups                       []*service.UpdateGroupInput
-	deletedGroupIDs                     []int64
-	guardedDeletedGroupIDs              []int64
-	deleteGroupIfEmptyErr               error
-	advancedGroupOperationCalls         int
-	lastListGroupsIsExclusive           *bool
-	createdProxies                      []*service.CreateProxyInput
-	updatedProxyIDs                     []int64
-	updatedProxies                      []*service.UpdateProxyInput
-	testedProxyIDs                      []int64
-	getUserErr                          error
-	createAccountErr                    error
-	createSparkShadowErr                error
-	updateAccountErr                    error
-	lastUpdateAccountInput              *service.UpdateAccountInput
-	bulkUpdateAccountErr                error
-	lastBulkUpdateAccountInput          *service.BulkUpdateAccountsInput
-	getAccountResult                    *service.Account
-	updateAccountCalls                  int
-	updateAccountExtraCalls             int
-	checkMixedErr                       error
-	lastMixedCheck                      struct {
-		accountID int64
-		platform  string
-		groupIDs  []int64
-	}
-	lastListAccounts struct {
+	users                       []service.User
+	apiKeys                     []service.APIKey
+	groups                      []service.Group
+	accounts                    []service.Account
+	proxies                     []service.Proxy
+	proxyCounts                 []service.ProxyWithAccountCount
+	redeems                     []service.RedeemCode
+	boundAuthIdentity           *service.AdminBindAuthIdentityInput
+	boundAuthIdentityFor        int64
+	createdAccounts             []*service.CreateAccountInput
+	createdGroups               []*service.CreateGroupInput
+	updatedGroups               []*service.UpdateGroupInput
+	deletedGroupIDs             []int64
+	guardedDeletedGroupIDs      []int64
+	deleteGroupIfEmptyErr       error
+	advancedGroupOperationCalls int
+	lastListGroupsIsExclusive   *bool
+	createdProxies              []*service.CreateProxyInput
+	updatedProxyIDs             []int64
+	updatedProxies              []*service.UpdateProxyInput
+	testedProxyIDs              []int64
+	getUserErr                  error
+	createAccountErr            error
+	updateAccountErr            error
+	lastUpdateAccountInput      *service.UpdateAccountInput
+	bulkUpdateAccountErr        error
+	lastBulkUpdateAccountInput  *service.BulkUpdateAccountsInput
+	getAccountResult            *service.Account
+	updateAccountCalls          int
+	updateAccountExtraCalls     int
+	lastListAccounts            struct {
 		platform    string
 		accountType string
 		status      string
 		search      string
 		groupID     int64
-		privacyMode string
 		sortBy      string
 		sortOrder   string
 		calls       int
@@ -111,7 +99,7 @@ func newStubAdminService() *stubAdminService {
 	group := service.Group{
 		ID:        2,
 		Name:      "group",
-		Platform:  service.PlatformAnthropic,
+		Platform:  service.PlatformOpenAI,
 		Status:    service.StatusActive,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -119,7 +107,7 @@ func newStubAdminService() *stubAdminService {
 	account := service.Account{
 		ID:        3,
 		Name:      "account",
-		Platform:  service.PlatformAnthropic,
+		Platform:  service.PlatformOpenAI,
 		Type:      service.AccountTypeOAuth,
 		Status:    service.StatusActive,
 		CreatedAt: now,
@@ -310,69 +298,6 @@ func (s *stubAdminService) GetGroupModelsListCandidates(ctx context.Context, id 
 	return []string{"claude-sonnet-4-6"}, nil
 }
 
-func (s *stubAdminService) ListCompositeRoutes(ctx context.Context, groupID int64) ([]service.CompositeModelRoute, error) {
-	s.advancedGroupOperationCalls++
-	return []service.CompositeModelRoute{
-		{
-			ID:             1,
-			GroupID:        groupID,
-			PublicModel:    "openrouter/gpt-5",
-			MatchType:      service.CompositeRouteMatchExact,
-			TargetPlatform: service.PlatformOpenAI,
-			UpstreamModel:  "gpt-5",
-			Endpoint:       service.CompositeRouteEndpointAny,
-			Priority:       100,
-			Enabled:        true,
-		},
-	}, nil
-}
-
-func (s *stubAdminService) CreateCompositeRoute(ctx context.Context, groupID int64, input service.CompositeRouteInput) (*service.CompositeModelRoute, error) {
-	s.advancedGroupOperationCalls++
-	return &service.CompositeModelRoute{
-		ID:             1,
-		GroupID:        groupID,
-		PublicModel:    input.PublicModel,
-		MatchType:      input.MatchType,
-		TargetPlatform: input.TargetPlatform,
-		UpstreamModel:  input.UpstreamModel,
-		Endpoint:       input.Endpoint,
-		Priority:       input.Priority,
-		Enabled:        input.Enabled,
-		Notes:          input.Notes,
-	}, nil
-}
-
-func (s *stubAdminService) UpdateCompositeRoute(ctx context.Context, groupID, routeID int64, input service.CompositeRouteInput) (*service.CompositeModelRoute, error) {
-	s.advancedGroupOperationCalls++
-	return &service.CompositeModelRoute{
-		ID:             routeID,
-		GroupID:        groupID,
-		PublicModel:    input.PublicModel,
-		MatchType:      input.MatchType,
-		TargetPlatform: input.TargetPlatform,
-		UpstreamModel:  input.UpstreamModel,
-		Endpoint:       input.Endpoint,
-		Priority:       input.Priority,
-		Enabled:        input.Enabled,
-		Notes:          input.Notes,
-	}, nil
-}
-
-func (s *stubAdminService) DeleteCompositeRoute(ctx context.Context, groupID, routeID int64) error {
-	s.advancedGroupOperationCalls++
-	return nil
-}
-
-func (s *stubAdminService) PreviewCompositeRoute(ctx context.Context, groupID int64, input service.CompositeRoutePreviewRequest) (*service.CompositeRouteDecision, error) {
-	s.advancedGroupOperationCalls++
-	decision, err := service.NewCompositeRouteResolver(nil).Resolve(ctx, groupID, input.Model, input.Endpoint)
-	if err != nil {
-		return nil, err
-	}
-	return &decision, nil
-}
-
 func (s *stubAdminService) CreateGroup(ctx context.Context, input *service.CreateGroupInput) (*service.Group, error) {
 	s.createdGroups = append(s.createdGroups, input)
 	group := service.Group{ID: 200, Name: input.Name, Status: service.StatusActive}
@@ -432,13 +357,12 @@ func (s *stubAdminService) BatchSetGroupRPMOverrides(_ context.Context, _ int64,
 	return nil
 }
 
-func (s *stubAdminService) ListAccounts(ctx context.Context, page, pageSize int, platform, accountType, status, search string, groupID int64, privacyMode string, sortBy, sortOrder string) ([]service.Account, int64, error) {
+func (s *stubAdminService) ListAccounts(ctx context.Context, page, pageSize int, platform, accountType, status, search string, groupID int64, sortBy, sortOrder string) ([]service.Account, int64, error) {
 	s.lastListAccounts.platform = platform
 	s.lastListAccounts.accountType = accountType
 	s.lastListAccounts.status = status
 	s.lastListAccounts.search = search
 	s.lastListAccounts.groupID = groupID
-	s.lastListAccounts.privacyMode = privacyMode
 	s.lastListAccounts.sortBy = sortBy
 	s.lastListAccounts.sortOrder = sortOrder
 	s.lastListAccounts.calls++
@@ -461,53 +385,18 @@ func (s *stubAdminService) ListAccounts(ctx context.Context, page, pageSize int,
 	return accounts[start:end], int64(total), nil
 }
 
-func (s *stubAdminService) ListAccountsForSchedulerScoreFilter(_ context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
-	s.schedulerScoreFilterCalls++
-	if s.accountSchedulerScoreFilterAccounts != nil {
-		return s.accountSchedulerScoreFilterAccounts, nil
-	}
-	return s.accounts, nil
-}
-
-func (s *stubAdminService) ListOpenAISchedulableAccountsForSchedulerScore(_ context.Context, groupID *int64) ([]service.Account, error) {
-	s.openAISchedulerScorePoolCalls++
-	accounts := s.openAISchedulerScorePoolAccounts
-	if accounts == nil {
-		accounts = s.accounts
-	}
-	out := make([]service.Account, 0, len(accounts))
-	for _, account := range accounts {
-		if account.Platform != service.PlatformOpenAI || !account.IsSchedulable() {
-			continue
-		}
-		if groupID == nil {
-			if len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0 {
-				out = append(out, account)
-			}
-			continue
-		}
-		for _, accountGroup := range account.AccountGroups {
-			if accountGroup.GroupID == *groupID {
-				out = append(out, account)
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
 func (s *stubAdminService) GetAccount(ctx context.Context, id int64) (*service.Account, error) {
 	if s.getAccountResult != nil {
 		return s.getAccountResult, nil
 	}
-	account := service.Account{ID: id, Name: "account", Status: service.StatusActive}
+	account := service.Account{ID: id, Name: "account", Status: service.StatusActive, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Credentials: map[string]any{"client_id": "issued", "refresh_token": "test-rt"}}
 	return &account, nil
 }
 
 func (s *stubAdminService) GetAccountsByIDs(ctx context.Context, ids []int64) ([]*service.Account, error) {
 	out := make([]*service.Account, 0, len(ids))
 	for _, id := range ids {
-		account := service.Account{ID: id, Name: "account", Status: service.StatusActive}
+		account := service.Account{ID: id, Name: "account", Status: service.StatusActive, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Credentials: map[string]any{"client_id": "issued", "refresh_token": "test-rt"}}
 		out = append(out, &account)
 	}
 	return out, nil
@@ -525,15 +414,6 @@ func (s *stubAdminService) CreateAccount(ctx context.Context, input *service.Cre
 }
 
 func (s *stubAdminService) ValidateAccountGroupBindings(context.Context, []int64) error { return nil }
-
-func (s *stubAdminService) DuplicateAccount(ctx context.Context, id int64, actorScope, operationKey string) (*service.Account, error) {
-	account := service.Account{ID: 301, Name: "account (Copy)", Status: service.StatusActive, Schedulable: false}
-	return &account, nil
-}
-
-func (s *stubAdminService) RecoverDuplicateAccount(ctx context.Context, id int64, actorScope, operationKey string) (*service.Account, error) {
-	return nil, nil
-}
 
 func (s *stubAdminService) UpdateAccount(ctx context.Context, id int64, input *service.UpdateAccountInput) (*service.Account, error) {
 	s.updateAccountCalls++
@@ -555,12 +435,12 @@ func (s *stubAdminService) DeleteAccount(ctx context.Context, id int64) error {
 }
 
 func (s *stubAdminService) RefreshAccountCredentials(ctx context.Context, id int64) (*service.Account, error) {
-	account := service.Account{ID: id, Name: "account", Status: service.StatusActive}
+	account := service.Account{ID: id, Name: "account", Status: service.StatusActive, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Credentials: map[string]any{"client_id": "issued", "refresh_token": "test-rt"}}
 	return &account, nil
 }
 
 func (s *stubAdminService) ClearAccountError(ctx context.Context, id int64) (*service.Account, error) {
-	account := service.Account{ID: id, Name: "account", Status: service.StatusActive}
+	account := service.Account{ID: id, Name: "account", Status: service.StatusActive, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Credentials: map[string]any{"client_id": "issued", "refresh_token": "test-rt"}}
 	return &account, nil
 }
 
@@ -579,13 +459,6 @@ func (s *stubAdminService) BulkUpdateAccounts(ctx context.Context, input *servic
 		return nil, s.bulkUpdateAccountErr
 	}
 	return &service.BulkUpdateAccountsResult{Success: len(input.AccountIDs), Failed: 0, SuccessIDs: input.AccountIDs}, nil
-}
-
-func (s *stubAdminService) CheckMixedChannelRisk(ctx context.Context, currentAccountID int64, currentAccountPlatform string, groupIDs []int64) error {
-	s.lastMixedCheck.accountID = currentAccountID
-	s.lastMixedCheck.platform = currentAccountPlatform
-	s.lastMixedCheck.groupIDs = append([]int64(nil), groupIDs...)
-	return s.checkMixedErr
 }
 
 func matchesProxyFilters(proxy service.Proxy, protocol, status, search string) bool {
@@ -806,52 +679,12 @@ func (s *stubAdminService) AdminResetAPIKeyRateLimitUsage(ctx context.Context, k
 	return nil, service.ErrAPIKeyNotFound
 }
 
-func (s *stubAdminService) ResetAccountQuota(ctx context.Context, id int64) error {
-	return nil
-}
-
-func (s *stubAdminService) EnsureOpenAIPrivacy(ctx context.Context, account *service.Account) string {
-	return ""
-}
-
-func (s *stubAdminService) EnsureAntigravityPrivacy(ctx context.Context, account *service.Account) string {
-	return ""
-}
-
-func (s *stubAdminService) ForceOpenAIPrivacy(ctx context.Context, account *service.Account) string {
-	return ""
-}
-
-func (s *stubAdminService) ForceAntigravityPrivacy(ctx context.Context, account *service.Account) string {
-	return ""
-}
-
 func (s *stubAdminService) ReplaceUserGroup(ctx context.Context, userID, oldGroupID, newGroupID int64) (*service.ReplaceUserGroupResult, error) {
 	return &service.ReplaceUserGroupResult{MigratedKeys: 0}, nil
 }
 
 func (s *stubAdminService) RevertAccountProxyFallback(ctx context.Context, id int64) error {
 	return nil
-}
-
-func (s *stubAdminService) CreateShadow(ctx context.Context, parentID int64, opts service.ShadowOptions) (*service.Account, error) {
-	if s.createSparkShadowErr != nil {
-		return nil, s.createSparkShadowErr
-	}
-	pid := parentID
-	return &service.Account{
-		ID:              9001,
-		Name:            opts.Name,
-		Platform:        service.PlatformOpenAI,
-		Type:            service.AccountTypeOAuth,
-		Priority:        opts.Priority,
-		Concurrency:     opts.Concurrency,
-		GroupIDs:        opts.GroupIDs,
-		ParentAccountID: &pid,
-		QuotaDimension:  service.QuotaDimensionSpark,
-		Credentials:     map[string]any{},
-		Extra:           map[string]any{},
-	}, nil
 }
 
 // Ensure stub implements interface.

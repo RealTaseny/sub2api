@@ -137,7 +137,7 @@ func TestEnqueueOpsErrorLog_QueueFullDrop(t *testing.T) {
 	opsErrorLogQueue = make(chan opsErrorLogJob, 1)
 	opsErrorLogMu.Unlock()
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	entry := &service.OpsInsertErrorLogInput{ErrorPhase: "upstream", ErrorType: "upstream_error"}
 
 	enqueueOpsErrorLog(ops, entry)
@@ -151,7 +151,7 @@ func TestEnqueueOpsErrorLog_QueueFullDrop(t *testing.T) {
 func TestEnqueueOpsErrorLog_EarlyReturnBranches(t *testing.T) {
 	resetOpsErrorLoggerStateForTest(t)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	entry := &service.OpsInsertErrorLogInput{ErrorPhase: "upstream", ErrorType: "upstream_error"}
 
 	// nil 入参分支
@@ -212,7 +212,7 @@ func TestOpsCaptureWriterPool_DropsLargeBuffers(t *testing.T) {
 
 func TestEnqueueOpsErrorLog_SanitizesAndBoundsBodyBeforeQueue(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 1)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	secret := strings.Repeat("s", service.OpsErrorLogQueueBodyMaxBytes)
 	entry := &service.OpsInsertErrorLogInput{
 		ErrorPhase: "request",
@@ -234,12 +234,12 @@ func TestOpsErrorLoggerMiddleware_DoesNotBreakOuterMiddlewares(t *testing.T) {
 	r.Use(middleware2.Recovery())
 	r.Use(middleware2.RequestLogger())
 	r.Use(middleware2.Logger())
-	r.GET("/v1/messages", OpsErrorLoggerMiddleware(nil), func(c *gin.Context) {
+	r.GET("/v1/responses", OpsErrorLoggerMiddleware(nil), func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/messages", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 
 	require.NotPanics(t, func() {
 		r.ServeHTTP(rec, req)
@@ -263,19 +263,19 @@ func TestOpsErrorLoggerMiddleware_HardSkipsIngressRejection(t *testing.T) {
 
 	settings := &ingressRejectSettingRepo{}
 	repo := &ingressRejectOpsRepo{}
-	ops := service.NewOpsService(repo, settings, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(repo, settings, nil, nil, nil, nil, nil, nil)
 	// Construction may read unrelated runtime settings; only request-path reads matter here.
 	settings.getValueCalls = 0
 
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
-	router.GET("/v1/messages", func(c *gin.Context) {
+	router.GET("/v1/responses", func(c *gin.Context) {
 		middleware2.MarkIngressRejected(c, middleware2.IngressRejectInvalidAPIKey)
 		c.JSON(http.StatusUnauthorized, gin.H{"code": "INVALID_API_KEY", "message": "Invalid API key"})
 	})
 
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/messages", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 	router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusUnauthorized, w.Code)
@@ -288,7 +288,7 @@ func TestOpsErrorLoggerMiddleware_HardSkipsIngressRejection(t *testing.T) {
 func TestOpsErrorLoggerMiddleware_DedicatedCyberSessionBlockRecordsExactlyOnce(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 3)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	h := &OpenAIGatewayHandler{opsService: ops}
 	apiKey := &service.APIKey{ID: 41, Key: "sk-dedicated-test"}
 	router := gin.New()
@@ -313,7 +313,7 @@ func TestOpsErrorLoggerMiddleware_DedicatedCyberSessionBlockRecordsExactlyOnce(t
 func TestOpsErrorLoggerMiddleware_OrdinaryPermissionStillRecords(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -336,7 +336,7 @@ func TestOpsErrorLoggerMiddleware_RecordsRecoveredUpstreamTelemetryOutsideFailur
 	gin.SetMode(gin.TestMode)
 
 	repo := &ingressRejectOpsRepo{}
-	ops := service.NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -379,7 +379,7 @@ func TestOpsErrorLoggerMiddleware_RecoveredTelemetryFiltersSkipMonitoringAttempt
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -407,7 +407,7 @@ func TestOpsErrorLoggerMiddleware_RecoveredTelemetrySkipsAllHiddenAttempts(t *te
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -428,7 +428,7 @@ func TestOpsErrorLoggerMiddleware_RecoveredTelemetrySkipsAllHiddenAttempts(t *te
 func TestOpsErrorLoggerMiddleware_IntermediateSkipMonitoringDoesNotHideFinalVisibleFailure(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -451,7 +451,7 @@ func TestOpsErrorLoggerMiddleware_CapturesSplitResponsesFailedSSE(t *testing.T) 
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -539,7 +539,7 @@ func TestOpsErrorLoggerMiddleware_StreamFailureUsesTerminalErrorOverAttemptConte
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -569,7 +569,7 @@ func TestOpsErrorLoggerMiddleware_PrefersContextRequestID(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -604,13 +604,13 @@ func TestLogOpsStreamError_RecordsInBandConcurrencyLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 	c.Set(opsModelKey, "test-model")
 
 	service.MarkOpsStreamError(c, "rate_limit_error",
 		"Concurrency limit exceeded for account, please retry later", http.StatusTooManyRequests)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	require.Equal(t, int64(1), OpsErrorLogEnqueuedTotal())
@@ -645,7 +645,7 @@ func TestLogOpsStreamError_UpstreamFailureCountsTowardsSLA(t *testing.T) {
 		http.StatusBadGateway,
 	)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	job := <-opsErrorLogQueue
@@ -665,9 +665,9 @@ func TestLogOpsStreamError_NoopWhenNotMarked(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	require.Equal(t, int64(0), OpsErrorLogEnqueuedTotal())
@@ -680,11 +680,11 @@ func TestLogOpsStreamError_SkipWhenPassthroughSkipMonitoring(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 	service.MarkOpsStreamError(c, "upstream_error", "Upstream request failed", http.StatusBadGateway)
 	c.Set(service.OpsSkipPassthroughKey, true)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	require.Equal(t, int64(0), OpsErrorLogEnqueuedTotal())
@@ -721,35 +721,6 @@ func TestMarkOpsStreamError_FirstWins(t *testing.T) {
 	require.Equal(t, "rate_limit_error", se.ErrType)
 	require.Equal(t, "Concurrency limit exceeded for account", se.Message)
 	require.Equal(t, http.StatusTooManyRequests, se.IntendedStatus)
-}
-
-func TestLogOpsStreamError_RecordsOneFailurePerWebSocketTurn(t *testing.T) {
-	setupOpsErrorLogTestQueue(t, 4)
-	gin.SetMode(gin.TestMode)
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	service.SetOpenAIClientTransport(c, service.OpenAIClientTransportWS)
-
-	service.BeginOpsStreamTurn(c, 1)
-	service.MarkOpsStreamFailure(c, "rate_limit_error", "rate_limit_exceeded", "turn one failed", http.StatusTooManyRequests)
-	service.MarkOpsStreamError(c, "upstream_error", "generic duplicate for turn one", http.StatusBadGateway)
-	service.BeginOpsStreamTurn(c, 2)
-	service.MarkOpsStreamFailure(c, "permission_error", "permission_denied", "turn two failed", http.StatusForbidden)
-
-	streamErrors := service.GetOpsStreamErrors(c)
-	require.Len(t, streamErrors, 2)
-	require.Equal(t, 1, streamErrors[0].Turn)
-	require.Equal(t, 2, streamErrors[1].Turn)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	logOpsStreamError(c, ops, http.StatusSwitchingProtocols)
-
-	require.Equal(t, int64(2), OpsErrorLogQueueLength())
-	first := <-opsErrorLogQueue
-	second := <-opsErrorLogQueue
-	require.Equal(t, "turn one failed", first.entry.ErrorMessage)
-	require.Equal(t, http.StatusTooManyRequests, first.entry.StatusCode)
-	require.Equal(t, "turn two failed", second.entry.ErrorMessage)
-	require.Equal(t, http.StatusForbidden, second.entry.StatusCode)
 }
 
 func TestIsKnownOpsErrorType(t *testing.T) {
@@ -911,14 +882,14 @@ func TestOpsErrorLoggerMiddleware_LocalModelConfigurationFields(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 1)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/chat/completions", func(c *gin.Context) {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 		c.Set(opsAccountIDKey, int64(99))
 		c.Set(opsUpstreamModelKey, "stale-upstream-model")
-		setActualUpstreamEndpoint(c, "/v1/chat/completions")
+		service.SetOpsUpstreamEndpoint(c, "/v1/chat/completions")
 		c.Set(service.OpsUpstreamStatusCodeKey, http.StatusUnauthorized)
 		c.Set(service.OpsUpstreamErrorMessageKey, "stale upstream error")
 		c.Set(service.OpsUpstreamErrorDetailKey, "stale upstream detail")
@@ -1021,49 +992,49 @@ func TestClassifyOpsAuthClientErrorsExcludedFromSLA(t *testing.T) {
 			status:  http.StatusForbidden,
 		},
 		{
-			name:    "google deleted API key group message without semantic code",
+			name:    "numeric status deleted API key group message without semantic code",
 			errType: "api_error",
 			message: "API Key 所属分组已删除",
 			code:    "403",
 			status:  http.StatusForbidden,
 		},
 		{
-			name:    "anthropic unassigned API key group",
+			name:    "unassigned API key group",
 			errType: "permission_error",
 			message: "API Key is not assigned to any group and cannot be used. Please contact the administrator to assign it to a group.",
 			code:    "",
 			status:  http.StatusForbidden,
 		},
 		{
-			name:    "google invalid API key",
+			name:    "numeric status invalid API key",
 			errType: "api_error",
 			message: "Invalid API key",
 			code:    "401",
 			status:  http.StatusUnauthorized,
 		},
 		{
-			name:    "google missing API key",
+			name:    "numeric status missing API key",
 			errType: "api_error",
 			message: "API key is required",
 			code:    "401",
 			status:  http.StatusUnauthorized,
 		},
 		{
-			name:    "google disabled API key",
+			name:    "numeric status disabled API key",
 			errType: "api_error",
 			message: "API key is disabled",
 			code:    "401",
 			status:  http.StatusUnauthorized,
 		},
 		{
-			name:    "google local API key user missing",
+			name:    "numeric status local API key user missing",
 			errType: "api_error",
 			message: "User associated with API key not found",
 			code:    "401",
 			status:  http.StatusUnauthorized,
 		},
 		{
-			name:    "google inactive local API key user",
+			name:    "numeric status inactive local API key user",
 			errType: "api_error",
 			message: "User account is not active",
 			code:    "401",
@@ -1122,7 +1093,7 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "google query API key deprecated",
+			name:        "numeric status query API key deprecated",
 			errType:     "api_error",
 			message:     "Query parameter api_key is deprecated. Use Authorization header or key instead.",
 			code:        "400",
@@ -1131,7 +1102,7 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "google no active subscription",
+			name:        "numeric status no active subscription",
 			errType:     "api_error",
 			message:     "No active subscription found for this group",
 			code:        "403",
@@ -1149,7 +1120,7 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "google insufficient account balance",
+			name:        "numeric status insufficient account balance",
 			errType:     "api_error",
 			message:     "Insufficient account balance",
 			code:        "403",
@@ -1164,15 +1135,6 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			code:        "",
 			status:      http.StatusForbidden,
 			wantErrType: "billing_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "gemini group platform mismatch",
-			errType:     "api_error",
-			message:     "API key group platform is not gemini",
-			code:        "400",
-			status:      http.StatusBadRequest,
-			wantErrType: "api_error",
 			wantPhase:   "request",
 		},
 		{
@@ -1194,7 +1156,7 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "google subscription daily limit",
+			name:        "numeric status subscription daily limit",
 			errType:     "api_error",
 			message:     "daily usage limit exceeded",
 			code:        "429",
@@ -1230,24 +1192,6 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "group claude code only feature gate",
-			errType:     "permission_error",
-			message:     "This group is restricted to Claude Code clients (/v1/messages only)",
-			code:        "",
-			status:      http.StatusForbidden,
-			wantErrType: "permission_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "group image generation feature gate",
-			errType:     "permission_error",
-			message:     "Image generation is not enabled for this group",
-			code:        "",
-			status:      http.StatusForbidden,
-			wantErrType: "permission_error",
-			wantPhase:   "request",
-		},
-		{
 			name:        "group reasoning effort over limit deny",
 			errType:     "permission_error",
 			message:     `reasoning effort "high" exceeds this group's limit of "low"`,
@@ -1257,75 +1201,21 @@ func TestClassifyOpsLocalBusinessLimitErrorsExcludedFromSLA(t *testing.T) {
 			wantPhase:   "request",
 		},
 		{
-			name:        "route token counting platform unsupported",
-			errType:     "not_found_error",
-			message:     "Token counting is not supported for this platform",
-			code:        "",
-			status:      http.StatusNotFound,
-			wantErrType: "not_found_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "route images API platform unsupported",
-			errType:     "not_found_error",
-			message:     "Images API is not supported for this platform",
-			code:        "",
-			status:      http.StatusNotFound,
-			wantErrType: "not_found_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "antigravity model whitelist feature gate",
+			name:        "group model allowlist",
 			errType:     "permission_error",
-			message:     "model claude-3-5-sonnet not in whitelist",
+			message:     "model gpt-5.4 not available for this group",
 			code:        "",
 			status:      http.StatusForbidden,
 			wantErrType: "permission_error",
 			wantPhase:   "request",
 		},
 		{
-			name:        "google antigravity model whitelist feature gate",
+			name:        "numeric status group model allowlist",
 			errType:     "api_error",
-			message:     "model gemini-2.5-pro not in whitelist",
+			message:     "model gpt-5.5 not available for this group",
 			code:        "403",
 			status:      http.StatusForbidden,
 			wantErrType: "api_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "claude beta policy block",
-			errType:     "invalid_request_error",
-			message:     "beta feature interleaved-thinking-2025-05-14 is not allowed",
-			code:        "",
-			status:      http.StatusBadRequest,
-			wantErrType: "invalid_request_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "openai fast policy block",
-			errType:     "permission_error",
-			message:     "openai service_tier=priority is not allowed for model gpt-5.5",
-			code:        "",
-			status:      http.StatusForbidden,
-			wantErrType: "permission_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "codex official client policy block",
-			errType:     "forbidden_error",
-			message:     "This account only allows Codex official clients",
-			code:        "",
-			status:      http.StatusForbidden,
-			wantErrType: "forbidden_error",
-			wantPhase:   "request",
-		},
-		{
-			name:        "openai wsv1 unsupported feature gate",
-			errType:     "invalid_request_error",
-			message:     "OpenAI WSv1 is temporarily unsupported. Please enable responses_websockets_v2.",
-			code:        "",
-			status:      http.StatusBadRequest,
-			wantErrType: "invalid_request_error",
 			wantPhase:   "request",
 		},
 	}
@@ -1399,7 +1289,7 @@ func TestClassifyOpsUnsupportedModelExcludedFromSLA(t *testing.T) {
 	tests := []string{
 		"No available accounts: no available accounts supporting model: made-up-model",
 		"No available accounts: no available OpenAI accounts supporting model: made-up-model",
-		"No available Gemini accounts: no available Gemini accounts supporting model: made-up-model",
+
 		"No available accounts: no available accounts supporting model: made-up-model (channel pricing restriction)",
 	}
 
@@ -1461,12 +1351,6 @@ func TestClassifyOpsUpstreamAuthTextStillCountsForSLA(t *testing.T) {
 			status:  http.StatusUnauthorized,
 		},
 		{
-			name:    "gemini group platform mismatch",
-			message: "API key group platform is not gemini",
-			code:    "400",
-			status:  http.StatusBadRequest,
-		},
-		{
 			name:    "provider balance error",
 			message: "Insufficient account balance",
 			code:    "INSUFFICIENT_BALANCE",
@@ -1503,58 +1387,16 @@ func TestClassifyOpsUpstreamAuthTextStillCountsForSLA(t *testing.T) {
 			status:  http.StatusTooManyRequests,
 		},
 		{
-			name:    "provider feature gate shaped error",
-			message: "Image generation is not enabled for this group",
-			code:    "403",
-			status:  http.StatusForbidden,
-		},
-		{
 			name:    "provider reasoning effort over limit shaped error",
 			message: `reasoning effort "high" exceeds this group's limit of "low"`,
 			code:    "403",
 			status:  http.StatusForbidden,
 		},
 		{
-			name:    "provider token counting unsupported shaped error",
-			message: "Token counting is not supported for this platform",
-			code:    "404",
-			status:  http.StatusNotFound,
-		},
-		{
-			name:    "provider image API unsupported shaped error",
-			message: "Images API is not supported for this platform",
-			code:    "404",
-			status:  http.StatusNotFound,
-		},
-		{
-			name:    "provider antigravity whitelist shaped error",
-			message: "model claude-3-5-sonnet not in whitelist",
+			name:    "provider model allowlist shaped error",
+			message: "model gpt-5.4 not available for this group",
 			code:    "403",
 			status:  http.StatusForbidden,
-		},
-		{
-			name:    "provider beta policy shaped error",
-			message: "beta feature interleaved-thinking-2025-05-14 is not allowed",
-			code:    "400",
-			status:  http.StatusBadRequest,
-		},
-		{
-			name:    "provider openai fast policy shaped error",
-			message: "openai service_tier=priority is not allowed for model gpt-5.5",
-			code:    "403",
-			status:  http.StatusForbidden,
-		},
-		{
-			name:    "provider codex client policy shaped error",
-			message: "This account only allows Codex official clients",
-			code:    "403",
-			status:  http.StatusForbidden,
-		},
-		{
-			name:    "provider wsv1 unsupported shaped error",
-			message: "OpenAI WSv1 is temporarily unsupported. Please enable responses_websockets_v2.",
-			code:    "400",
-			status:  http.StatusBadRequest,
 		},
 	}
 
@@ -1776,7 +1618,7 @@ func TestOpsCaptureWriter_TerminalMetadataSurvivesBodyCaptureTruncation(t *testi
 func TestOpsErrorLoggerMiddleware_LargeTerminalFrameUsesEventFallback(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -1801,7 +1643,7 @@ func TestOpsErrorLoggerMiddleware_LargeTerminalFrameUsesEventFallback(t *testing
 func TestOpsErrorLoggerMiddleware_DetectsTerminalDataAtEOFWithoutBlankLine(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/responses", func(c *gin.Context) {
@@ -1861,15 +1703,15 @@ func TestSetOpsEndpointContext_SetsContextKeys(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 
-	setOpsEndpointContext(c, "claude-3-5-sonnet-20241022", int16(2)) // stream
+	setOpsEndpointContext(c, "gpt-5.4", int16(2)) // stream
 
 	v, ok := c.Get(opsUpstreamModelKey)
 	require.True(t, ok)
 	vStr, ok := v.(string)
 	require.True(t, ok)
-	require.Equal(t, "claude-3-5-sonnet-20241022", vStr)
+	require.Equal(t, "gpt-5.4", vStr)
 
 	rt, ok := c.Get(opsRequestTypeKey)
 	require.True(t, ok)
@@ -1882,7 +1724,7 @@ func TestSetOpsEndpointContext_EmptyModelNotStored(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 
 	setOpsEndpointContext(c, "", int16(1))
 
@@ -1916,7 +1758,7 @@ func TestGetOpsAPIKeyFallsBackToOpsFallbackKey(t *testing.T) {
 		ID:      100,
 		GroupID: &groupID,
 		User:    &service.User{ID: 7},
-		Group:   &service.Group{ID: groupID, Platform: service.PlatformAnthropic},
+		Group:   &service.Group{ID: groupID, Platform: service.PlatformOpenAI},
 	}
 	c.Set(string(middleware2.ContextKeyOpsFallbackAPIKey), apiKey)
 
@@ -1926,7 +1768,7 @@ func TestGetOpsAPIKeyFallsBackToOpsFallbackKey(t *testing.T) {
 	require.NotNil(t, got.User)
 	require.Equal(t, int64(7), got.User.ID)
 	require.NotNil(t, got.Group)
-	require.Equal(t, service.PlatformAnthropic, got.Group.Platform)
+	require.Equal(t, service.PlatformOpenAI, got.Group.Platform)
 }
 
 func TestGetOpsAPIKeyPrefersPrimaryContextKey(t *testing.T) {
@@ -1986,7 +1828,7 @@ func TestClassifyOpsLocalModelConfigurationWithoutIngressMarkStaysRouting(t *tes
 	require.Equal(t, "platform", errorOwner)
 }
 
-// 带内错误也可能出现在非流式 2xx 响应体里（如 Gemini generateContent 的 finishReason）：
+// 带内错误也可能出现在非流式 2xx 响应体里：
 // NonStream 标记落库 stream=false，未标记的沿用流式。
 func TestLogOpsStreamError_NonStreamInBandContentPolicy(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 4)
@@ -1994,19 +1836,19 @@ func TestLogOpsStreamError_NonStreamInBandContentPolicy(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-3.7-flash:generateContent", nil)
-	setOpsRequestContext(c, "gemini-3.7-flash", false)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	setOpsRequestContext(c, "gpt-5.4-mini", false)
 
 	service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
 		ErrType:        "invalid_request_error",
-		Code:           "PROHIBITED_CONTENT",
-		Message:        "Gemini content policy stop (finishReason=PROHIBITED_CONTENT): Response stopped due to prohibited content.",
+		Code:           "content_policy",
+		Message:        "Response stopped due to prohibited content.",
 		IntendedStatus: http.StatusBadRequest,
 		RequestScoped:  true,
 		NonStream:      true,
 	})
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	job := <-opsErrorLogQueue
@@ -2018,8 +1860,8 @@ func TestLogOpsStreamError_NonStreamInBandContentPolicy(t *testing.T) {
 	require.True(t, job.entry.IsBusinessLimited)
 	require.Equal(t, http.StatusBadRequest, job.entry.StatusCode, "请求级带内结果按 IntendedStatus 落库，才能进入错误列表")
 	require.Equal(t, "P3", job.entry.Severity)
-	require.Equal(t, "gemini-3.7-flash", job.entry.Model)
-	require.Contains(t, job.entry.ErrorBody, "PROHIBITED_CONTENT")
+	require.Equal(t, "gpt-5.4-mini", job.entry.Model)
+	require.Contains(t, job.entry.ErrorBody, "content_policy")
 }
 
 // 请求级带内结果（RequestScoped）：此前尝试残留的上游错误上下文不参与分类、不做上游归因，
@@ -2030,8 +1872,8 @@ func TestLogOpsStreamError_RequestScopedIgnoresResidualUpstreamContext(t *testin
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-3.7-flash:streamGenerateContent", nil)
-	setOpsRequestContext(c, "gemini-3.7-flash", true)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	setOpsRequestContext(c, "gpt-5.4-mini", true)
 	c.Set(service.OpsUpstreamStatusCodeKey, http.StatusTooManyRequests)
 	c.Set(service.OpsUpstreamErrorMessageKey, "earlier attempt was rate limited")
 	c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
@@ -2042,13 +1884,13 @@ func TestLogOpsStreamError_RequestScopedIgnoresResidualUpstreamContext(t *testin
 
 	service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
 		ErrType:        "invalid_request_error",
-		Code:           "PROHIBITED_CONTENT",
-		Message:        "Gemini content policy stop (finishReason=PROHIBITED_CONTENT): Response stopped due to prohibited content.",
+		Code:           "content_policy",
+		Message:        "Response stopped due to prohibited content.",
 		IntendedStatus: http.StatusBadRequest,
 		RequestScoped:  true,
 	})
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	logOpsStreamError(c, ops, http.StatusOK)
 
 	require.Equal(t, int64(1), OpsErrorLogQueueLength())
@@ -2064,7 +1906,7 @@ func TestLogOpsStreamError_RequestScopedIgnoresResidualUpstreamContext(t *testin
 	require.Nil(t, job.entry.UpstreamStatusCode, "残留的 429 不得贴到内容策略行上")
 	require.Nil(t, job.entry.UpstreamErrorMessage)
 	require.Nil(t, job.entry.UpstreamErrorsJSON)
-	require.Contains(t, job.entry.ErrorBody, "PROHIBITED_CONTENT")
+	require.Contains(t, job.entry.ErrorBody, "content_policy")
 }
 
 // 请求级带内结果与此前尝试的上游错误并存时，中间件既落带内错误行，也保留恢复行的 provider 遥测。
@@ -2072,28 +1914,28 @@ func TestOpsErrorLoggerMiddleware_RequestScopedInBandErrorKeepsRecoveredTelemetr
 	setupOpsErrorLogTestQueue(t, 4)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
-	router.POST("/v1beta/models/gemini-3.7-flash:generateContent", func(c *gin.Context) {
-		setOpsRequestContext(c, "gemini-3.7-flash", false)
+	router.POST("/v1/responses", func(c *gin.Context) {
+		setOpsRequestContext(c, "gpt-5.4-mini", false)
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
 			UpstreamStatusCode: http.StatusTooManyRequests,
 			Message:            "earlier attempt was rate limited",
 		}})
 		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
 			ErrType:        "invalid_request_error",
-			Code:           "SAFETY",
-			Message:        "Gemini content policy stop (finishReason=SAFETY): Response stopped due to safety reasons.",
+			Code:           "content_policy",
+			Message:        "Response stopped due to safety reasons.",
 			IntendedStatus: http.StatusBadRequest,
 			RequestScoped:  true,
 			NonStream:      true,
 		})
-		c.JSON(http.StatusOK, gin.H{"candidates": []any{}})
+		c.JSON(http.StatusOK, gin.H{"output": []any{}})
 	})
 
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-3.7-flash:generateContent", nil))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/responses", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
 
 	require.Equal(t, int64(2), OpsErrorLogQueueLength())
@@ -2119,23 +1961,23 @@ func TestOpsErrorLoggerMiddleware_UpstreamInBandFailureStillSingleRow(t *testing
 	setupOpsErrorLogTestQueue(t, 4)
 	gin.SetMode(gin.TestMode)
 
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
-	router.POST("/v1beta/models/gemini-3.7-flash:streamGenerateContent", func(c *gin.Context) {
-		setOpsRequestContext(c, "gemini-3.7-flash", true)
+	router.POST("/v1/responses", func(c *gin.Context) {
+		setOpsRequestContext(c, "gpt-5.4-mini", true)
 		service.SetOpsUpstreamError(c, http.StatusTooManyRequests, "quota", "")
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
 			UpstreamStatusCode: http.StatusTooManyRequests,
 			Message:            "quota",
 			Kind:               "stream_failed",
 		}})
-		service.MarkOpsStreamFailure(c, "rate_limit_error", "RESOURCE_EXHAUSTED", "quota", http.StatusTooManyRequests)
+		service.MarkOpsStreamFailure(c, "rate_limit_error", "subscription_sharing_usage_limit_exceeded", "quota", http.StatusTooManyRequests)
 		c.Data(http.StatusOK, "text/event-stream", []byte("data: {\"error\":{\"code\":429}}\n\n"))
 	})
 
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-3.7-flash:streamGenerateContent", nil))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/responses", nil))
 
 	require.Equal(t, int64(1), OpsErrorLogQueueLength())
 	job := <-opsErrorLogQueue
@@ -2148,13 +1990,13 @@ func TestOpsErrorLoggerMiddleware_UpstreamInBandFailureStillSingleRow(t *testing
 	require.Equal(t, http.StatusTooManyRequests, *job.entry.UpstreamStatusCode)
 }
 
-// Gemini 带内信号登记使用的错误类型必须都在 ops 白名单里，否则会被归一化成 api_error。
-func TestNormalizeOpsErrorType_KeepsGeminiInBandSignalTypes(t *testing.T) {
+// SIWC 带内信号登记使用的错误类型必须都在 ops 白名单里，否则会被归一化成 api_error。
+func TestNormalizeOpsErrorType_KeepsSIWCInBandSignalTypes(t *testing.T) {
 	for _, errType := range []string{
 		"invalid_request_error", "authentication_error", "permission_error",
 		"not_found_error", "rate_limit_error", "upstream_error",
 	} {
-		require.Equal(t, errType, normalizeOpsErrorType(errType, "PROHIBITED_CONTENT"), errType)
+		require.Equal(t, errType, normalizeOpsErrorType(errType, "content_policy"), errType)
 	}
 }
 
@@ -2180,7 +2022,7 @@ func serveClientClosedRequest(t *testing.T, ops *service.OpsService, prepare fun
 	t.Helper()
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
-	router.POST("/v1/messages", func(c *gin.Context) {
+	router.POST("/v1/responses", func(c *gin.Context) {
 		if prepare != nil {
 			prepare(c)
 		}
@@ -2189,7 +2031,7 @@ func serveClientClosedRequest(t *testing.T, ops *service.OpsService, prepare fun
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/messages", nil).WithContext(ctx))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx))
 	require.Equal(t, statusClientClosedRequest, recorder.Code)
 	require.Zero(t, recorder.Body.Len())
 }
@@ -2197,7 +2039,7 @@ func serveClientClosedRequest(t *testing.T, ops *service.OpsService, prepare fun
 func TestOpsErrorLoggerMiddleware_SkipsPureClientClosed(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 	require.True(t, ops.OpsAdvancedSettingsSnapshot().IgnoreContextCanceled)
 
 	serveClientClosedRequest(t, ops, nil)
@@ -2208,7 +2050,7 @@ func TestOpsErrorLoggerMiddleware_SkipsPureClientClosed(t *testing.T) {
 func TestOpsErrorLoggerMiddleware_RecordsClientClosedAfterUpstreamFailure(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 
 	serveClientClosedRequest(t, ops, func(c *gin.Context) {
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
@@ -2228,7 +2070,7 @@ func TestOpsErrorLoggerMiddleware_RecordsClientClosedWhenIgnoreContextCanceledDi
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
 	settings := &opsAdvancedSettingsRepoStub{advanced: `{"ignore_context_canceled":false}`}
-	ops := service.NewOpsService(nil, settings, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ops := service.NewOpsService(nil, settings, nil, nil, nil, nil, nil, nil)
 	require.False(t, ops.OpsAdvancedSettingsSnapshot().IgnoreContextCanceled)
 
 	serveClientClosedRequest(t, ops, nil)
@@ -2312,7 +2154,7 @@ func TestOpsErrorLoggerMiddleware_UpstreamStreamTransportErrorsAttributedToProvi
 			setupOpsErrorLogTestQueue(t, 2)
 			gin.SetMode(gin.TestMode)
 
-			ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil)
 			router := gin.New()
 			router.Use(OpsErrorLoggerMiddleware(ops))
 			router.POST("/v1/responses", func(c *gin.Context) {
@@ -2343,4 +2185,17 @@ func TestOpsErrorLoggerMiddleware_UpstreamStreamTransportErrorsAttributedToProvi
 			require.Equal(t, tt.message, *job.entry.UpstreamErrorMessage)
 		})
 	}
+}
+
+func TestSetOpsLocalErrorTypeClearsRequestScopedMark(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	service.MarkOpsRequestScopedError(c, "permission_error")
+	require.True(t, service.IsOpsRequestScopedError(c))
+
+	service.SetOpsLocalErrorType(c, "", "")
+	require.False(t, service.IsOpsRequestScopedError(c))
+	errType, code := service.OpsLocalErrorType(c)
+	require.Empty(t, errType)
+	require.Empty(t, code)
 }

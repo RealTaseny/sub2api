@@ -2,13 +2,10 @@ package service
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
 // GroupModelAllowlist 是 service 层的分组模型白名单（与 domain.GroupModelAllowlist
@@ -26,24 +23,6 @@ func DomainGroupModelAllowlist(cfg GroupModelAllowlist) domain.GroupModelAllowli
 // GroupModelAllowlistFromDomain 把 ent 读出的 domain 白名单转换为 service 类型。
 func GroupModelAllowlistFromDomain(cfg domain.GroupModelAllowlist) GroupModelAllowlist {
 	return GroupModelAllowlist{Enabled: cfg.Enabled, Models: cfg.Models}
-}
-
-// supplementUnmappedOpenAIModels ensures a partial mapping catalog does not
-// hide models from unmapped or unrestricted passthrough OpenAI accounts.
-// An empty catalog is left unchanged so callers retain their existing
-// discovery fallback.
-func supplementUnmappedOpenAIModels(accounts []Account, models []string) []string {
-	if len(models) == 0 {
-		return models
-	}
-	for i := range accounts {
-		account := &accounts[i]
-		unrestrictedPassthrough := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled()
-		if account.Platform == PlatformOpenAI && (unrestrictedPassthrough || len(account.GetModelMapping()) == 0) {
-			return dedupeAndSortModelIDs(slices.Concat(models, openai.DefaultModelIDs()))
-		}
-	}
-	return models
 }
 
 // normalizeGroupModelAllowlist 归一化管理端提交的分组模型白名单：
@@ -88,9 +67,7 @@ func (g *Group) ModelAllowlistEnabled() bool {
 }
 
 // Allows 判断客户端请求的模型是否命中白名单。
-// 准入只看客户端书写的模型名，与账号映射、渠道映射、合成路由改写无关；
-// 候选形式覆盖代码中已有的模型名等价规则（Gemini models/ 前缀、
-// Antigravity/Claude -thinking 宽容规则、OpenAI 推理后缀），不做模糊匹配。
+// 准入只看客户端书写的模型名，不受账号和渠道的模型映射影响。
 func (a GroupModelAllowlist) Allows(model string) bool {
 	if !a.Enabled {
 		return true
@@ -99,16 +76,13 @@ func (a GroupModelAllowlist) Allows(model string) bool {
 	if model == "" {
 		return true
 	}
-	candidates := groupModelAllowlistCandidates(model)
 	for _, entry := range a.Models {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
-		for _, candidate := range candidates {
-			if groupAllowlistPatternMatches(entry, candidate) {
-				return true
-			}
+		if groupAllowlistPatternMatches(entry, model) {
+			return true
 		}
 	}
 	return false
@@ -135,29 +109,6 @@ func groupAllowlistPatternMatches(pattern, model string) bool {
 		model = model[index+len(part):]
 	}
 	return strings.HasSuffix(model, parts[len(parts)-1])
-}
-
-// groupModelAllowlistCandidates 返回客户端模型名在白名单匹配中的候选形式（均已小写）。
-func groupModelAllowlistCandidates(model string) []string {
-	candidates := make([]string, 0, 4)
-	add := func(value string) {
-		value = strings.ToLower(strings.TrimSpace(value))
-		if value == "" {
-			return
-		}
-		for _, existing := range candidates {
-			if existing == value {
-				return
-			}
-		}
-		candidates = append(candidates, value)
-	}
-
-	add(model)
-	add(strings.TrimPrefix(model, "models/"))
-	add(claude.NormalizeModelID(strings.TrimSuffix(model, "-thinking")))
-	add(NormalizeOpenAICompatRequestedModel(model))
-	return candidates
 }
 
 // FilterForListing 按白名单条目顺序生成模型列表输出。
@@ -222,9 +173,7 @@ func (a GroupModelAllowlist) FilterForListing(source []string) []string {
 	return filtered
 }
 
-// allowlistSourcePatternAllowsModel 沿用 filterModelsByCustomList 时代的匹配规则：
-// 精确相等、source 通配模式的前缀匹配，以及 Claude 归一化（-thinking 后缀）
-// 后的精确匹配。比较与 Allows 一律大小写不敏感，保证「准入允许 ⇒ 列表可见」。
+// Compare an exact allowlist entry with the available names or prefix patterns.
 func allowlistSourcePatternAllowsModel(patterns []string, model string) bool {
 	for _, pattern := range patterns {
 		if strings.EqualFold(pattern, model) {
@@ -232,14 +181,6 @@ func allowlistSourcePatternAllowsModel(patterns []string, model string) bool {
 		}
 		if strings.HasSuffix(pattern, "*") && strings.HasPrefix(strings.ToLower(model), strings.ToLower(strings.TrimSuffix(pattern, "*"))) {
 			return true
-		}
-	}
-	normalizedClaudeModel := claude.NormalizeModelID(strings.TrimSuffix(model, "-thinking"))
-	if !strings.EqualFold(normalizedClaudeModel, model) {
-		for _, pattern := range patterns {
-			if strings.EqualFold(pattern, normalizedClaudeModel) {
-				return true
-			}
 		}
 	}
 	return false

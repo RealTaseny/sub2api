@@ -30,7 +30,7 @@ func (*scopedSubscriptionRepo) GetByID(context.Context, int64) (*service.UserSub
 }
 func TestScopedAdminSubscriptionDoesNotExposeAssociatedUserAndPricing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	s := service.NewSubscriptionService(nil, &scopedSubscriptionRepo{}, nil, nil, nil)
+	s := service.NewSubscriptionService(bulkActionGroupRepo{}, &scopedSubscriptionRepo{}, nil, nil, nil)
 	defer s.Stop()
 	h := NewSubscriptionHandler(s)
 	for _, scoped := range []bool{false, true} {
@@ -54,9 +54,9 @@ func TestScopedAdminSubscriptionDoesNotExposeAssociatedUserAndPricing(t *testing
 	}
 }
 func TestScopedAdminQuotaWriteDoesNotGrantQuotaRead(t *testing.T) {
-	repo := &upsertCapturingQuotaRepo{listRecords: []service.UserPlatformQuotaRecord{{UserID: 42, Platform: "anthropic"}}}
+	repo := &upsertCapturingQuotaRepo{listRecords: []service.UserPlatformQuotaRecord{{UserID: 42, Platform: "openai"}}}
 	h := buildTestHandler(repo, &billingCacheStub{})
-	c, w := putReq(t, `{"quotas":[{"platform":"anthropic","daily_limit_usd":10}]}`)
+	c, w := putReq(t, `{"quotas":[{"platform":"openai","daily_limit_usd":10}]}`)
 	c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"users.quotas.write"}}}))
 	h.UpdateUserPlatformQuotas(c)
 	require.Equal(t, 200, w.Code)
@@ -79,7 +79,7 @@ func TestScopedAdminSubscriptionExtendReplayRejectsChangedAuthorization(t *testi
 	t.Cleanup(func() { service.SetDefaultIdempotencyCoordinator(previous) })
 	service.SetDefaultIdempotencyCoordinator(service.NewIdempotencyCoordinator(newMemoryIdempotencyRepoStub(), service.DefaultIdempotencyConfig()))
 	repo := &scopedSubscriptionRepo{}
-	svc := service.NewSubscriptionService(nil, repo, nil, nil, nil)
+	svc := service.NewSubscriptionService(bulkActionGroupRepo{}, repo, nil, nil, nil)
 	defer svc.Stop()
 	h := NewSubscriptionHandler(svc)
 	r := gin.New()
@@ -144,10 +144,10 @@ func TestScopedAdminSubscriptionBulkProjectionPreservesIDs(t *testing.T) {
 
 func TestScopedAdminQuotaResetRequiresReadToReturnUsage(t *testing.T) {
 	for _, readable := range []bool{false, true} {
-		repo := &upsertCapturingQuotaRepo{listRecords: []service.UserPlatformQuotaRecord{{UserID: 42, Platform: "anthropic"}}}
+		repo := &upsertCapturingQuotaRepo{listRecords: []service.UserPlatformQuotaRecord{{UserID: 42, Platform: "openai"}}}
 		cache := &billingCacheStub{}
 		h := buildTestHandler(repo, cache)
-		c, w := postReq(t, `{"platform":"anthropic","window":"daily"}`)
+		c, w := postReq(t, `{"platform":"openai","window":"daily"}`)
 		permissions := []string{"users.quotas.write"}
 		if readable {
 			permissions = append(permissions, "users.quotas.read")

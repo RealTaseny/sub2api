@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -218,21 +219,37 @@ func (s *SubscriptionService) AssignOrExtendSubscription(ctx context.Context, in
 	return s.assignOrExtendSubscription(ctx, input, false)
 }
 
-func (s *SubscriptionService) assignOrExtendSubscription(ctx context.Context, input *AssignSubscriptionInput, deferCacheInvalidation bool) (*UserSubscription, bool, error) {
-	// 检查分组是否存在且为订阅类型
-	group, err := s.groupRepo.GetByID(ctx, input.GroupID)
+// Only an active OpenAI group can grant or reactivate an entitlement. All
+// assignment sources (redeem, signup, payment and administrator) converge here.
+func (s *SubscriptionService) requireSubscriptionGroup(ctx context.Context, id int64) error {
+	if s.groupRepo == nil {
+		return ErrGroupNotAllowed
+	}
+	group, err := s.groupRepo.GetByID(ctx, id)
 	if err != nil {
-		return nil, false, fmt.Errorf("group not found: %w", err)
+		return fmt.Errorf("group not found: %w", err)
+	}
+	if !isActiveOpenAIGroup(group) {
+		return ErrGroupNotAllowed
 	}
 	if !group.IsSubscriptionType() {
-		return nil, false, ErrGroupNotSubscriptionType
+		return ErrGroupNotSubscriptionType
+	}
+	return nil
+}
+
+func (s *SubscriptionService) assignOrExtendSubscription(ctx context.Context, input *AssignSubscriptionInput, deferCacheInvalidation bool) (*UserSubscription, bool, error) {
+	if input == nil {
+		return nil, false, ErrSubscriptionNilInput
+	}
+	if err := s.requireSubscriptionGroup(ctx, input.GroupID); err != nil {
+		return nil, false, err
 	}
 
 	// 查询是否已有订阅
 	existingSub, err := s.userSubRepo.GetByUserIDAndGroupID(ctx, input.UserID, input.GroupID)
-	if err != nil {
-		// 不存在记录是正常情况，其他错误需要返回
-		existingSub = nil
+	if err != nil && !errors.Is(err, ErrSubscriptionNotFound) {
+		return nil, false, fmt.Errorf("get current subscription: %w", err)
 	}
 
 	validityDays := input.ValidityDays
@@ -504,13 +521,11 @@ func (s *SubscriptionService) BulkAssignSubscription(ctx context.Context, input 
 }
 
 func (s *SubscriptionService) assignSubscriptionWithReuse(ctx context.Context, input *AssignSubscriptionInput) (*UserSubscription, bool, error) {
-	// 检查分组是否存在且为订阅类型
-	group, err := s.groupRepo.GetByID(ctx, input.GroupID)
-	if err != nil {
-		return nil, false, fmt.Errorf("group not found: %w", err)
+	if input == nil {
+		return nil, false, ErrSubscriptionNilInput
 	}
-	if !group.IsSubscriptionType() {
-		return nil, false, ErrGroupNotSubscriptionType
+	if err := s.requireSubscriptionGroup(ctx, input.GroupID); err != nil {
+		return nil, false, err
 	}
 
 	// 检查是否已存在订阅；若已存在，则按幂等成功返回现有订阅
@@ -639,6 +654,12 @@ func (s *SubscriptionService) RestoreSubscription(ctx context.Context, subscript
 		restoredStatus = SubscriptionStatusExpired
 	}
 
+	if restoredStatus == SubscriptionStatusActive {
+		if err := s.requireSubscriptionGroup(ctx, sub.GroupID); err != nil {
+			return nil, err
+		}
+	}
+
 	restored, err := s.userSubRepo.Restore(ctx, subscriptionID, restoredStatus)
 	if err != nil {
 		return nil, err
@@ -659,6 +680,12 @@ func (s *SubscriptionService) ExtendSubscription(ctx context.Context, subscripti
 		sub, err := s.userSubRepo.GetByIDForUpdate(txCtx, subscriptionID)
 		if err != nil {
 			return ErrSubscriptionNotFound
+		}
+
+		if days > 0 || sub.Status == SubscriptionStatusExpired {
+			if err := s.requireSubscriptionGroup(txCtx, sub.GroupID); err != nil {
+				return err
+			}
 		}
 
 		// 限制调整天数范围

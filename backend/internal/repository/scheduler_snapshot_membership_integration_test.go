@@ -14,7 +14,7 @@ import (
 )
 
 func TestSchedulerSnapshotConfiguredMembership(t *testing.T) {
-	for _, platform := range []string{service.PlatformOpenAI, service.PlatformAnthropic, service.PlatformGemini} {
+	for _, platform := range []string{service.PlatformOpenAI} {
 		t.Run(platform, func(t *testing.T) {
 			ctx := context.Background()
 			tx := testEntTx(t)
@@ -29,17 +29,17 @@ func TestSchedulerSnapshotConfiguredMembership(t *testing.T) {
 				for _, kind := range []string{"ready", "cooling", "expired", "manual", "disabled", "deleted", "other_platform", "mixed_on", "mixed_off"} {
 					accountPlatform := platform
 					if kind == "mixed_on" || kind == "mixed_off" {
-						accountPlatform = service.PlatformAntigravity
+						accountPlatform = "retired"
 					}
 					if kind == "other_platform" {
-						accountPlatform = service.PlatformGrok
+						accountPlatform = "legacy"
 						if platform == accountPlatform {
 							accountPlatform = service.PlatformOpenAI
 						}
 					}
 					create := client.Account.Create().SetName(fmt.Sprintf("%s-%d", kind, gid)).
-						SetPlatform(accountPlatform).SetType(service.AccountTypeAPIKey).
-						SetCredentials(map[string]any{}).SetExtra(map[string]any{"mixed_scheduling": kind == "mixed_on"}).
+						SetPlatform(accountPlatform).SetType(service.AccountTypeOAuth).
+						SetCredentials(map[string]any{"siwc_state": "ready"}).SetExtra(map[string]any{"mixed_scheduling": kind == "mixed_on"}).
 						SetStatus(service.StatusActive).SetSchedulable(kind != "manual")
 					switch kind {
 					case "cooling":

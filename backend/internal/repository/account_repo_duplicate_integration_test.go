@@ -20,17 +20,17 @@ func TestCreateWithAccountGroupsPersistsPausedCopyAtomically(t *testing.T) {
 
 	group, err := client.Group.Create().
 		SetName(fmt.Sprintf("duplicate-atomic-%d", suffix)).
-		SetPlatform(service.PlatformAnthropic).
+		SetPlatform(service.PlatformOpenAI).
 		Save(ctx)
 	require.NoError(t, err)
 
 	success := &service.Account{
 		Name:        fmt.Sprintf("duplicate-success-%d", suffix),
-		Platform:    service.PlatformAnthropic,
-		Type:        service.AccountTypeAPIKey,
-		Status:      service.StatusActive,
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeOAuth,
+		Status:      service.StatusError,
 		Schedulable: false,
-		Credentials: map[string]any{"api_key": "secret"},
+		Credentials: map[string]any{"siwc_state": "reauth_required"},
 		Extra:       map[string]any{},
 	}
 	require.NoError(t, repo.CreateWithAccountGroups(ctx, success, []service.AccountGroup{{GroupID: group.ID, Priority: 37}}))
@@ -53,11 +53,11 @@ func TestCreateWithAccountGroupsPersistsPausedCopyAtomically(t *testing.T) {
 
 	failure := &service.Account{
 		Name:        fmt.Sprintf("duplicate-failure-%d", suffix),
-		Platform:    service.PlatformAnthropic,
-		Type:        service.AccountTypeAPIKey,
-		Status:      service.StatusActive,
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeOAuth,
+		Status:      service.StatusError,
 		Schedulable: false,
-		Credentials: map[string]any{"api_key": "secret"},
+		Credentials: map[string]any{"siwc_state": "reauth_required"},
 		Extra:       map[string]any{},
 	}
 	err = repo.CreateWithAccountGroups(ctx, failure, []service.AccountGroup{{GroupID: int64(^uint64(0) >> 1), Priority: 1}})

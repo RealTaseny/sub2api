@@ -2,9 +2,10 @@ package service
 
 import (
 	"context"
-	"math"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
@@ -146,62 +147,12 @@ func TestPeakMultiplierAt_StandardTypeDegradesToOne(t *testing.T) {
 	}
 }
 
-// TestPeakMultiplier_GatewayBillingSequence 调用 gateway_service.recordUsageCore 与
-// openai_gateway_service.RecordUsage 共用的 computePeakAwareMultipliers，验证计费叠加顺序：
-// 图片按次倍率基于基础倍率算出且不受高峰影响，高峰因子只乘入 token 倍率。
-// 若有人调换叠加顺序或把高峰并入 imageMultiplier，此测试会失败。
 func TestPeakMultiplier_GatewayBillingSequence(t *testing.T) {
 	const baseMultiplier = 0.8
 	apiKey := &APIKey{Group: newPeakGroup(true, "14:00", "18:00", 3.0)}
-	approxEq := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-
-	t.Run("peak hour amplifies token multiplier only", func(t *testing.T) {
-		now := at(15, 30) // 处于 [14:00, 18:00)
-		tokenMultiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, baseMultiplier, now)
-		if !approxEq(imageMultiplier, baseMultiplier) {
-			t.Fatalf("image multiplier must not be affected by peak: got %v, want %v", imageMultiplier, baseMultiplier)
-		}
-		if want := baseMultiplier * 3.0; !approxEq(tokenMultiplier, want) {
-			t.Fatalf("token multiplier should include peak factor: got %v, want %v", tokenMultiplier, want)
-		}
-	})
-
-	t.Run("off-peak leaves both multipliers at base", func(t *testing.T) {
-		now := at(20, 0)
-		tokenMultiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, baseMultiplier, now)
-		if !approxEq(imageMultiplier, baseMultiplier) {
-			t.Fatalf("image multiplier: got %v, want %v", imageMultiplier, baseMultiplier)
-		}
-		if !approxEq(tokenMultiplier, baseMultiplier) {
-			t.Fatalf("token multiplier should equal base off-peak: got %v, want %v", tokenMultiplier, baseMultiplier)
-		}
-	})
-
-	t.Run("image independent mode decoupled from peak", func(t *testing.T) {
-		indGroup := newPeakGroup(true, "14:00", "18:00", 3.0)
-		indGroup.ImageRateIndependent = true
-		indGroup.ImageRateMultiplier = 0.5
-		indKey := &APIKey{Group: indGroup}
-		now := at(15, 30)
-		tokenMultiplier, imageMultiplier := computePeakAwareMultipliers(indKey, baseMultiplier, now)
-		if !approxEq(imageMultiplier, 0.5) {
-			t.Fatalf("independent image multiplier: got %v, want 0.5", imageMultiplier)
-		}
-		if want := baseMultiplier * 3.0; !approxEq(tokenMultiplier, want) {
-			t.Fatalf("token multiplier should include peak factor: got %v, want %v", tokenMultiplier, want)
-		}
-	})
-
-	t.Run("nil api key degrades to base multipliers", func(t *testing.T) {
-		now := at(15, 30)
-		tokenMultiplier, imageMultiplier := computePeakAwareMultipliers(nil, baseMultiplier, now)
-		if !approxEq(tokenMultiplier, baseMultiplier) {
-			t.Fatalf("nil group token multiplier: got %v, want %v", tokenMultiplier, baseMultiplier)
-		}
-		if !approxEq(imageMultiplier, baseMultiplier) {
-			t.Fatalf("nil group image multiplier: got %v, want %v", imageMultiplier, baseMultiplier)
-		}
-	})
+	require.InDelta(t, 2.4, computePeakAwareMultiplier(apiKey, baseMultiplier, at(15, 30)), 1e-9)
+	require.InDelta(t, baseMultiplier, computePeakAwareMultiplier(apiKey, baseMultiplier, at(20, 0)), 1e-9)
+	require.InDelta(t, baseMultiplier, computePeakAwareMultiplier(nil, baseMultiplier, at(15, 30)), 1e-9)
 }
 
 // TestPeakMultiplier_SnapshotRoundTrip 防回归：认证缓存快照（APIKeyAuthGroupSnapshot）

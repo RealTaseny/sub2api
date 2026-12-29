@@ -11,8 +11,8 @@ import (
 func TestGetModelPricing(t *testing.T) {
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Models: []string{"claude-sonnet-4"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(3e-6)},
-			{ID: 3, Models: []string{"gpt-5.1"}, BillingMode: BillingModePerRequest},
+			{ID: 1, Platform: PlatformOpenAI, Models: []string{"gpt-small-4"}, BillingMode: BillingModeToken, InputPrice: testPtrFloat64(3e-6)},
+			{ID: 3, Platform: PlatformOpenAI, Models: []string{"gpt-5.1"}, BillingMode: BillingModePerRequest},
 		},
 	}
 
@@ -22,10 +22,10 @@ func TestGetModelPricing(t *testing.T) {
 		wantID  int64
 		wantNil bool
 	}{
-		{"exact match", "claude-sonnet-4", 1, false},
-		{"case insensitive", "Claude-Sonnet-4", 1, false},
+		{"exact match", "gpt-small-4", 1, false},
+		{"case insensitive", "GPT-Small-4", 1, false},
 		{"not found", "gemini-3.1-pro", 0, true},
-		{"wildcard pattern not matched", "claude-opus-4-20250514", 0, true},
+		{"wildcard pattern not matched", "gpt-large-4-20250514", 0, true},
 		{"per_request model", "gpt-5.1", 3, false},
 	}
 
@@ -45,11 +45,11 @@ func TestGetModelPricing(t *testing.T) {
 func TestGetModelPricing_ReturnsCopy(t *testing.T) {
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Models: []string{"claude-sonnet-4"}, InputPrice: testPtrFloat64(3e-6)},
+			{ID: 1, Platform: PlatformOpenAI, Models: []string{"gpt-small-4"}, InputPrice: testPtrFloat64(3e-6)},
 		},
 	}
 
-	result := ch.GetModelPricing("claude-sonnet-4")
+	result := ch.GetModelPricing("gpt-small-4")
 	require.NotNil(t, result)
 
 	// Modify the returned copy's slice — original should be unchanged
@@ -119,44 +119,6 @@ func TestGetIntervalForContext_NoMatch(t *testing.T) {
 func TestGetIntervalForContext_Empty(t *testing.T) {
 	p := &ChannelModelPricing{Intervals: nil}
 	require.Nil(t, p.GetIntervalForContext(1000))
-}
-
-func TestGetTierByLabel(t *testing.T) {
-	p := &ChannelModelPricing{
-		Intervals: []PricingInterval{
-			{TierLabel: "1K", PerRequestPrice: testPtrFloat64(0.04)},
-			{TierLabel: "2K", PerRequestPrice: testPtrFloat64(0.08)},
-			{TierLabel: "HD", PerRequestPrice: testPtrFloat64(0.12)},
-		},
-	}
-
-	tests := []struct {
-		name    string
-		label   string
-		wantNil bool
-		want    float64
-	}{
-		{"exact match", "1K", false, 0.04},
-		{"case insensitive", "hd", false, 0.12},
-		{"not found", "4K", true, 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := p.GetTierByLabel(tt.label)
-			if tt.wantNil {
-				require.Nil(t, result)
-				return
-			}
-			require.NotNil(t, result)
-			require.InDelta(t, tt.want, *result.PerRequestPrice, 1e-12)
-		})
-	}
-}
-
-func TestGetTierByLabel_Empty(t *testing.T) {
-	p := &ChannelModelPricing{Intervals: nil}
-	require.Nil(t, p.GetTierByLabel("1K"))
 }
 
 func TestChannelClone(t *testing.T) {
@@ -240,7 +202,7 @@ func TestBillingModeIsValid(t *testing.T) {
 	}{
 		{"token", BillingModeToken, true},
 		{"per_request", BillingModePerRequest, true},
-		{"image", BillingModeImage, true},
+		{"image", BillingModeImage, false}, {"video", BillingModeVideo, false},
 		{"empty", BillingMode(""), true},
 		{"unknown", BillingMode("unknown"), false},
 		{"random", BillingMode("xyz"), false},
@@ -455,33 +417,34 @@ func TestValidateIntervals_UnboundedNotLast(t *testing.T) {
 	require.Contains(t, err.Error(), "last")
 }
 
-func TestValidateIntervals_ImageModeAllowsMultipleUnboundedTiers(t *testing.T) {
-	// image / per_request 按 tier_label 匹配，多条 min=0/max=nil 是合法形态。
+func TestValidateIntervals_PerRequestUsesContextBoundaries(t *testing.T) {
 	intervals := []PricingInterval{
-		{MinTokens: 0, MaxTokens: nil, TierLabel: "1K", PerRequestPrice: testPtrFloat64(0.04)},
-		{MinTokens: 0, MaxTokens: nil, TierLabel: "2K", PerRequestPrice: testPtrFloat64(0.06)},
-		{MinTokens: 0, MaxTokens: nil, TierLabel: "4K", PerRequestPrice: testPtrFloat64(0.08)},
+		{MinTokens: 0, MaxTokens: testPtrInt(1000), TierLabel: "short", PerRequestPrice: testPtrFloat64(0.04)},
+		{MinTokens: 1000, TierLabel: "long", PerRequestPrice: testPtrFloat64(0.08)},
 	}
-	require.NoError(t, ValidateIntervals(intervals, BillingModeImage))
 	require.NoError(t, ValidateIntervals(intervals, BillingModePerRequest))
+	intervals[1].MinTokens = 999
+	require.Error(t, ValidateIntervals(intervals, BillingModePerRequest))
+	intervals[0].MaxTokens = nil
+	require.Error(t, ValidateIntervals(intervals, BillingModePerRequest))
 }
 
-func TestValidateIntervals_ImageModeStillRejectsNegativePrice(t *testing.T) {
+func TestValidateIntervals_PerRequestModeStillRejectsNegativePrice(t *testing.T) {
 	// image 模式只跳过区间重叠校验，单条字段自洽（价格非负）仍要校验。
 	intervals := []PricingInterval{
-		{MinTokens: 0, MaxTokens: nil, TierLabel: "1K", PerRequestPrice: testPtrFloat64(-1)},
+		{MinTokens: 0, MaxTokens: nil, TierLabel: "short", PerRequestPrice: testPtrFloat64(-1)},
 	}
-	err := ValidateIntervals(intervals, BillingModeImage)
+	err := ValidateIntervals(intervals, BillingModePerRequest)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "must be >= 0")
 }
 
-func TestValidateIntervals_ImageModeStillRejectsBadMaxTokens(t *testing.T) {
+func TestValidateIntervals_PerRequestModeStillRejectsBadMaxTokens(t *testing.T) {
 	// image 模式仍校验 max <= min 这种单条不合法。
 	intervals := []PricingInterval{
-		{MinTokens: 100, MaxTokens: testPtrInt(50), TierLabel: "1K", PerRequestPrice: testPtrFloat64(0.04)},
+		{MinTokens: 100, MaxTokens: testPtrInt(50), TierLabel: "short", PerRequestPrice: testPtrFloat64(0.04)},
 	}
-	err := ValidateIntervals(intervals, BillingModeImage)
+	err := ValidateIntervals(intervals, BillingModePerRequest)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "must be > min_tokens")
 }
@@ -489,36 +452,36 @@ func TestValidateIntervals_ImageModeStillRejectsBadMaxTokens(t *testing.T) {
 func TestSupportedModels_ExactKeysAndPricing(t *testing.T) {
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 10, Platform: "anthropic", Models: []string{"claude-sonnet-4-6"}, InputPrice: testPtrFloat64(3e-6)},
-			{ID: 11, Platform: "anthropic", Models: []string{"claude-opus-4-6"}, InputPrice: testPtrFloat64(1.5e-5)},
+			{ID: 10, Platform: "openai", Models: []string{"gpt-small-4-6"}, InputPrice: testPtrFloat64(3e-6)},
+			{ID: 11, Platform: "openai", Models: []string{"gpt-large-4-6"}, InputPrice: testPtrFloat64(1.5e-5)},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4-6": "claude-sonnet-4-6",
-				"claude-opus-4-6":   "claude-opus-4-6",
+			"openai": {
+				"gpt-small-4-6": "gpt-small-4-6",
+				"gpt-large-4-6": "gpt-large-4-6",
 			},
 		},
 	}
 
 	got := ch.SupportedModels()
 	require.Len(t, got, 2)
-	require.Equal(t, "anthropic", got[0].Platform)
-	require.Equal(t, "claude-opus-4-6", got[0].Name)
+	require.Equal(t, "openai", got[0].Platform)
+	require.Equal(t, "gpt-large-4-6", got[0].Name)
 	require.NotNil(t, got[0].Pricing)
 	require.Equal(t, int64(11), got[0].Pricing.ID)
-	require.Equal(t, "claude-sonnet-4-6", got[1].Name)
+	require.Equal(t, "gpt-small-4-6", got[1].Name)
 	require.Equal(t, int64(10), got[1].Pricing.ID)
 }
 
 func TestSupportedModels_WildcardExpandedFromPricing(t *testing.T) {
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-sonnet-4-6", "claude-sonnet-4-5"}},
-			{ID: 2, Platform: "anthropic", Models: []string{"claude-opus-4-6"}},
+			{ID: 1, Platform: "openai", Models: []string{"gpt-small-4-6", "gpt-small-4-5"}},
+			{ID: 2, Platform: "openai", Models: []string{"gpt-large-4-6"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-*": "claude-sonnet-4-6",
+			"openai": {
+				"gpt-small-*": "gpt-small-4-6",
 			},
 		},
 	}
@@ -528,7 +491,7 @@ func TestSupportedModels_WildcardExpandedFromPricing(t *testing.T) {
 	for _, m := range got {
 		names = append(names, m.Name)
 	}
-	require.ElementsMatch(t, []string{"claude-sonnet-4-5", "claude-sonnet-4-6", "claude-opus-4-6"}, names)
+	require.ElementsMatch(t, []string{"gpt-small-4-5", "gpt-small-4-6", "gpt-large-4-6"}, names)
 	for _, m := range got {
 		require.NotContains(t, m.Name, "*")
 	}
@@ -537,39 +500,14 @@ func TestSupportedModels_WildcardExpandedFromPricing(t *testing.T) {
 func TestSupportedModels_MissingPricingKeepsNilPricing(t *testing.T) {
 	ch := &Channel{
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"claude-sonnet-4-6": "claude-sonnet-4-6"},
+			"openai": {"gpt-small-4-6": "gpt-small-4-6"},
 		},
 	}
 
 	got := ch.SupportedModels()
 	require.Len(t, got, 1)
-	require.Equal(t, "claude-sonnet-4-6", got[0].Name)
+	require.Equal(t, "gpt-small-4-6", got[0].Name)
 	require.Nil(t, got[0].Pricing)
-}
-
-func TestSupportedModels_DedupAndSort(t *testing.T) {
-	ch := &Channel{
-		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-sonnet-4-6", "claude-sonnet-4-5"}},
-			{ID: 2, Platform: "openai", Models: []string{"gpt-4o"}},
-		},
-		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4-6": "upstream-a",
-				"claude-sonnet-*":   "upstream-a",
-			},
-			"openai": {"gpt-4o": "gpt-4o"},
-		},
-	}
-
-	got := ch.SupportedModels()
-	require.Len(t, got, 3)
-	require.Equal(t, "anthropic", got[0].Platform)
-	require.Equal(t, "claude-sonnet-4-5", got[0].Name)
-	require.Equal(t, "anthropic", got[1].Platform)
-	require.Equal(t, "claude-sonnet-4-6", got[1].Name)
-	require.Equal(t, "openai", got[2].Platform)
-	require.Equal(t, "gpt-4o", got[2].Name)
 }
 
 func TestSupportedModels_NilChannelAndEmpty(t *testing.T) {
@@ -580,38 +518,19 @@ func TestSupportedModels_NilChannelAndEmpty(t *testing.T) {
 	require.Nil(t, empty.SupportedModels())
 }
 
-func TestGetModelPricingByPlatform(t *testing.T) {
-	ch := &Channel{
-		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-sonnet-4-6"}, InputPrice: testPtrFloat64(3e-6)},
-			{ID: 2, Platform: "openai", Models: []string{"claude-sonnet-4-6"}, InputPrice: testPtrFloat64(1e-6)},
-		},
-	}
-
-	ant := ch.GetModelPricingByPlatform("anthropic", "claude-sonnet-4-6")
-	require.NotNil(t, ant)
-	require.Equal(t, int64(1), ant.ID)
-
-	oa := ch.GetModelPricingByPlatform("openai", "claude-sonnet-4-6")
-	require.NotNil(t, oa)
-	require.Equal(t, int64(2), oa.ID)
-
-	require.Nil(t, ch.GetModelPricingByPlatform("gemini", "claude-sonnet-4-6"))
-}
-
 func TestSupportedModels_WildcardOnlyPricingRowsSkipped(t *testing.T) {
 	// 定价中含通配符条目（pattern），不应被当作具体模型名展开。
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-sonnet-*", "claude-sonnet-4-6"}},
+			{ID: 1, Platform: "openai", Models: []string{"gpt-small-*", "gpt-small-4-6"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"claude-sonnet-*": "claude-sonnet-4-6"},
+			"openai": {"gpt-small-*": "gpt-small-4-6"},
 		},
 	}
 	got := ch.SupportedModels()
 	require.Len(t, got, 1)
-	require.Equal(t, "claude-sonnet-4-6", got[0].Name)
+	require.Equal(t, "gpt-small-4-6", got[0].Name)
 	for _, m := range got {
 		require.NotContains(t, m.Name, "*")
 	}
@@ -625,30 +544,13 @@ func TestSupportedModels_WildcardPrefixMatchesNothing(t *testing.T) {
 			{ID: 1, Platform: "openai", Models: []string{"gpt-4o"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"gpt-foo-*": "gpt-foo-1"},
+			"openai": {"gpt-foo-*": "gpt-foo-1"},
 		},
 	}
 	got := ch.SupportedModels()
 	require.Len(t, got, 1)
 	require.Equal(t, "openai", got[0].Platform)
 	require.Equal(t, "gpt-4o", got[0].Name)
-}
-
-func TestSupportedModels_CrossPlatformPricingDoesNotBleed(t *testing.T) {
-	// anthropic 的通配符不应把 openai 定价行拉到 anthropic 平台下；
-	// openai 的 pricing-only 模型则正常通过 Pass B 暴露在 openai 平台下。
-	ch := &Channel{
-		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "openai", Models: []string{"claude-sonnet-4-6"}},
-		},
-		ModelMapping: map[string]map[string]string{
-			"anthropic": {"claude-sonnet-*": "x"},
-		},
-	}
-	got := ch.SupportedModels()
-	require.Len(t, got, 1)
-	require.Equal(t, "openai", got[0].Platform, "不能把 openai 定价标记为 anthropic 模型")
-	require.Equal(t, "claude-sonnet-4-6", got[0].Name)
 }
 
 func TestSupportedModels_CaseInsensitiveDedup(t *testing.T) {
@@ -672,16 +574,16 @@ func TestSupportedModels_EmptyPlatformMapping(t *testing.T) {
 	// 但 pricing 路仍会把该平台的定价模型补齐（关键修复：azcc 这种"只配定价不配映射"渠道）。
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-sonnet-4-6"}},
+			{ID: 1, Platform: "openai", Models: []string{"gpt-small-4-6"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {},
+			"openai": {},
 		},
 	}
 	got := ch.SupportedModels()
 	require.Len(t, got, 1)
-	require.Equal(t, "anthropic", got[0].Platform)
-	require.Equal(t, "claude-sonnet-4-6", got[0].Name)
+	require.Equal(t, "openai", got[0].Platform)
+	require.Equal(t, "gpt-small-4-6", got[0].Name)
 	require.NotNil(t, got[0].Pricing)
 }
 
@@ -721,16 +623,16 @@ func TestSupportedModels_PricingOnlyNoMapping(t *testing.T) {
 	// 这是修复前的核心 bug 场景（前端显示"未配置模型"）。
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"claude-opus-4-6"}, InputPrice: testPtrFloat64(1.5e-5)},
-			{ID: 2, Platform: "anthropic", Models: []string{"claude-haiku-4-5"}, InputPrice: testPtrFloat64(3e-7)},
+			{ID: 1, Platform: "openai", Models: []string{"gpt-large-4-6"}, InputPrice: testPtrFloat64(1.5e-5)},
+			{ID: 2, Platform: "openai", Models: []string{"gpt-base-4-5"}, InputPrice: testPtrFloat64(3e-7)},
 		},
 	}
 	got := ch.SupportedModels()
 	require.Len(t, got, 2)
-	require.Equal(t, "claude-haiku-4-5", got[0].Name)
+	require.Equal(t, "gpt-base-4-5", got[0].Name)
 	require.NotNil(t, got[0].Pricing)
 	require.Equal(t, int64(2), got[0].Pricing.ID)
-	require.Equal(t, "claude-opus-4-6", got[1].Name)
+	require.Equal(t, "gpt-large-4-6", got[1].Name)
 	require.Equal(t, int64(1), got[1].Pricing.ID)
 }
 
@@ -739,11 +641,11 @@ func TestSupportedModels_ExactMappingUsesTargetPricing(t *testing.T) {
 	// 而不是按 src 自查。
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"req-model"}, InputPrice: testPtrFloat64(3e-6)},
-			{ID: 200, Platform: "anthropic", Models: []string{"served-model"}, InputPrice: testPtrFloat64(1.5e-5)},
+			{ID: 100, Platform: "openai", Models: []string{"req-model"}, InputPrice: testPtrFloat64(3e-6)},
+			{ID: 200, Platform: "openai", Models: []string{"served-model"}, InputPrice: testPtrFloat64(1.5e-5)},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
+			"openai": {
 				"req-model": "served-model",
 			},
 		},
@@ -762,10 +664,10 @@ func TestSupportedModels_ExactMappingTargetMissingFromPricing(t *testing.T) {
 	// （等待 ListAvailable 阶段的全局 LiteLLM 回落填充）。
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
-			{ID: 1, Platform: "anthropic", Models: []string{"some-priced-model"}, InputPrice: testPtrFloat64(1.5e-5)},
+			{ID: 1, Platform: "openai", Models: []string{"some-priced-model"}, InputPrice: testPtrFloat64(1.5e-5)},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
+			"openai": {
 				"missing-src": "missing-target",
 			},
 		},

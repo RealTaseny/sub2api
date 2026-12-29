@@ -67,7 +67,7 @@ func duplicateGroupHandlerFixture() *service.Group {
 	return &service.Group{
 		ID:                   43,
 		Name:                 "primary (Copy)",
-		Platform:             service.PlatformAnthropic,
+		Platform:             service.PlatformOpenAI,
 		Status:               "inactive",
 		RateMultiplier:       1,
 		AccountCount:         3,

@@ -76,7 +76,6 @@ func TestAPIKeyAuthLookupFailureWhenClientGoneReturns499(t *testing.T) {
 
 			for _, mw := range []gin.HandlerFunc{
 				gin.HandlerFunc(NewAPIKeyAuthMiddleware(svc, nil, cfg)),
-				APIKeyAuthWithSubscriptionGoogle(svc, nil, cfg),
 			} {
 				var ctx context.Context
 				ctx, cancel = context.WithCancel(context.Background())
@@ -86,7 +85,6 @@ func TestAPIKeyAuthLookupFailureWhenClientGoneReturns499(t *testing.T) {
 				w := httptest.NewRecorder()
 				req := httptest.NewRequest(http.MethodGet, "/t", nil).WithContext(ctx)
 				req.Header.Set("x-api-key", "sk-test-key")
-				req.Header.Set("x-goog-api-key", "sk-test-key")
 				r.ServeHTTP(w, req)
 				require.Equal(t, tc.want, w.Code)
 				cancel()
@@ -341,7 +339,7 @@ func TestAPIKeyAuthSetsGroupContext(t *testing.T) {
 		ID:       101,
 		Name:     "g1",
 		Status:   service.StatusActive,
-		Platform: service.PlatformAnthropic,
+		Platform: service.PlatformOpenAI,
 		Hydrated: true,
 	}
 	user := &service.User{
@@ -384,24 +382,6 @@ func TestAPIKeyAuthSetsGroupContext(t *testing.T) {
 		userIDFromCtx, ok := c.Request.Context().Value(ctxkey.UserID).(int64)
 		if !ok || userIDFromCtx != user.ID {
 			c.JSON(http.StatusInternalServerError, gin.H{"ok": false})
-			return
-		}
-		// 请求头覆写变量的身份来源：认证后的 context 能解析出 user/key/group
-		account := &service.Account{
-			ID:       1,
-			Platform: service.PlatformAnthropic,
-			Type:     service.AccountTypeAPIKey,
-			Credentials: map[string]any{
-				"header_override_enabled": true,
-				"header_overrides": map[string]any{
-					"x-identity": "{{user_id}}/{{api_key_id}}/{{group_id}}",
-				},
-			},
-		}
-		upstreamHeaders := http.Header{}
-		account.ApplyHeaderOverrides(c.Request.Context(), upstreamHeaders)
-		if got := upstreamHeaders["x-identity"]; len(got) != 1 || got[0] != "7/100/101" {
-			c.JSON(http.StatusInternalServerError, gin.H{"ok": false, "identity": got})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -473,7 +453,7 @@ func TestAPIKeyAuthOverwritesInvalidContextGroup(t *testing.T) {
 		ID:       101,
 		Name:     "g1",
 		Status:   service.StatusActive,
-		Platform: service.PlatformAnthropic,
+		Platform: service.PlatformOpenAI,
 		Hydrated: true,
 	}
 	user := &service.User{
@@ -557,7 +537,7 @@ func TestAPIKeyAuthRejectsUnavailableGroup(t *testing.T) {
 				ID:       groupID,
 				Name:     "active",
 				Status:   service.StatusActive,
-				Platform: service.PlatformAnthropic,
+				Platform: service.PlatformOpenAI,
 				Hydrated: true,
 			},
 			wantStatus: http.StatusOK,
@@ -568,7 +548,7 @@ func TestAPIKeyAuthRejectsUnavailableGroup(t *testing.T) {
 				ID:       groupID,
 				Name:     "disabled",
 				Status:   service.StatusDisabled,
-				Platform: service.PlatformAnthropic,
+				Platform: service.PlatformOpenAI,
 				Hydrated: true,
 			},
 			wantStatus: http.StatusForbidden,
@@ -582,7 +562,7 @@ func TestAPIKeyAuthRejectsUnavailableGroup(t *testing.T) {
 				ID:       groupID,
 				Name:     "deleted",
 				Status:   "deleted",
-				Platform: service.PlatformAnthropic,
+				Platform: service.PlatformOpenAI,
 				Hydrated: true,
 			},
 			wantStatus: http.StatusForbidden,
@@ -672,6 +652,13 @@ func TestAPIKeyAuthMarksOnlyExpectedIngressRejections(t *testing.T) {
 		wantCode   string
 		wantReason IngressRejectReason
 	}{
+		{
+			name:       "duplicate query credential",
+			path:       "/t?api_key=&api_key=invalid",
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "api_key_in_query_deprecated",
+			wantReason: IngressRejectQueryAPIKeyDeprecated,
+		},
 		{
 			name:       "query key deprecated",
 			path:       "/t?key=legacy",
@@ -787,7 +774,7 @@ func TestAPIKeyAuthSetsOpsFallbackKeyOnEarlyAbort(t *testing.T) {
 			ID:       groupID,
 			Name:     "disabled",
 			Status:   service.StatusDisabled,
-			Platform: service.PlatformAnthropic,
+			Platform: service.PlatformOpenAI,
 			Hydrated: true,
 		},
 	}
@@ -831,80 +818,12 @@ func TestAPIKeyAuthSetsOpsFallbackKeyOnEarlyAbort(t *testing.T) {
 	require.NotNil(t, fallback.GroupID)
 	require.Equal(t, groupID, *fallback.GroupID)
 	require.NotNil(t, fallback.Group)
-	require.Equal(t, service.PlatformAnthropic, fallback.Group.Platform)
-}
-
-func TestAPIKeyAuthGoogleSetsOpsFallbackKeyOnEarlyAbort(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	groupID := int64(202)
-	user := &service.User{
-		ID:          9,
-		Role:        service.RoleUser,
-		Status:      service.StatusActive,
-		Balance:     10,
-		Concurrency: 3,
-	}
-	apiKey := &service.APIKey{
-		ID:      200,
-		UserID:  user.ID,
-		GroupID: &groupID,
-		Key:     "g-key",
-		Status:  service.StatusActive,
-		User:    user,
-		Group: &service.Group{
-			ID:       groupID,
-			Name:     "disabled",
-			Status:   service.StatusDisabled,
-			Platform: service.PlatformGemini,
-			Hydrated: true,
-		},
-	}
-	apiKeyRepo := &stubApiKeyRepo{
-		getByKey: func(ctx context.Context, key string) (*service.APIKey, error) {
-			if key != apiKey.Key {
-				return nil, service.ErrAPIKeyNotFound
-			}
-			clone := *apiKey
-			return &clone, nil
-		},
-	}
-	cfg := &config.Config{RunMode: config.RunModeStandard}
-	apiKeyService := service.NewAPIKeyService(apiKeyRepo, nil, nil, nil, nil, nil, cfg)
-
-	router := gin.New()
-	var fallback *service.APIKey
-	var fallbackOK bool
-	router.Use(func(c *gin.Context) {
-		c.Next()
-		fallback, fallbackOK = GetOpsFallbackAPIKey(c)
-	})
-	router.Use(gin.HandlerFunc(APIKeyAuthWithSubscriptionGoogle(apiKeyService, nil, cfg)))
-	router.GET("/t", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"ok": true})
-	})
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/t", nil)
-	req.Header.Set("x-goog-api-key", apiKey.Key)
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusForbidden, w.Code)
-	require.True(t, fallbackOK, "Google 鉴权早退时也应写入 ops fallback api key")
-	require.NotNil(t, fallback)
-	require.Equal(t, apiKey.ID, fallback.ID)
-	require.NotNil(t, fallback.User)
-	require.Equal(t, user.ID, fallback.User.ID)
+	require.Equal(t, service.PlatformOpenAI, fallback.Group.Platform)
 }
 
 func TestRequireGroupAssignmentMarksUngroupedKeyBusinessLimited(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	settingService := service.NewSettingService(fakeSettingRepo{
-		values: map[string]string{
-			service.SettingKeyAllowUngroupedKeyScheduling: "false",
-		},
-	}, &config.Config{})
 	apiKey := &service.APIKey{
 		ID:     100,
 		Key:    "ungrouped-key",
@@ -928,7 +847,7 @@ func TestRequireGroupAssignmentMarksUngroupedKeyBusinessLimited(t *testing.T) {
 		c.Set(string(ContextKeyAPIKey), apiKey)
 		c.Next()
 	})
-	router.Use(RequireGroupAssignment(settingService, AnthropicErrorWriter))
+	router.Use(RequireActiveOpenAIGroup)
 	router.GET("/t", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
@@ -1551,36 +1470,6 @@ func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {
 	require.Equal(t, "insufficient_quota", response.Error.Code)
 }
 
-func TestAPIKeyAuthQuotaErrorKeepsLegacyFormatOutsideResponses(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	user := &service.User{ID: 11, Role: service.RoleUser, Status: service.StatusActive, Balance: 10}
-	group := &service.Group{ID: 8, Platform: service.PlatformOpenAI, Status: service.StatusActive}
-	apiKey := &service.APIKey{
-		ID: 105, UserID: user.ID, Key: "openai-quota-exhausted", Status: service.StatusAPIKeyQuotaExhausted,
-		User: user, Group: group, GroupID: &group.ID,
-	}
-	apiKeyRepo := &stubApiKeyRepo{getByKey: func(ctx context.Context, key string) (*service.APIKey, error) {
-		if key != apiKey.Key {
-			return nil, service.ErrAPIKeyNotFound
-		}
-		clone := *apiKey
-		userClone := *user
-		clone.User = &userClone
-		return &clone, nil
-	}}
-
-	cfg := &config.Config{RunMode: config.RunModeStandard}
-	router := newAuthTestRouter(service.NewAPIKeyService(apiKeyRepo, nil, nil, nil, nil, nil, cfg), nil, cfg)
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-	req.Header.Set("x-api-key", apiKey.Key)
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusTooManyRequests, w.Code)
-	requireAPIKeyAuthError(t, w, "API_KEY_QUOTA_EXHAUSTED", "API key 额度已用完")
-}
-
 func newAuthTestRouter(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(apiKeyService, subscriptionService, cfg)))
@@ -1589,7 +1478,7 @@ func newAuthTestRouter(apiKeyService *service.APIKeyService, subscriptionService
 	}
 	router.GET("/t", ok)
 	router.POST("/v1/responses", ok)
-	router.POST("/v1/messages", ok)
+	router.POST("/v1/chat/completions", ok)
 	router.GET("/v1/usage", ok)
 	router.GET("/v1/sub2api/billing", ok)
 	return router
@@ -1702,9 +1591,11 @@ func (r *stubApiKeyRepo) UpdateLastUsed(ctx context.Context, id int64, usedAt ti
 func (r *stubApiKeyRepo) IncrementRateLimitUsage(ctx context.Context, id int64, cost float64) error {
 	return nil
 }
+
 func (r *stubApiKeyRepo) ResetRateLimitWindows(ctx context.Context, id int64) error {
 	return nil
 }
+
 func (r *stubApiKeyRepo) GetRateLimitData(ctx context.Context, id int64) (*service.APIKeyRateLimitData, error) {
 	return nil, nil
 }
@@ -1717,41 +1608,6 @@ type stubUserSubscriptionRepo struct {
 	resetDaily     func(ctx context.Context, id int64, start time.Time) error
 	resetWeekly    func(ctx context.Context, id int64, start time.Time) error
 	resetMonthly   func(ctx context.Context, id int64, start time.Time) error
-}
-
-type fakeSettingRepo struct {
-	values map[string]string
-}
-
-func (r fakeSettingRepo) Get(ctx context.Context, key string) (*service.Setting, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (r fakeSettingRepo) GetValue(ctx context.Context, key string) (string, error) {
-	if v, ok := r.values[key]; ok {
-		return v, nil
-	}
-	return "", service.ErrSettingNotFound
-}
-
-func (r fakeSettingRepo) Set(ctx context.Context, key, value string) error {
-	return errors.New("not implemented")
-}
-
-func (r fakeSettingRepo) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (r fakeSettingRepo) SetMultiple(ctx context.Context, settings map[string]string) error {
-	return errors.New("not implemented")
-}
-
-func (r fakeSettingRepo) GetAll(ctx context.Context) (map[string]string, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (r fakeSettingRepo) Delete(ctx context.Context, key string) error {
-	return errors.New("not implemented")
 }
 
 func (r *stubUserSubscriptionRepo) Create(ctx context.Context, sub *service.UserSubscription) error {

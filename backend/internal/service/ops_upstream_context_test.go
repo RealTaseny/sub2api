@@ -16,7 +16,7 @@ func TestSafeUpstreamURL(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"strips query", "https://api.anthropic.com/v1/messages?beta=true", "https://api.anthropic.com/v1/messages"},
+		{"strips query", "https://api.openai.com/v1/models?beta=true", "https://api.openai.com/v1/models"},
 		{"strips fragment", "https://api.openai.com/v1/responses#frag", "https://api.openai.com/v1/responses"},
 		{"strips both", "https://host/path?token=secret#x", "https://host/path"},
 		{"no query or fragment", "https://host/path", "https://host/path"},
@@ -298,7 +298,7 @@ func TestOpsServiceGetErrorLogByIDNormalizesLegacyProxyAttribution(t *testing.T)
 			return &OpsErrorLogDetail{UpstreamErrors: `[{"account_id":42,"kind":"http_error"}]`}, nil
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil)
 
 	detail, err := svc.GetErrorLogByID(context.Background(), 1)
 	require.NoError(t, err)

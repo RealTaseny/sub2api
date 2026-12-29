@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,11 +25,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
+	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/drain"
 	"github.com/Wei-Shaw/sub2api/internal/server/graceful"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,6 +45,8 @@ const (
 )
 
 type helperModeConfig struct {
+	CallbackPort      int    `json:"callback_port"`
+	RedisAddress      string `json:"redis_address"`
 	Version           string `json:"version"`
 	Address           string `json:"address"`
 	Legacy            bool   `json:"legacy"`
@@ -51,6 +60,8 @@ type helperModeConfig struct {
 	EnableH2C         bool   `json:"enable_h2c"`
 	ExitCode          int    `json:"exit_code"`
 }
+
+const helperReadHeaderTimeout = 5 * time.Second
 
 type versionPayload struct {
 	Version         string `json:"version"`
@@ -130,9 +141,10 @@ func runHelperProcess() {
 				latest := readHelperConfig(cfgPath)
 				return latest.Address
 			},
-			ReadyTimeout:    readyTimeout,
-			KillTimeout:     200 * time.Millisecond,
-			HardStopTimeout: hardStopTimeout,
+			ResolveSIWCCallbackPort: func() int { return readHelperConfig(cfgPath).CallbackPort },
+			ReadyTimeout:            readyTimeout,
+			KillTimeout:             200 * time.Millisecond,
+			HardStopTimeout:         hardStopTimeout,
 		})
 		os.Exit(code)
 	}
@@ -159,6 +171,26 @@ func runHelperProcess() {
 		os.Exit(1)
 	}
 	defer rt.Close()
+
+	if mode.CallbackPort != 0 {
+		cfg := new(config.Config)
+		cfg.OpenAI.SIWC.LocalCallbackEnable = true
+		cfg.OpenAI.SIWC.LocalCallbackPort = mode.CallbackPort
+		cfg.JWT.Secret = strings.Repeat("s", 32)
+		rdb := redis.NewClient(&redis.Options{Addr: mode.RedisAddress})
+		defer func() { _ = rdb.Close() }()
+		refresh := service.NewOAuthRefreshAPI(nil, nil, nil, callbackIssuer{}, cfg)
+		store, err := openai.NewSessionStore(rdb, cfg.JWT.Secret)
+		if err != nil {
+			panic(err)
+		}
+		oauth := service.ProvideOpenAIOAuthService(refresh, nil, cfg, store)
+		callback, err := server.NewSIWCCallbackServer(cfg, oauth)
+		if err != nil {
+			panic(err)
+		}
+		defer func() { _ = callback.Shutdown(context.Background()) }()
+	}
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -242,7 +274,7 @@ func runHelperProcess() {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           r,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: helperReadHeaderTimeout,
 		Protocols:         protocols,
 	}
 
@@ -536,6 +568,11 @@ func TestGracefulSupervisor_BlueGreenHotUpgrade_ZeroDroppedRequestsAndDrainsStre
 	var reqCount atomic.Int64
 	var errCount atomic.Int64
 	var loadWG sync.WaitGroup
+	stopAndWait := sync.OnceFunc(func() {
+		close(stopLoad)
+		loadWG.Wait()
+	})
+	defer stopAndWait()
 	for i := 0; i < 4; i++ {
 		loadWG.Add(1)
 		go func() {
@@ -589,10 +626,12 @@ func TestGracefulSupervisor_BlueGreenHotUpgrade_ZeroDroppedRequestsAndDrainsStre
 	require.NoError(t, err)
 	require.Contains(t, wsBye, fmt.Sprintf("ws-closed:1.0.0:%d", v1.PID))
 
-	// Once WebSocket ends, v1 worker exits cleanly and is reaped by supervisor (no zombie).
+	// After the hijacked stream ends, accepted sockets may still be waiting
+	// for their first headers. Allow the helper's entire read deadline before
+	// testing the process exit and supervisor reap deadline.
 	require.Eventually(t, func() bool {
 		return errors.Is(syscall.Kill(v1.PID, 0), syscall.ESRCH)
-	}, 5*time.Second, 25*time.Millisecond)
+	}, helperReadHeaderTimeout+5*time.Second, 25*time.Millisecond)
 
 	// Upgrade 2: second consecutive atomic binary swap (2.0.0 -> 3.0.0, overwriting .backup)
 	// triggered by sending SIGUSR2 directly to WORKER v2's PID (as seen in ss/lsof)!
@@ -612,8 +651,7 @@ func TestGracefulSupervisor_BlueGreenHotUpgrade_ZeroDroppedRequestsAndDrainsStre
 	}, 5*time.Second, 25*time.Millisecond)
 	require.NotEqual(t, v2.PID, v3.PID)
 
-	close(stopLoad)
-	loadWG.Wait()
+	stopAndWait()
 	require.Positive(t, reqCount.Load())
 	require.Zero(t, errCount.Load(), "expected zero failed requests across two consecutive hot upgrades")
 	require.NoError(t, syscall.Kill(supervisorPID, 0), "supervisor MainPID must never change")
@@ -1118,4 +1156,84 @@ func TestGracefulSupervisor_BlueGreenDrainPreemptedByFirstSIGTERMHonorsShutdownT
 	case <-time.After(5 * time.Second):
 		t.Fatal("supervisor did not exit cleanly after preempted blue-green drain completed")
 	}
+}
+
+type callbackIssuer struct{ service.OpenAIOAuthClient }
+
+func (callbackIssuer) ExchangeCode(_ context.Context, session *openai.OAuthSession, code, issued string) (*openai.TokenResponse, error) {
+	if code != "one-time" || issued != "issued" || session.CodeVerifier != "verifier" {
+		return nil, errors.New("invalid exchange")
+	}
+	scope := openai.SIWCScopes
+	return &openai.TokenResponse{AccessToken: "access", RefreshToken: "refresh", IDToken: "identity", ExpiresIn: 3600, Scope: &scope}, nil
+}
+func (callbackIssuer) VerifyIDToken(_ context.Context, raw, clientID, nonce, proxy string) (*openai.SIWCClaims, error) {
+	if raw != "identity" || clientID != "issued" || nonce != "nonce" {
+		return nil, errors.New("invalid claims")
+	}
+	return &openai.SIWCClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "person"}}, nil
+}
+
+func TestGracefulSupervisor_SIWCCallbackHandoff(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	binPath := filepath.Join(dir, "sub2api")
+	cfgPath := filepath.Join(dir, "mode.json")
+	db := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: db.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	sessions, err := openai.NewSessionStore(rdb, strings.Repeat("s", 32))
+	require.NoError(t, err)
+	callback := freeTCPAddr(t)
+	_, rawPort, err := net.SplitHostPort(callback)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(rawPort)
+	require.NoError(t, err)
+	mode := helperModeConfig{Version: "blue", Address: freeTCPAddr(t), CallbackPort: port, RedisAddress: db.Addr()}
+	for mode.Address == callback {
+		mode.Address = freeTCPAddr(t)
+	}
+	copyTestBinary(t, binPath)
+	writeHelperConfig(t, cfgPath, mode)
+	sup, _, logs := startHelperSupervisorFull(t, binPath, cfgPath)
+	waitVersion := func(version string) int {
+		var pid int
+		require.Eventually(t, func() bool {
+			v, err := fetchVersion(mode.Address)
+			if err != nil || v.Version != version {
+				return false
+			}
+			pid = v.PID
+			return true
+		}, 10*time.Second, 25*time.Millisecond)
+		waitSupervisorWorkerReady(t, logs, pid)
+		return pid
+	}
+	blue := waitVersion(mode.Version)
+	login := func(state string) string {
+		id, err := sessions.Create(ctx, &openai.OAuthSession{State: state, CodeVerifier: "verifier", Nonce: "nonce", ExtAgentHostID: "host", CreatedAt: time.Now()})
+		require.NoError(t, err)
+		return id
+	}
+	during, after := login("during-reload"), login("after-reload")
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	complete := func(state, id string) {
+		resp, err := client.Get("http://" + callback + "/auth/callback?code=one-time&client_id=issued&state=" + state)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		_, creds, err := sessions.ClaimCallback(ctx, id, 0)
+		require.NoError(t, err)
+		require.Equal(t, "person", creds["subject"])
+	}
+	mode.Version = "green"
+	writeHelperConfig(t, cfgPath, mode)
+	require.NoError(t, sup.Process.Signal(syscall.SIGUSR2))
+	complete("during-reload", during)
+	green := waitVersion(mode.Version)
+	require.NotEqual(t, blue, green)
+	// Both independent HTTP servers can spend their full header timeout
+	// draining a just-accepted socket before the process exits.
+	require.Eventually(t, func() bool { return errors.Is(syscall.Kill(blue, 0), syscall.ESRCH) }, 20*time.Second, 25*time.Millisecond)
+	complete("after-reload", after)
 }

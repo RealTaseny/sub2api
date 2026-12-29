@@ -18,11 +18,8 @@ import (
 // Account 定义 AI API 账户实体的 schema。
 //
 // 账户是系统的核心资源，代表一个可用于调用 AI API 的凭证。
-// 例如：一个 Claude API 账户、一个 Gemini OAuth 账户等。
 //
 // 主要功能：
-//   - 存储不同平台（Claude、Gemini、OpenAI 等）的 API 凭证
-//   - 支持多种认证类型（api_key、oauth、cookie 等）
 //   - 管理账户的调度状态（可调度、速率限制、过载等）
 //   - 通过分组机制实现账户的灵活分配
 type Account struct {
@@ -60,7 +57,6 @@ func (Account) Fields() []ent.Field {
 			Nillable().
 			SchemaType(map[string]string{dialect.Postgres: "text"}),
 
-		// platform: 所属平台，如 "claude", "gemini", "openai" 等
 		field.String("platform").
 			MaxLen(50).
 			NotEmpty(),
@@ -72,16 +68,12 @@ func (Account) Fields() []ent.Field {
 			NotEmpty(),
 
 		// credentials: 认证凭证，以 JSONB 格式存储
-		// 结构取决于 type 字段：
-		// - api_key: {"api_key": "sk-xxx"}
 		// - oauth: {"access_token": "...", "refresh_token": "...", "expires_at": "..."}
-		// - cookie: {"session_key": "..."}
 		field.JSON("credentials", map[string]any{}).
 			Default(func() map[string]any { return map[string]any{} }).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),
 
 		// extra: 扩展数据，存储平台特定的额外信息
-		// 如 CRS 账户的 crs_account_id、组织信息等
 		field.JSON("extra", map[string]any{}).
 			Default(func() map[string]any { return map[string]any{} }).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),
@@ -183,7 +175,6 @@ func (Account) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "text"}),
 
 		// session_window_*: 会话窗口相关字段
-		// 用于管理某些需要会话时间窗口的 API（如 Claude Pro）
 		field.Time("session_window_start").
 			Optional().
 			Nillable().
@@ -198,9 +189,7 @@ func (Account) Fields() []ent.Field {
 			MaxLen(20),
 
 		field.Int64("parent_account_id").Optional().Nillable().
-			Comment("Parent account id for a linked spark shadow (NULL = normal)."),
-		field.Enum("quota_dimension").Values("global", "spark").Default("global").
-			Comment("'global' (default) or 'spark' (shadow reads codex_bengalfox)."),
+			Comment("Historical parent ID. Linked records are retired and excluded from scheduling."),
 	}
 }
 
@@ -217,14 +206,8 @@ func (Account) Edges() []ent.Edge {
 		edge.To("proxy", Proxy.Type).
 			Field("proxy_id").
 			Unique(),
-		// children/parent: linked spark shadow relationship.
-		// parent_account_id is nullable, and the active one-shadow-per-parent rule
-		// is enforced by the partial unique index in migration 154a.
-		edge.To("children", Account.Type).
-			Annotations(entsql.OnDelete(entsql.Restrict)).
-			From("parent").
-			Field("parent_account_id").
-			Unique(),
+		// Preserve the historical restricted foreign key without exposing a creation path.
+		edge.To("children", Account.Type).Annotations(entsql.OnDelete(entsql.Restrict)).From("parent").Field("parent_account_id").Unique(),
 		// usage_logs: 该账户的使用日志
 		edge.To("usage_logs", UsageLog.Type),
 	}

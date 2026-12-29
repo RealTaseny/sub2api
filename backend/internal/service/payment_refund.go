@@ -212,7 +212,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
-	if !psSliceContains(ok, o.Status) {
+	if psStringValue(o.RefundRequestedBy) == retiredGroupBalance || !psSliceContains(ok, o.Status) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
 	}
 	// Check provider instance allows admin refund
@@ -230,6 +230,20 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	if math.IsNaN(amt) || math.IsInf(amt, 0) {
 		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "invalid refund amount")
+	}
+	if isRetiredGroupRefund(o) {
+		// Nothing was provisioned or credited. The queue records the original
+		// currency, so the normal USD-to-gateway conversion must not run twice.
+		if strings.TrimSpace(o.PaymentTradeNo) == "" {
+			return nil, nil, infraerrors.BadRequest("NO_TRADE_NUMBER", "cannot refund without the original payment trade number")
+		}
+		if amt > 0 && amt != o.Amount && amt != o.PayAmount {
+			return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "retired group requires a full refund")
+		}
+		return &RefundPlan{
+			OrderID: o.ID, Order: o, RefundAmount: o.PayAmount, GatewayAmount: o.PayAmount,
+			Reason: psStringValue(o.RefundRequestReason), DeductionType: payment.DeductionTypeNone,
+		}, nil, nil
 	}
 	if amt <= 0 {
 		amt = o.Amount
@@ -305,7 +319,11 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
-	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
+	c, err := s.entClient.PaymentOrder.Update().Where(
+		paymentorder.IDEQ(p.OrderID),
+		paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed),
+		paymentorder.Or(paymentorder.RefundRequestedByIsNil(), paymentorder.RefundRequestedByNEQ(retiredGroupBalance)),
+	).SetStatus(OrderStatusRefunding).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
 	}
@@ -450,20 +468,25 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, err
 	}
+	// Query in the same payment currency and amount used by Refund. Normal
+	// orders persist a USD refund amount, but retired subscriptions persist
+	// the full original payment amount and were never provisioned.
+	plan := s.refundFinalizePlan(o)
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := queryProvider.QueryRefund(ctx, payment.RefundQueryRequest{
 		TradeNo:     o.PaymentTradeNo,
 		OrderID:     o.OutTradeNo,
 		RefundID:    pendingDetail.RefundID,
-		Amount:      formatGatewayRefundAmount(o.RefundAmount, o),
+		Amount:      formatGatewayRefundAmount(plan.GatewayAmount, o),
 		RequestedAt: pendingDetail.requestedAt,
 	})
 	finishProviderCall()
 	if err != nil {
 		return nil, fmt.Errorf("query refund: %w", err)
 	}
-	plan := s.refundFinalizePlan(o)
 	switch {
+	case isRetiredGroupRefund(o):
+		// A later subscription, if any, does not belong to this order.
 	case pendingDetail.DeductionHeld:
 		pendingDetail.applyTo(plan)
 	case !pendingDetail.DeductionRollbackOK:
@@ -529,6 +552,12 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 
 func (s *PaymentService) refundFinalizePlan(o *dbent.PaymentOrder) *RefundPlan {
 	refundAmount := o.RefundAmount
+	if isRetiredGroupRefund(o) {
+		return &RefundPlan{
+			OrderID: o.ID, Order: o, RefundAmount: o.PayAmount, GatewayAmount: o.PayAmount,
+			Reason: psStringValue(o.RefundRequestReason), DeductionType: payment.DeductionTypeNone,
+		}
+	}
 	reason := strings.TrimSpace(psStringValue(o.RefundReason))
 	if reason == "" {
 		reason = fmt.Sprintf("refund order:%d", o.ID)
@@ -738,7 +767,7 @@ func (s *PaymentService) latestRefundPendingDetail(ctx context.Context, oid int6
 }
 
 // getRefundProvider creates a provider using the order's original instance config.
-// Delegates to getOrderProvider which handles instance lookup and fallback.
+// Refunds always use the persisted payment provider binding.
 func (s *PaymentService) getRefundProvider(ctx context.Context, o *dbent.PaymentOrder) (payment.Provider, error) {
 	inst, err := s.getRefundOrderProviderInstance(ctx, o)
 	if err != nil {
@@ -764,7 +793,7 @@ func (s *PaymentService) handleGwFail(ctx context.Context, p *RefundPlan, gErr e
 
 func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
 	fs := OrderStatusRefunded
-	if p.RefundAmount < p.Order.Amount {
+	if !isRetiredGroupRefund(p.Order) && p.RefundAmount < p.Order.Amount {
 		fs = OrderStatusPartiallyRefunded
 	}
 	now := time.Now()
@@ -778,7 +807,7 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 
 func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Client, p *RefundPlan) (*RefundResult, error) {
 	fs := OrderStatusRefunded
-	if p.RefundAmount < p.Order.Amount {
+	if !isRetiredGroupRefund(p.Order) && p.RefundAmount < p.Order.Amount {
 		fs = OrderStatusPartiallyRefunded
 	}
 	now := time.Now()

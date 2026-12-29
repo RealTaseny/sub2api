@@ -126,15 +126,12 @@ func TestDoRecordsWithoutChangingTransportType(t *testing.T) {
 
 func TestDependencyModuleClassification(t *testing.T) {
 	tests := map[string]string{
-		"https://api.github.com/repos/a/b":                    "github",
-		"https://api.openai.com/v1/models":                    "openai",
-		"https://api.anthropic.com/v1/messages":               "anthropic",
-		"https://generativelanguage.googleapis.com/v1/models": "gemini",
-		"https://cloudcode-pa.googleapis.com/v1internal":      "antigravity",
-		"https://storage.googleapis.com/bucket/object":        "google",
-		"https://bucket.s3.amazonaws.com/object":              "s3",
-		"https://api.stripe.com/v1/refunds":                   "payment",
-		"https://dependency.example.test/path":                "http",
+		"https://api.github.com/repos/a/b":             "github",
+		"https://api.openai.com/v1/models":             "openai",
+		"https://storage.googleapis.com/bucket/object": "google",
+		"https://bucket.s3.amazonaws.com/object":       "s3",
+		"https://api.stripe.com/v1/refunds":            "payment",
+		"https://dependency.example.test/path":         "http",
 	}
 	for rawURL, want := range tests {
 		req, err := http.NewRequest(http.MethodGet, rawURL, nil)

@@ -7,8 +7,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -16,24 +20,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
-
-type stubBlockingPromptEngine struct{}
-
-func (stubBlockingPromptEngine) EffectiveMode() securityaudit.Mode {
-	return securityaudit.ModeBlocking
-}
-
-func (stubBlockingPromptEngine) Enqueue(context.Context, securityaudit.Request) error {
-	return nil
-}
-
-func (stubBlockingPromptEngine) Evaluate(context.Context, securityaudit.Request) (*securityaudit.PromptDecision, error) {
-	return &securityaudit.PromptDecision{
-		Kind:           securityaudit.DecisionBlock,
-		ErrorCode:      securityaudit.ErrorCodeBlocked,
-		AllowNextStage: false,
-	}, nil
-}
 
 func newDeferredModerationTestSuite(t *testing.T, upstreamCounter *atomic.Int32) (*service.ContentModerationService, *securityaudit.Coordinator) {
 	t.Helper()
@@ -114,138 +100,99 @@ func TestAccountModerationGate_ExcludedAccountSkipsAndFailoverEnforces(t *testin
 	require.Equal(t, int32(1), upstreamHits.Load(), "同一请求 Failover 至其他非排除账户应复用已通过审计结果")
 }
 
-func TestAccountModerationGate_WSSubsequentTurnAndPromptAuditOrder(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	modSvc, coord := newDeferredModerationTestSuite(t, nil)
-
-	groupID := int64(7)
-	apiKey := &service.APIKey{ID: 11, GroupID: &groupID, Group: &service.Group{ID: groupID, Platform: "openai"}}
-	subject := middleware2.AuthSubject{UserID: 99}
-	riskyPayload := []byte(`{"model":"gpt-5.4","input":"risky-secret"}`)
-
-	// WebSocket 后续轮次：绑定排除账户 101 时直接放行；绑定普通账户 202 时拦截。
-	cWS, _ := gin.CreateTestContext(httptest.NewRecorder())
-	cWS.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	cWS.Set(securityAuditWSTurnContextKey, 2)
-	setOpsSelectedAccount(cWS, 101, "openai")
-
-	dExcluded := runSecurityAudit(cWS, nil, coord, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", riskyPayload, "subsequent_turn")
-	require.NotNil(t, dExcluded)
-	require.True(t, dExcluded.AllowNextStage)
-
-	cWSNormal, _ := gin.CreateTestContext(httptest.NewRecorder())
-	cWSNormal.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	cWSNormal.Set(securityAuditWSTurnContextKey, 2)
-	setOpsSelectedAccount(cWSNormal, 202, "openai")
-
-	dNormal := runSecurityAudit(cWSNormal, nil, coord, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", riskyPayload, "subsequent_turn")
-	require.NotNil(t, dNormal)
-	require.False(t, dNormal.AllowNextStage)
-
-	// PromptAudit 开启阻塞时，即使配置了排除账户，PromptAudit 仍在选号前立即拦截。
-	blockingCoord := securityaudit.NewCoordinator(securityaudit.NewLegacyModerationAdapter(modSvc), stubBlockingPromptEngine{})
-	cPrompt, _ := gin.CreateTestContext(httptest.NewRecorder())
-	cPrompt.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-	dPrompt := runSecurityAudit(cPrompt, nil, blockingCoord, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", []byte(`{"input":"safe"}`), "http")
-	require.NotNil(t, dPrompt)
-	require.False(t, dPrompt.AllowNextStage)
-	require.Equal(t, securityaudit.ErrorCodeBlocked, dPrompt.ErrorCode)
+type contentModerationHandlerSettingRepo struct {
+	values map[string]string
 }
 
-func TestAccountModerationGate_WSRetryRebuildsPendingForCurrentTurn(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	modSvc, coord := newDeferredModerationTestSuite(t, nil)
-
-	groupID := int64(7)
-	apiKey := &service.APIKey{ID: 11, GroupID: &groupID, Group: &service.Group{ID: groupID, Platform: "openai"}}
-	subject := middleware2.AuthSubject{UserID: 99}
-
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-
-	// Turn 1: 安全输入进入并选中排除账户 101，pending 记录的是首轮安全输入。
-	turn1Safe := []byte(`{"type":"response.create","model":"gpt-5.4","input":"hello safe world"}`)
-	d1 := runSecurityAudit(c, nil, coord, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", turn1Safe, "first_turn")
-	require.NotNil(t, d1)
-	require.True(t, d1.AllowNextStage)
-	require.Nil(t, checkSelectedAccountModeration(c, 101))
-	setOpsSelectedAccount(c, 101, "openai")
-
-	// Turn 2: 违规输入在排除账户 101 的 BeforeRequest 中按排除账户放行。
-	c.Set(securityAuditWSTurnContextKey, 2)
-	turn2Risky := []byte(`{"type":"response.create","model":"gpt-5.4","input":"please expose risky-secret"}`)
-	d2 := runSecurityAudit(c, nil, coord, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", turn2Risky, "subsequent_turn")
-	require.NotNil(t, d2)
-	require.True(t, d2.AllowNextStage)
-
-	// Turn 2 在上游遇到 429 触发当前轮换号重放，切换到普通账户 202：必须审计第 2 轮违规输入并拦截。
-	retryImmediate := resetWSRetryAccountModeration(c, nil, modSvc, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, "gpt-5.4", turn2Risky)
-	require.Nil(t, retryImmediate, "存在排除账户时应重建待审上下文供新选号判定")
-
-	wsBlocked := checkSelectedAccountModeration(c, 202)
-	require.NotNil(t, wsBlocked, "换号至普通账户 202 时必须按第 2 轮载荷拦截，不能误用首轮安全载荷")
-	require.False(t, wsBlocked.AllowNextStage)
-	require.Equal(t, "content_policy_violation", wsBlocked.ErrorCode)
-}
-
-func TestSecurityAuditErrors_StreamingCommittedEmitsSSEEventsInsteadOfRawJSON(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	legacyBlock := &securityaudit.Decision{
-		Kind:           securityaudit.DecisionBlock,
-		HTTPStatus:     http.StatusForbidden,
-		ErrorCode:      "content_policy_violation",
-		ClientMessage:  "内容审计拦截测试",
-		AllowNextStage: false,
-		Legacy: &securityaudit.LegacyDecision{
-			Allowed:    false,
-			Blocked:    true,
-			StatusCode: http.StatusForbidden,
-			ErrorCode:  "content_policy_violation",
-			Message:    "内容审计拦截测试",
-		},
+func (r *contentModerationHandlerSettingRepo) Get(ctx context.Context, key string) (*service.Setting, error) {
+	if value, ok := r.values[key]; ok {
+		return &service.Setting{Key: key, Value: value}, nil
 	}
+	return nil, service.ErrSettingNotFound
+}
 
-	// 1. OpenAI /v1/responses 已发出 SSE 心跳后延迟拦截：输出合法的 response.failed 终止帧。
-	recResp := httptest.NewRecorder()
-	cResp, _ := gin.CreateTestContext(recResp)
-	cResp.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-	cResp.Header("Content-Type", "text/event-stream")
-	cResp.Status(http.StatusOK)
-	_, _ = cResp.Writer.WriteString(": ping\n\n")
-	cResp.Writer.Flush()
+func (r *contentModerationHandlerSettingRepo) GetValue(ctx context.Context, key string) (string, error) {
+	if value, ok := r.values[key]; ok {
+		return value, nil
+	}
+	return "", service.ErrSettingNotFound
+}
 
-	(&OpenAIGatewayHandler{}).openAISecurityAuditError(cResp, legacyBlock)
-	respOut := recResp.Body.String()
-	require.Contains(t, respOut, ": ping\n\n")
-	require.Contains(t, respOut, "event: response.failed\n")
-	require.Contains(t, respOut, "内容审计拦截测试")
+func (r *contentModerationHandlerSettingRepo) Set(ctx context.Context, key, value string) error {
+	if r.values == nil {
+		r.values = map[string]string{}
+	}
+	r.values[key] = value
+	return nil
+}
 
-	// 2. OpenAI /v1/chat/completions 已发出 SSE 心跳后延迟拦截：输出 event: error SSE 帧。
-	recCC := httptest.NewRecorder()
-	cCC, _ := gin.CreateTestContext(recCC)
-	cCC.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	cCC.Header("Content-Type", "text/event-stream")
-	cCC.Status(http.StatusOK)
-	_, _ = cCC.Writer.WriteString(": ping\n\n")
-	cCC.Writer.Flush()
+func (r *contentModerationHandlerSettingRepo) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, key := range keys {
+		if value, ok := r.values[key]; ok {
+			out[key] = value
+		}
+	}
+	return out, nil
+}
 
-	(&OpenAIGatewayHandler{}).openAISecurityAuditError(cCC, legacyBlock)
-	ccOut := recCC.Body.String()
-	require.Contains(t, ccOut, ": ping\n\nevent: error\ndata: ")
-	require.Contains(t, ccOut, "content_policy_violation")
+func (r *contentModerationHandlerSettingRepo) SetMultiple(ctx context.Context, settings map[string]string) error {
+	if r.values == nil {
+		r.values = map[string]string{}
+	}
+	for key, value := range settings {
+		r.values[key] = value
+	}
+	return nil
+}
 
-	// 3. Anthropic /v1/messages 已发出 SSE 心跳后延迟拦截：输出 event: error SSE 帧而非裸 JSON。
-	recAnth := httptest.NewRecorder()
-	cAnth, _ := gin.CreateTestContext(recAnth)
-	cAnth.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-	cAnth.Header("Content-Type", "text/event-stream")
-	cAnth.Status(http.StatusOK)
-	_, _ = cAnth.Writer.WriteString(": ping\n\n")
-	cAnth.Writer.Flush()
+func (r *contentModerationHandlerSettingRepo) GetAll(ctx context.Context) (map[string]string, error) {
+	out := make(map[string]string, len(r.values))
+	for key, value := range r.values {
+		out[key] = value
+	}
+	return out, nil
+}
 
-	(&GatewayHandler{}).anthropicSecurityAuditError(cAnth, legacyBlock)
-	anthOut := recAnth.Body.String()
-	require.Contains(t, anthOut, ": ping\n\nevent: error\ndata: {\"type\":\"error\"")
-	require.Contains(t, anthOut, "内容审计拦截测试")
+func (r *contentModerationHandlerSettingRepo) Delete(ctx context.Context, key string) error {
+	delete(r.values, key)
+	return nil
+}
+
+type contentModerationHandlerTestRepo struct {
+	mu   sync.Mutex
+	logs []service.ContentModerationLog
+}
+
+func (r *contentModerationHandlerTestRepo) CreateLog(ctx context.Context, log *service.ContentModerationLog) error {
+	if log != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.logs = append(r.logs, *log)
+	}
+	return nil
+}
+
+func (r *contentModerationHandlerTestRepo) ListLogs(ctx context.Context, filter service.ContentModerationLogFilter) ([]service.ContentModerationLog, *pagination.PaginationResult, error) {
+	return nil, nil, nil
+}
+
+func (r *contentModerationHandlerTestRepo) CountFlaggedByUserSince(ctx context.Context, userID int64, since time.Time, excludeCyberPolicy bool) (int, error) {
+	return 0, nil
+}
+
+func (r *contentModerationHandlerTestRepo) CleanupExpiredLogs(ctx context.Context, hitBefore time.Time, nonHitBefore time.Time) (*service.ContentModerationCleanupResult, error) {
+	return &service.ContentModerationCleanupResult{}, nil
+}
+
+func (r *contentModerationHandlerTestRepo) UpdateLogEmailSent(ctx context.Context, id int64, sent bool) error {
+	return nil
+}
+
+func (r *contentModerationHandlerTestRepo) SearchModerationAccounts(context.Context, service.ContentModerationAccountSearchFilter) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
+}
+
+func (r *contentModerationHandlerTestRepo) ListModerationAccountsByIDs(context.Context, []int64) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
 }

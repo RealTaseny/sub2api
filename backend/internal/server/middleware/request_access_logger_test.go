@@ -205,13 +205,13 @@ func TestLogger_IngressRejectRemainsInStandardAccessLog(t *testing.T) {
 	sink := initMiddlewareTestLogger(t)
 	r := gin.New()
 	r.Use(Logger())
-	r.GET("/v1/messages", func(c *gin.Context) {
+	r.GET("/v1/models", func(c *gin.Context) {
 		MarkIngressRejected(c, IngressRejectInvalidAPIKey)
 		c.Status(http.StatusUnauthorized)
 	})
 
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/messages", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusUnauthorized {

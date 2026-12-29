@@ -3,7 +3,11 @@
 package testutil
 
 import (
+	"database/sql"
 	"time"
+
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -30,9 +34,9 @@ func NewTestUser(opts ...func(*service.User)) *service.User {
 // NewTestAccount 创建一个可用的测试账户，可通过 opts 覆盖默认值。
 func NewTestAccount(opts ...func(*service.Account)) *service.Account {
 	a := &service.Account{
-		ID:          1,
-		Name:        "test-account",
-		Platform:    service.PlatformAnthropic,
+		ID:   1,
+		Name: "test-account", Type: service.AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "_token_version": 1},
+		Platform:    service.PlatformOpenAI,
 		Status:      service.StatusActive,
 		Schedulable: true,
 		Concurrency: 5,
@@ -67,7 +71,7 @@ func NewTestAPIKey(opts ...func(*service.APIKey)) *service.APIKey {
 func NewTestGroup(opts ...func(*service.Group)) *service.Group {
 	g := &service.Group{
 		ID:       1,
-		Platform: service.PlatformAnthropic,
+		Platform: service.PlatformOpenAI,
 		Status:   service.StatusActive,
 		Hydrated: true,
 	}
@@ -75,4 +79,17 @@ func NewTestGroup(opts ...func(*service.Group)) *service.Group {
 		opt(g)
 	}
 	return g
+}
+
+// Use the real persistence implementations for integration-style unit fixtures.
+func NewTestUserRepository(client *dbent.Client, db *sql.DB) service.UserRepository {
+	return repository.NewUserRepository(client, db)
+}
+
+func NewTestSettingRepository(client *dbent.Client) service.SettingRepository {
+	return repository.NewSettingRepository(client)
+}
+
+func NewTestRedeemCodeRepository(client *dbent.Client) service.RedeemCodeRepository {
+	return repository.NewRedeemCodeRepository(client)
 }

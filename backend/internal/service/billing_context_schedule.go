@@ -11,8 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
-// ContextPricingBasis 阶梯的计价基准。当前只有整单口径；历史上的
-// Gemini 边际口径（"marginal"）已随平台旧规则一并移除。
+// ContextPricingBasis 阶梯的计价基准，按整单计费。
 type ContextPricingBasis string
 
 // ContextPricingBasisWholeRequest 整单按所在档单价计价（目录阶梯、渠道区间）。
@@ -61,8 +60,7 @@ type ContextPricingScheduleInput struct {
 	Model string
 	// Group 为 nil 表示查官方参考价：无分组、无渠道定价，也不套用平台旧规则。
 	Group *Group
-	// Platform 为请求的具体平台（composite 分组传模型所属平台），
-	// 决定渠道定价查找与平台旧规则的适用。
+	// Platform 为当前价目表所属平台。
 	Platform string
 }
 
@@ -87,8 +85,8 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if in.Platform != "" {
-		ctx = WithResolvedTargetPlatform(ctx, in.Platform)
+	if in.Platform != "" && in.Platform != PlatformOpenAI {
+		return nil, ErrModelPricingUnavailable
 	}
 
 	pricingInput := PricingInput{Model: in.Model, Group: in.Group}
@@ -227,8 +225,8 @@ func (s *BillingService) contextPricingBreakpoints(resolver *ModelPricingResolve
 	}
 	// 该路径无既有计费时点（ContextPricingScheduleInput 无时间字段），显式传
 	// 当前时刻；此处 pricing 仅取 LongContextInputThreshold 等时间无关字段，
-	// DeepSeek pro→Flash 切换不影响断点结果。
-	pricing = s.applyModelSpecificPricingPolicyEx(model, pricing, true, timezone.Now())
+
+	pricing = s.applyModelSpecificPricingPolicy(model, pricing, true, timezone.Now())
 	if pricing.LongContextInputThreshold <= 0 {
 		return plan
 	}

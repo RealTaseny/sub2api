@@ -1,6 +1,6 @@
 # Edge and HTTP Ingress Security
 
-Sub2API supports long-lived SSE and WebSocket requests. Protect request ingress
+Sub2API supports long-lived SSE requests. Protect request ingress
 and individual socket operations without imposing a fixed timeout on the entire
 response. Healthy generations can remain open while an upstream is thinking.
 
@@ -11,10 +11,7 @@ response. Healthy generations can remain open while an upstream is thinking.
 - `server.read_header_timeout: 10` bounds slow-header attacks. It does not
   limit request processing or response streaming.
 - `server.max_request_body_size: 268435456` is the absolute 256 MiB safety net.
-- `gateway.max_body_size: 268435456` remains available to multimodal, Gemini,
-  image, video, and batch-image endpoints.
-- `gateway.text_max_body_size: 33554432` limits the known pure-text
-  `/embeddings` and `/alpha/search` endpoints to 32 MiB.
+- `gateway.max_body_size: 268435456` caps requests to the OpenAI gateway.
 - `gateway.request_body_memory_budget_bytes` shares one buffering budget
   across gateway routes and aliases. When it is set in neither the config file
   nor `GATEWAY_REQUEST_BODY_MEMORY_BUDGET_BYTES`, startup sizes it to a quarter
@@ -39,30 +36,15 @@ response. Healthy generations can remain open while an upstream is thinking.
   `gateway.downstream_write_timeout_seconds: 120` bounds each write/flush.
   Successful operations clear their deadline, so upstream thinking does not
   consume a whole-response time budget. Zero disables the corresponding limit.
-- `gateway.max_line_size: 524288000` preserves the 500 MiB SSE line default
-  required by large base64 4K images, image-generation output and multi-image
-  responses. Upgrading does not silently lower this compatibility limit.
-  `sse_event_max_bytes: 0` inherits that cap for each complete event and
-  `sse_event_max_lines: 4096` also bounds streams of short lines without a blank
-  delimiter. `sse_queue_max_bytes: 8388608` bounds queued payload bytes; a line
-  larger than 8 MiB can occupy the queue alone, up to the line/event cap.
-  The consumer's current line and producer's scanner/read buffer are additional
-  bounded storage. The 8 MiB queue budget does not reduce the maximum size of
-  one image frame. Lower line/event limits only when the supported models and
-  output sizes fit them. Explicit event byte/line settings also apply to Grok
-  billing-ping and client-tool prefilters.
-- Detached HTTP upstream attempts may continue collecting late billing usage
-  after client cancellation, but only for a finite drain window. The window
-  follows the stream data interval timeout (180 seconds by default). OpenAI
-  image API-key/OAuth forwarding uses the image timeout (900 seconds by
-  default); Grok media retains the general drain timeout. Incoming pings do not
-  restart the window.
-  This replaces the previously unlimited post-disconnect drain: when the
-  window expires, the attempt is cancelled and only usage observed before
-  cancellation is available for settlement. Final usage arriving later may be
-  lost even if the provider continues generating and charging. Disabling the
-  stream idle timeout does not disable this drain safety limit (180 seconds;
-  OpenAI image API-key/OAuth forwarding retains a 900-second fallback).
+- `gateway.max_line_size: 524288000` caps each SSE line at 500 MiB.
+  `sse_event_max_bytes: 0` inherits that cap for each complete event.
+  `sse_event_max_lines: 4096` bounds streams of short lines without a blank
+  delimiter. The reader hands each event directly to the consumer.
+- After the client disconnects, the gateway keeps reading the response for
+  final usage until the stream data interval timeout expires. The drain
+  limit is 180 seconds if the idle timeout is unset or disabled. Incoming
+  heartbeats never extend it. The gateway can only bill usage received
+  before this deadline.
 - H2C defaults to 50 concurrent streams per connection, a 2 MiB connection
   upload window, and a 512 KiB stream upload window.
 - Invalid credential abuse is limited in process by trusted client IP (IPv6
@@ -75,14 +57,7 @@ an SSE request may legitimately occupy it for many minutes. Apply connection
 and unauthenticated request controls at the edge; authenticated user/API-key
 concurrency and buffered request bytes remain the application's responsibility.
 
-Compatibility session caches (digest sessions, Responses continuation bindings
-and Anthropic digest bindings) each have fixed limits of 16,384 entries and
-32 MiB of accounted storage, including 512 bytes of bookkeeping per entry.
-These limits are not currently configurable. The least recently used entry is
-evicted when either limit is reached, even if its TTL has not expired; a TTL is
-therefore not a guarantee that a continuation binding remains available. Active
-expiry scans run at most once a minute while the cache is nonempty, and shutdown
-stops cleanup. Monitor 503 body-budget rejections, response-too-large errors,
+Monitor 503 body-budget rejections, response-too-large errors,
 allocation rate, retained heap after GC, goroutine counts, usage-worker queues
 and database connection waits when tuning capacity. Notification queues may
 skip best-effort messages on overload or shutdown and log a dropped count;

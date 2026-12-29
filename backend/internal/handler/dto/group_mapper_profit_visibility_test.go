@@ -20,7 +20,7 @@ func profitControlServiceGroup() *service.Group {
 	return &service.Group{
 		ID:                   7,
 		Name:                 "profit-gated",
-		Platform:             service.PlatformAnthropic,
+		Platform:             service.PlatformOpenAI,
 		RateMultiplier:       2.0,
 		Status:               service.StatusActive,
 		ProfitControlEnabled: true,

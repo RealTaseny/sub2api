@@ -26,7 +26,6 @@ func TestUpdateSettingsCyberAllowlistRoundTripAndImmediateRefresh(t *testing.T) 
 	ctx := context.Background()
 	repo := &cyberAllowlistSettingsRepo{authSourceDefaultsRepoStub{values: map[string]string{}}}
 	svc := NewSettingService(repo, &config.Config{})
-	resetGatewayForwardingSettingsCacheForTest(t)
 	defer svc.refreshCachedSettings(&SystemSettings{})
 	require.False(t, svc.IsCyberPolicyUserAllowlisted(ctx, 12))
 	settings := &SystemSettings{CyberPolicyUserAllowlist: "12, 34"}

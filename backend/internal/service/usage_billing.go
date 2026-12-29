@@ -41,12 +41,6 @@ type UsageBillingCommand struct {
 	SubscriptionCost    float64
 	APIKeyQuotaCost     float64
 	APIKeyRateLimitCost float64
-	AccountQuotaCost    float64
-
-	// AccountQuotaHasDailyLimit / AccountQuotaHasWeeklyLimit 记录构造命令时账号是否设置了日/周上限，
-	// 只用于选择账号配额累加语句，不参与幂等指纹；实际累加哪些维度以数据库中的账号配置为准。
-	AccountQuotaHasDailyLimit  bool
-	AccountQuotaHasWeeklyLimit bool
 }
 
 func (c *UsageBillingCommand) Normalize() {
@@ -90,7 +84,6 @@ func (c *UsageBillingCommand) quantizeMonetaryFields() {
 	c.SubscriptionCost = QuantizeUsageBillingAmount(c.SubscriptionCost)
 	c.APIKeyQuotaCost = QuantizeUsageBillingAmount(c.APIKeyQuotaCost)
 	c.APIKeyRateLimitCost = QuantizeUsageBillingAmount(c.APIKeyRateLimitCost)
-	c.AccountQuotaCost = QuantizeUsageBillingAmount(c.AccountQuotaCost)
 }
 
 // QuantizeUsageBillingAmount 把金额舍入到 UsageBillingMonetaryScale 位小数，
@@ -132,7 +125,7 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 		c.SubscriptionCost,
 		c.APIKeyQuotaCost,
 		c.APIKeyRateLimitCost,
-		c.AccountQuotaCost,
+		0.0, // Preserve the retired upstream-quota slot in persisted billing fingerprints.
 	)
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash
@@ -156,78 +149,16 @@ func valueOrZero(v *int64) int64 {
 	return *v
 }
 
-// AccountQuotaState holds the post-increment quota state returned by the DB transaction.
-// All values are post-update (i.e., already include the increment).
-type AccountQuotaState struct {
-	TotalUsed   float64
-	TotalLimit  float64
-	DailyUsed   float64
-	DailyLimit  float64
-	WeeklyUsed  float64
-	WeeklyLimit float64
-}
-
 type UsageBillingApplyResult struct {
 	Applied              bool
 	APIKeyQuotaExhausted bool
-	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
-	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
-	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
-}
+	NewBalance           *float64 // post-deduction balance (nil = no balance deduction)
+	BalanceOverdrafted   bool     // true when the sufficient-balance guard missed and debt was still recorded
 
-// BatchImageBalanceHoldCommand describes an idempotent balance hold operation.
-type BatchImageBalanceHoldCommand struct {
-	RequestID          string
-	APIKeyID           int64
-	RequestFingerprint string
-	RequestPayloadHash string
-	UserID             int64
-	BatchID            string
-	HoldAmount         float64
-	ActualAmount       float64
-}
-
-func (c *BatchImageBalanceHoldCommand) Normalize() {
-	if c == nil {
-		return
-	}
-	c.RequestID = strings.TrimSpace(c.RequestID)
-	c.BatchID = strings.TrimSpace(c.BatchID)
-	if strings.TrimSpace(c.RequestFingerprint) == "" {
-		c.RequestFingerprint = buildBatchImageBalanceHoldFingerprint(c)
-	}
-}
-
-func buildBatchImageBalanceHoldFingerprint(c *BatchImageBalanceHoldCommand) string {
-	if c == nil {
-		return ""
-	}
-	raw := fmt.Sprintf(
-		"%d|%d|%s|%0.10f|%0.10f",
-		c.UserID,
-		c.APIKeyID,
-		strings.TrimSpace(c.BatchID),
-		c.HoldAmount,
-		c.ActualAmount,
-	)
-	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
-		raw += "|" + payloadHash
-	}
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
-}
-
-type BatchImageBalanceHoldResult struct {
-	Applied       bool
-	NewBalance    *float64
-	FrozenBalance *float64
 }
 
 type UsageBillingRepository interface {
 	Apply(ctx context.Context, cmd *UsageBillingCommand) (*UsageBillingApplyResult, error)
-	ReserveBatchImageBalance(ctx context.Context, cmd *BatchImageBalanceHoldCommand) (*BatchImageBalanceHoldResult, error)
-	CaptureBatchImageBalance(ctx context.Context, cmd *BatchImageBalanceHoldCommand) (*BatchImageBalanceHoldResult, error)
-	ReleaseBatchImageBalance(ctx context.Context, cmd *BatchImageBalanceHoldCommand) (*BatchImageBalanceHoldResult, error)
 }
 
 // UsageBillingBatchOutcome 是合并结算中单条命令的结果：Err 非空时 Result 为 nil。

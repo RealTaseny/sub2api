@@ -194,8 +194,8 @@ func TestResolveSignupGrantPlan_GlobalQuotaLoadedBeforeAuthSource(t *testing.T) 
 	settings := map[string]string{
 		SettingKeyRegistrationEnabled: "true",
 		SettingKeyDefaultPlatformQuotas: `{
-			"anthropic":   {"daily": 10, "weekly": 50, "monthly": 200},
-			"openai":      {"daily": 5,  "weekly": 25, "monthly": 100},
+			"openai":   {"daily": 10, "weekly": 50, "monthly": 200},
+			"retired":      {"daily": 5,  "weekly": 25, "monthly": 100},
 			"gemini":      {"daily": 5,  "weekly": 25, "monthly": 100},
 			"antigravity": {"daily": 5,  "weekly": 25, "monthly": 100}
 		}`,
@@ -205,12 +205,12 @@ func TestResolveSignupGrantPlan_GlobalQuotaLoadedBeforeAuthSource(t *testing.T) 
 	if plan.PlatformQuotas == nil {
 		t.Fatal("expected PlatformQuotas to be non-nil after loading global quota KVs")
 	}
-	q := plan.PlatformQuotas["anthropic"]
+	q := plan.PlatformQuotas["openai"]
 	if q == nil {
-		t.Fatal("expected anthropic quota to be set")
+		t.Fatal("expected openai quota to be set")
 	}
 	if q.DailyLimitUSD == nil || *q.DailyLimitUSD != 10 {
-		t.Errorf("expected anthropic daily=10, got %v", q.DailyLimitUSD)
+		t.Errorf("expected openai daily=10, got %v", q.DailyLimitUSD)
 	}
 }
 
@@ -220,7 +220,7 @@ func TestResolveSignupGrantPlan_DisabledAuthSourceStillCarriesGlobalQuota(t *tes
 	settings := map[string]string{
 		SettingKeyRegistrationEnabled: "true",
 		// auth source 不配置（=> !enabled 路径）
-		SettingKeyDefaultPlatformQuotas: `{"anthropic": {"daily": 10, "weekly": 50, "monthly": 200}}`,
+		SettingKeyDefaultPlatformQuotas: `{"openai": {"daily": 10, "weekly": 50, "monthly": 200}}`,
 	}
 	svc := newAuthService(nil, settings, nil, nil)
 	plan := svc.resolveSignupGrantPlan(context.Background(), "email")
@@ -229,7 +229,7 @@ func TestResolveSignupGrantPlan_DisabledAuthSourceStillCarriesGlobalQuota(t *tes
 		t.Fatal("P1 violated: PlatformQuotas is nil even with global quota KVs set")
 	}
 	// P1 核心断言：disabled auth source 路径不能丢失全局 quota
-	if _, ok := plan.PlatformQuotas["anthropic"]; !ok {
+	if _, ok := plan.PlatformQuotas["openai"]; !ok {
 		t.Error("P1 violated: disabled auth source path dropped global platform quota")
 	}
 }

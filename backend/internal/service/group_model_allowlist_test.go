@@ -16,9 +16,9 @@ func TestNormalizeGroupModelAllowlist(t *testing.T) {
 			name: "trims and dedupes case-insensitively preserving order",
 			in: GroupModelAllowlist{
 				Enabled: true,
-				Models:  []string{" gpt-5.4 ", "GPT-5.4", "claude-sonnet-4.5", ""},
+				Models:  []string{" gpt-5.4 ", "GPT-5.4", "gpt-small-4.5", ""},
 			},
-			want: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.4", "claude-sonnet-4.5"}},
+			want: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.4", "gpt-small-4.5"}},
 		},
 		{
 			name: "disabled with empty list is fine",
@@ -88,7 +88,7 @@ func TestNormalizeGroupModelAllowlist(t *testing.T) {
 func TestGroupModelAllowlistAllows(t *testing.T) {
 	allowlist := GroupModelAllowlist{
 		Enabled: true,
-		Models:  []string{"claude-sonnet-4.5", "gemini-2.5-pro", "gpt-5.5", "grok-*"},
+		Models:  []string{"gpt-small-4.5", "o-model-2.5-pro", "gpt-5.5", "o-test-*"},
 	}
 
 	tests := []struct {
@@ -96,16 +96,16 @@ func TestGroupModelAllowlistAllows(t *testing.T) {
 		model string
 		want  bool
 	}{
-		{name: "exact match", model: "claude-sonnet-4.5", want: true},
-		{name: "case-insensitive entry match", model: "Claude-Sonnet-4.5", want: true},
-		{name: "not listed", model: "claude-opus-4.6", want: false},
-		{name: "thinking suffix tolerated via claude normalization", model: "claude-sonnet-4.5-thinking", want: true},
-		{name: "gemini models/ prefix stripped", model: "models/gemini-2.5-pro", want: true},
-		{name: "gemini models/ prefix not in list", model: "models/gemini-2.5-flash", want: false},
-		{name: "openai reasoning suffix normalizes to base model", model: "gpt-5.5-codex-high", want: true},
+		{name: "exact match", model: "gpt-small-4.5", want: true},
+		{name: "case-insensitive entry match", model: "GPT-Small-4.5", want: true},
+		{name: "not listed", model: "gpt-large-4.6", want: false},
+		{name: "unknown suffix is rejected", model: "gpt-small-4.5-thinking", want: false},
+		{name: "prefix cannot bypass allowlist", model: "models/o-model-2.5-pro", want: false},
+		{name: "o-model models/ prefix not in list", model: "models/o-model-2.5-flash", want: false},
+		{name: "unlisted variant stays distinct from base model", model: "gpt-5.5-codex-high", want: false},
 		{name: "openai reasoning suffix on unlisted model", model: "gpt-4.1-low", want: false},
-		{name: "trailing wildcard prefix match", model: "grok-4.6", want: true},
-		{name: "trailing wildcard requires prefix", model: "grok", want: false},
+		{name: "trailing wildcard prefix match", model: "o-test-4.6", want: true},
+		{name: "trailing wildcard requires prefix", model: "o-test", want: false},
 		{name: "interior and suffix wildcard", model: "gpt-5-codex-fast", want: false},
 		{name: "empty model passes (handler decides required-ness)", model: "", want: true},
 	}
@@ -119,13 +119,13 @@ func TestGroupModelAllowlistAllows(t *testing.T) {
 	}
 
 	t.Run("wildcards match at any position and remain anchored", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*-codex-*", "*sonnet*", "gemini-?.*-pro"}}
-		for _, model := range []string{"gpt-5-codex-high", "CLAUDE-SONNET-4.5", "models/claude-sonnet-4.5"} {
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*-codex-*", "*small*", "o-model-?.*-pro"}}
+		for _, model := range []string{"gpt-5-codex-high", "GPT-SMALL-4.5", "models/gpt-small-4.5"} {
 			if !cfg.Allows(model) {
 				t.Fatalf("expected %q to match", model)
 			}
 		}
-		for _, model := range []string{"xgpt-5-codex-high", "gpt-5-codex", "gemini-2.5-pro"} {
+		for _, model := range []string{"xgpt-5-codex-high", "gpt-5-codex", "o-model-2.5-pro"} {
 			if cfg.Allows(model) {
 				t.Fatalf("expected %q not to match", model)
 			}
@@ -148,7 +148,7 @@ func TestGroupModelAllowlistAllows(t *testing.T) {
 
 	t.Run("bare wildcard allows everything", func(t *testing.T) {
 		all := GroupModelAllowlist{Enabled: true, Models: []string{"*"}}
-		if !all.Allows("claude-opus-4.6") || !all.Allows("models/gemini-2.5-pro") {
+		if !all.Allows("gpt-large-4.6") || !all.Allows("models/o-model-2.5-pro") {
 			t.Fatal("bare wildcard must allow all models")
 		}
 	})
@@ -170,7 +170,7 @@ func TestGroupModelAllowlistEnabled(t *testing.T) {
 }
 
 func TestGroupModelAllowlistFilterForListing(t *testing.T) {
-	source := []string{"claude-opus-4.6", "claude-sonnet-4.5", "gpt-5.4", "gpt-5.5-codex", "gpt-5.5-mini", "grok-4.6"}
+	source := []string{"gpt-large-4.6", "gpt-small-4.5", "gpt-5.4", "gpt-5.5-codex", "gpt-5.5-mini", "o-test-4.6"}
 
 	t.Run("passthrough when disabled", func(t *testing.T) {
 		disabled := GroupModelAllowlist{Enabled: false, Models: []string{"gpt-5.4"}}
@@ -181,9 +181,9 @@ func TestGroupModelAllowlistFilterForListing(t *testing.T) {
 	})
 
 	t.Run("exact entries keep entry order and require source membership", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.5-codex", "claude-sonnet-4.5", "claude-haiku-4.5"}}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.5-codex", "gpt-small-4.5", "gpt-mini-4.5"}}
 		got := cfg.FilterForListing(source)
-		want := []string{"gpt-5.5-codex", "claude-sonnet-4.5"}
+		want := []string{"gpt-5.5-codex", "gpt-small-4.5"}
 		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
@@ -198,18 +198,18 @@ func TestGroupModelAllowlistFilterForListing(t *testing.T) {
 	})
 
 	t.Run("wildcard entries expand to source order", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"claude-*", "gpt-5.5-*"}}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*4.*", "gpt-5.5-*"}}
 		got := cfg.FilterForListing(source)
-		want := []string{"claude-opus-4.6", "claude-sonnet-4.5", "gpt-5.5-codex", "gpt-5.5-mini"}
+		want := []string{"gpt-large-4.6", "gpt-small-4.5", "gpt-5.5-codex", "gpt-5.5-mini"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
 	})
 
 	t.Run("interior and leading wildcards expand source models", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*-codex", "*sonnet*"}}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*-codex", "*small*"}}
 		got := cfg.FilterForListing(source)
-		want := []string{"gpt-5.5-codex", "claude-sonnet-4.5"}
+		want := []string{"gpt-5.5-codex", "gpt-small-4.5"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
@@ -243,7 +243,7 @@ func TestGroupModelAllowlistFilterForListing(t *testing.T) {
 	})
 
 	t.Run("mixed exact and wildcard dedupes globally", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-*", "gpt-5.4"}}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.*", "gpt-5.4"}}
 		got := cfg.FilterForListing(source)
 		want := []string{"gpt-5.4", "gpt-5.5-codex", "gpt-5.5-mini"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -251,10 +251,10 @@ func TestGroupModelAllowlistFilterForListing(t *testing.T) {
 		}
 	})
 
-	t.Run("thinking-tolerant exact entries resolve against source", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"claude-sonnet-4.5-thinking"}}
+	t.Run("unlisted alias absent from listing", func(t *testing.T) {
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-small-4.5-thinking"}}
 		got := cfg.FilterForListing(source)
-		want := []string{"claude-sonnet-4.5-thinking"}
+		want := []string{}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
@@ -272,18 +272,18 @@ func TestGroupModelAllowlistFilterForListing(t *testing.T) {
 	})
 
 	t.Run("wildcard source patterns match case-insensitively", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"claude-sonnet-4.20250514"}}
-		got := cfg.FilterForListing([]string{"Claude-Sonnet-4*"})
-		want := []string{"claude-sonnet-4.20250514"}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-small-4.20250514"}}
+		got := cfg.FilterForListing([]string{"GPT-Small-4*"})
+		want := []string{"gpt-small-4.20250514"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("got %#v want %#v", got, want)
 		}
 	})
 
 	t.Run("wildcard source patterns whitelist exact entries", func(t *testing.T) {
-		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"claude-sonnet-4.20250514"}}
-		got := cfg.FilterForListing([]string{"claude-sonnet-4*"})
-		want := []string{"claude-sonnet-4.20250514"}
+		cfg := GroupModelAllowlist{Enabled: true, Models: []string{"gpt-small-4.20250514"}}
+		got := cfg.FilterForListing([]string{"gpt-small-4*"})
+		want := []string{"gpt-small-4.20250514"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("got %#v want %#v", got, want)
 		}

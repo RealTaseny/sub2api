@@ -25,8 +25,6 @@ const (
 	FieldProvider = "provider"
 	// FieldCheckMode holds the string denoting the check_mode field in the database.
 	FieldCheckMode = "check_mode"
-	// FieldAccountID holds the string denoting the account_id field in the database.
-	FieldAccountID = "account_id"
 	// FieldAPIMode holds the string denoting the api_mode field in the database.
 	FieldAPIMode = "api_mode"
 	// FieldEndpoint holds the string denoting the endpoint field in the database.
@@ -96,7 +94,6 @@ var Columns = []string{
 	FieldName,
 	FieldProvider,
 	FieldCheckMode,
-	FieldAccountID,
 	FieldAPIMode,
 	FieldEndpoint,
 	FieldAPIKeyEncrypted,
@@ -174,17 +171,7 @@ type Provider string
 
 // Provider values.
 const (
-	ProviderOpenai      Provider = "openai"
-	ProviderAnthropic   Provider = "anthropic"
-	ProviderGemini      Provider = "gemini"
-	ProviderGrok        Provider = "grok"
-	ProviderAntigravity Provider = "antigravity"
-	ProviderKimi        Provider = "kimi"
-	ProviderZhipu       Provider = "zhipu"
-	ProviderDeepseek    Provider = "deepseek"
-	ProviderMinimax     Provider = "minimax"
-	ProviderOpencodeGo  Provider = "opencode_go"
-	ProviderOllamaCloud Provider = "ollama_cloud"
+	ProviderOpenai Provider = "openai"
 )
 
 func (pr Provider) String() string {
@@ -194,7 +181,7 @@ func (pr Provider) String() string {
 // ProviderValidator is a validator for the "provider" field enum values. It is called by the builders before save.
 func ProviderValidator(pr Provider) error {
 	switch pr {
-	case ProviderOpenai, ProviderAnthropic, ProviderGemini, ProviderGrok, ProviderAntigravity, ProviderKimi, ProviderZhipu, ProviderDeepseek, ProviderMinimax, ProviderOpencodeGo, ProviderOllamaCloud:
+	case ProviderOpenai:
 		return nil
 	default:
 		return fmt.Errorf("channelmonitor: invalid enum value for provider field: %q", pr)
@@ -232,11 +219,6 @@ func ByProvider(opts ...sql.OrderTermOption) OrderOption {
 // ByCheckMode orders the results by the check_mode field.
 func ByCheckMode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCheckMode, opts...).ToFunc()
-}
-
-// ByAccountID orders the results by the account_id field.
-func ByAccountID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAccountID, opts...).ToFunc()
 }
 
 // ByAPIMode orders the results by the api_mode field.

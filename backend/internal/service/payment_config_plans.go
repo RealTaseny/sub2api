@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
@@ -121,7 +122,7 @@ func (s *PaymentConfigService) GetGroupInfoMap(ctx context.Context, plans []*dbe
 			DailyLimitUSD:      g.DailyLimitUsd,
 			WeeklyLimitUSD:     g.WeeklyLimitUsd,
 			MonthlyLimitUSD:    g.MonthlyLimitUsd,
-			ModelScopes:        g.SupportedModelScopes,
+			ModelScopes:        []string{},
 			I18n:               g.I18n,
 		}
 	}
@@ -133,7 +134,32 @@ func (s *PaymentConfigService) ListPlans(ctx context.Context) ([]*dbent.Subscrip
 }
 
 func (s *PaymentConfigService) ListPlansForSale(ctx context.Context) ([]*dbent.SubscriptionPlan, error) {
-	return s.entClient.SubscriptionPlan.Query().Where(subscriptionplan.ForSaleEQ(true)).Order(subscriptionplan.BySortOrder()).All(ctx)
+	return s.entClient.SubscriptionPlan.Query().Where(
+		subscriptionplan.ForSaleEQ(true),
+		func(q *sql.Selector) {
+			g := sql.Table(group.Table)
+			q.Join(g).On(q.C(subscriptionplan.FieldGroupID), g.C(group.FieldID)).
+				Where(sql.And(
+					sql.EQ(g.C(group.FieldPlatform), PlatformOpenAI),
+					sql.EQ(g.C(group.FieldStatus), StatusActive),
+					sql.EQ(g.C(group.FieldSubscriptionType), SubscriptionTypeSubscription),
+					sql.IsNull(g.C(group.FieldDeletedAt)),
+				))
+		},
+	).Order(subscriptionplan.BySortOrder()).All(ctx)
+}
+
+func (s *PaymentConfigService) validatePlanGroup(ctx context.Context, groupID int64) error {
+	ok, err := s.entClient.Group.Query().Where(
+		group.IDEQ(groupID), group.PlatformEQ(PlatformOpenAI), group.StatusEQ(StatusActive), group.SubscriptionTypeEQ(SubscriptionTypeSubscription), group.DeletedAtIsNil(),
+	).Exist(ctx)
+	if err != nil {
+		return fmt.Errorf("check plan group: %w", err)
+	}
+	if !ok {
+		return ErrGroupNotAllowed
+	}
+	return nil
 }
 
 func (s *PaymentConfigService) CreatePlan(ctx context.Context, req CreatePlanRequest) (*dbent.SubscriptionPlan, error) {
@@ -142,6 +168,9 @@ func (s *PaymentConfigService) CreatePlan(ctx context.Context, req CreatePlanReq
 	}
 	currency, err := normalizePlanCurrency(req.Currency)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.validatePlanGroup(ctx, req.GroupID); err != nil {
 		return nil, err
 	}
 	b := s.entClient.SubscriptionPlan.Create().
@@ -164,7 +193,18 @@ func (s *PaymentConfigService) UpdatePlan(ctx context.Context, id int64, req Upd
 	}
 	u := s.entClient.SubscriptionPlan.UpdateOneID(id)
 	if req.GroupID != nil {
+		if err := s.validatePlanGroup(ctx, *req.GroupID); err != nil {
+			return nil, err
+		}
 		u.SetGroupID(*req.GroupID)
+	} else if req.ForSale != nil && *req.ForSale {
+		plan, err := s.GetPlan(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.validatePlanGroup(ctx, plan.GroupID); err != nil {
+			return nil, err
+		}
 	}
 	if req.Name != nil {
 		u.SetName(*req.Name)

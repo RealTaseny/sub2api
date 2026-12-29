@@ -765,8 +765,8 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 	for i := range cfg.Platforms {
 		p := &cfg.Platforms[i]
 		p.Platform = strings.ToLower(strings.TrimSpace(p.Platform))
-		if p.Platform == "" {
-			return fmt.Errorf("%w: empty platform", ErrChannelMonitorV2InvalidConfig)
+		if p.Platform != PlatformOpenAI {
+			return fmt.Errorf("%w: only OpenAI is supported", ErrChannelMonitorV2InvalidConfig)
 		}
 		if _, ok := seen[p.Platform]; ok {
 			return fmt.Errorf("%w: duplicate platform %s", ErrChannelMonitorV2InvalidConfig, p.Platform)

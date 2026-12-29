@@ -39,7 +39,7 @@ func UpstreamRateLimitRetryAfterSeconds(statusCode int, headers http.Header, bod
 	if statusCode != http.StatusTooManyRequests {
 		return 0, false
 	}
-	if isOpenAIRequestScopedCapacityShed(ExtractUpstreamErrorMessage(body), body) {
+	if gjson.GetBytes(body, "error.code").String() == "server_is_overloaded" {
 		return 0, false
 	}
 	delay, ok := parseUpstreamRetryAfterDelay(headers, body)

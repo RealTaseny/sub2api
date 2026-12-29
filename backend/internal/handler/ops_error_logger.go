@@ -517,7 +517,7 @@ func isOpsNoAvailableAccountError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, service.ErrNoAvailableAccounts) || errors.Is(err, service.ErrNoAvailableCompactAccounts) {
+	if errors.Is(err, service.ErrNoAvailableAccounts) {
 		return true
 	}
 	return isOpsNoAvailableAccountMessage(err.Error())
@@ -863,30 +863,7 @@ func (w *opsCaptureWriter) SetWriteDeadline(deadline time.Time) error {
 
 var _ gin.ResponseWriter = (*opsCaptureWriter)(nil)
 
-// writeErrorEvent sends data as an SSE event named error, unless the client already got one.
-// Ops captures data as it was given in both cases, so it records the same failure.
-func writeErrorEvent(writer gin.ResponseWriter, data string) error {
-	w, ok := writer.(*opsCaptureWriter)
-	if !ok {
-		_, err := writer.WriteString("event: error\n" + data)
-		return err
-	}
-	state, rw := w.beginDelegatedCall()
-	if state == nil {
-		return nil
-	}
-	sent := state.errorEvent.sent
-	state.captureResponseChunk([]byte(data), rw.Status())
-	state.mu.Unlock()
-	defer finishDelegatedCall(state)
-	if sent {
-		return nil
-	}
-	_, err := rw.WriteString("event: error\n" + data)
-	return err
-}
-
-// sseErrorEvent reads a stream like the Anthropic SDKs: the event name loses one space after
+// sseErrorEvent reads an SSE stream: the event name loses one space after
 // the colon and nothing else, and the event is out only once a blank line ends it.
 type sseErrorEvent struct {
 	line  []byte
@@ -1268,7 +1245,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 
-		// Google 格式错误体没有 type 字段，或请求级客户端失败携带非标准类型：按网关回写时登记的错误类型补齐。
+		// 请求级客户端失败携带非标准类型：按网关回写时登记的错误类型补齐。
 		if errType, code := service.OpsLocalErrorType(c); errType != "" {
 			if service.IsOpsRequestScopedError(c) && (parsed.StreamFailure || !isKnownOpsErrorType(parsed.ErrorType) || parsed.ErrorType == "api_error") {
 				parsed.ErrorType = errType
@@ -1535,7 +1512,7 @@ func opsStreamErrorsAllRequestScoped(streamErrs []service.OpsStreamError) bool {
 
 func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus int, streamErr service.OpsStreamError) {
 	// 命中 skip_monitoring=true 透传规则的请求跳过落库，与其它分支一致。
-	if streamErr.SkipMonitoring || (streamErr.Turn == 0 && !streamErr.RequestScoped && shouldSkipFinalOpsFailure(c)) {
+	if streamErr.SkipMonitoring || (!streamErr.RequestScoped && shouldSkipFinalOpsFailure(c)) {
 		return
 	}
 
@@ -1658,9 +1635,6 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	if !streamErr.RequestScoped {
 		applyOpsUpstreamFieldsFromContext(c, entry)
 	}
-	if streamErr.Turn > 0 && !streamErr.RequestScoped {
-		applyOpsStreamErrorSnapshot(entry, streamErr)
-	}
 
 	if apiKey != nil {
 		entry.APIKeyID = &apiKey.ID
@@ -1681,49 +1655,6 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	}
 
 	enqueueOpsErrorLog(ops, entry)
-}
-
-func applyOpsStreamErrorSnapshot(entry *service.OpsInsertErrorLogInput, streamErr service.OpsStreamError) {
-	if entry == nil {
-		return
-	}
-	if streamErr.AccountID > 0 {
-		accountID := streamErr.AccountID
-		entry.AccountID = &accountID
-	}
-	entry.UpstreamModel = strings.TrimSpace(streamErr.UpstreamModel)
-	entry.UpstreamStatusCode = nil
-	if streamErr.UpstreamStatus > 0 {
-		status := streamErr.UpstreamStatus
-		entry.UpstreamStatusCode = &status
-	}
-	entry.UpstreamErrorMessage = nil
-	if message := strings.TrimSpace(streamErr.UpstreamMessage); message != "" {
-		entry.UpstreamErrorMessage = &message
-	}
-	entry.UpstreamErrorDetail = nil
-	if detail := strings.TrimSpace(streamErr.UpstreamDetail); detail != "" {
-		entry.UpstreamErrorDetail = &detail
-	}
-	entry.UpstreamErrors = streamErr.UpstreamErrors
-	lastStage := ""
-	for i := len(streamErr.UpstreamErrors) - 1; i >= 0; i-- {
-		if streamErr.UpstreamErrors[i] != nil {
-			lastStage = streamErr.UpstreamErrors[i].Stage
-			break
-		}
-	}
-	if lastStage == string(service.GatewayFailureStageAccountAuth) {
-		entry.ErrorPhase = string(service.GatewayFailureStageAccountAuth)
-		entry.ErrorOwner = "provider"
-		entry.ErrorSource = "gateway"
-		entry.IsBusinessLimited = false
-	} else if streamErr.UpstreamStatus > 0 || len(streamErr.UpstreamErrors) > 0 {
-		entry.ErrorPhase = "upstream"
-		entry.ErrorOwner = "provider"
-		entry.ErrorSource = "upstream_http"
-		entry.IsBusinessLimited = false
-	}
 }
 
 func shouldSkipFinalOpsFailure(c *gin.Context) bool {
@@ -1905,7 +1836,7 @@ func parseOpsErrorResponse(body []byte) parsedOpsError {
 		return parsedOpsError{Message: truncateString(string(body), 1024)}
 	}
 
-	// Claude/OpenAI-style gateway error: { type:"error", error:{ type, message } }
+	// OpenAI-style gateway error: { type:"error", error:{ type, message } }
 	if errObj, ok := m["error"].(map[string]any); ok {
 		t, _ := errObj["type"].(string)
 		msg, _ := errObj["message"].(string)
@@ -2130,7 +2061,7 @@ func sanitizeOpsSSEDataForPersistence(body []byte) string {
 
 func inferResponsesFailedOpsErrorType(code string) string {
 	switch strings.TrimSpace(code) {
-	case "rate_limit_exceeded":
+	case "rate_limit_exceeded", "subscription_sharing_usage_limit_exceeded":
 		return "rate_limit_error"
 	case "permission_denied", "permission_error", "insufficient_permissions", "cyber_policy", "content_policy":
 		return "permission_error"
@@ -2142,7 +2073,7 @@ func inferResponsesFailedOpsErrorType(code string) string {
 		return "service_unavailable_error"
 	case "authentication_failed":
 		return "authentication_error"
-	case service.OpenAIUpstreamStreamReadErrorCode,
+	case "invalid_upstream_response", "upstream_connection_error", "upstream_timeout", service.OpenAIUpstreamStreamReadErrorCode,
 		service.OpenAIUpstreamHTTP2StreamErrorCode,
 		service.OpenAIUpstreamStreamTruncatedCode:
 		return "upstream_error"
@@ -2156,7 +2087,7 @@ func inferStreamFailureStatus(_ *gin.Context, parsed parsedOpsError) int {
 		return parsed.StatusCode
 	}
 	switch strings.TrimSpace(parsed.Code) {
-	case "rate_limit_exceeded":
+	case "rate_limit_exceeded", "subscription_sharing_usage_limit_exceeded":
 		return http.StatusTooManyRequests
 	case "permission_denied", "permission_error", "insufficient_permissions", "cyber_policy", "content_policy":
 		return http.StatusForbidden
@@ -2201,9 +2132,6 @@ func getOpsAPIKey(c *gin.Context) *service.APIKey {
 }
 
 func resolveOpsPlatform(ctx context.Context, apiKey *service.APIKey, fallback string) string {
-	if platform, ok := service.ResolvedTargetPlatformFromContext(ctx); ok {
-		return platform
-	}
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform != "" {
 		return apiKey.Group.Platform
 	}
@@ -2211,17 +2139,10 @@ func resolveOpsPlatform(ctx context.Context, apiKey *service.APIKey, fallback st
 }
 
 func guessPlatformFromPath(path string) string {
-	p := strings.ToLower(path)
-	switch {
-	case strings.HasPrefix(p, "/antigravity/"):
-		return service.PlatformAntigravity
-	case strings.HasPrefix(p, "/v1beta/"):
-		return service.PlatformGemini
-	case strings.Contains(p, "/responses"), strings.Contains(p, "/images/"):
+	if strings.HasPrefix(path, "/v1/") {
 		return service.PlatformOpenAI
-	default:
-		return ""
 	}
+	return ""
 }
 
 // isKnownOpsErrorType returns true if t is a recognized error type used by the
@@ -2258,7 +2179,7 @@ func normalizeOpsErrorType(errType string, code string) string {
 		return "billing_error"
 	case opsCodeUsageLimitExceeded, opsCodeSubscriptionNotFound, opsCodeSubscriptionInvalid:
 		return "subscription_error"
-	case service.OpenAIUpstreamStreamReadErrorCode,
+	case "invalid_upstream_response", "upstream_connection_error", "upstream_timeout", service.OpenAIUpstreamStreamReadErrorCode,
 		service.OpenAIUpstreamHTTP2StreamErrorCode,
 		service.OpenAIUpstreamStreamTruncatedCode:
 		return "upstream_error"
@@ -2382,7 +2303,7 @@ func classifyOpsIsBusinessLimited(errType, phase, code string, status int, messa
 }
 
 func isOpsClientAuthError(code string, msg string) bool {
-	switch strings.TrimSpace(code) {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
 	case opsCodeInvalidAPIKey,
 		opsCodeAPIKeyRequired,
 		opsCodeAPIKeyExpired,
@@ -2390,7 +2311,7 @@ func isOpsClientAuthError(code string, msg string) bool {
 		opsCodeUserNotFound,
 		opsCodeUserInactive,
 		opsCodeGroupDeleted,
-		opsCodeGroupDisabled:
+		opsCodeGroupDisabled, "GROUP_UNASSIGNED", "GROUP_NOT_AVAILABLE":
 		return true
 	}
 	return strings.Contains(msg, "invalid api key") ||
@@ -2404,13 +2325,15 @@ func isOpsClientAuthError(code string, msg string) bool {
 }
 
 func isOpsLocalBusinessLimitError(code string, msg string) bool {
-	switch strings.TrimSpace(code) {
+	if strings.EqualFold(code, opsCodeAPIKeyQueryDeprecated) {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(code)) {
 	case opsCodeInsufficientBalance,
 		opsCodeUsageLimitExceeded,
 		opsCodeSubscriptionNotFound,
 		opsCodeSubscriptionInvalid,
-		opsCodeAPIKeyQuotaExhausted,
-		opsCodeAPIKeyQueryDeprecated:
+		opsCodeAPIKeyQuotaExhausted, "GATEWAY_QUEUE_FULL", "GATEWAY_CONCURRENCY_LIMIT":
 		return true
 	}
 	return strings.Contains(msg, "api key in query parameter is deprecated") ||
@@ -2419,7 +2342,6 @@ func isOpsLocalBusinessLimitError(code string, msg string) bool {
 		strings.Contains(msg, "subscription is invalid or expired") ||
 		strings.Contains(msg, opsErrInsufficientBalance) ||
 		strings.Contains(msg, "insufficient account balance") ||
-		strings.Contains(msg, "api key group platform is not gemini") ||
 		strings.Contains(msg, "api key 额度已用完") ||
 		strings.Contains(msg, "api key 5小时限额已用完") ||
 		strings.Contains(msg, "api key 日限额已用完") ||
@@ -2431,18 +2353,10 @@ func isOpsLocalBusinessLimitError(code string, msg string) bool {
 		strings.Contains(msg, "requests-per-minute limit exceeded") ||
 		strings.Contains(msg, "too many pending requests") ||
 		strings.Contains(msg, "concurrency limit exceeded") ||
-		strings.Contains(msg, "image generation concurrency limit exceeded") ||
-		strings.Contains(msg, "this group is restricted to claude code clients") ||
-		strings.Contains(msg, "this group does not allow /v1/messages dispatch") ||
-		strings.Contains(msg, "image generation is not enabled for this group") ||
 		(strings.Contains(msg, "reasoning effort") && strings.Contains(msg, "exceeds this group's limit")) ||
-		strings.Contains(msg, "token counting is not supported for this platform") ||
-		strings.Contains(msg, "images api is not supported for this platform") ||
-		(strings.Contains(msg, "model ") && strings.Contains(msg, " not in whitelist")) ||
-		(strings.Contains(msg, "beta feature ") && strings.Contains(msg, " is not allowed")) ||
-		(strings.Contains(msg, "openai service_tier=") && strings.Contains(msg, " is not allowed for model")) ||
-		strings.Contains(msg, "this account only allows codex official clients") ||
-		strings.Contains(msg, "openai wsv1 is temporarily unsupported")
+		strings.Contains(msg, "not available for this group") ||
+		strings.Contains(msg, "not allowed in the selected group") ||
+		strings.Contains(msg, "an active openai group is required")
 }
 
 func hasOpsUpstreamErrorContext(c *gin.Context) bool {
@@ -2489,7 +2403,6 @@ func isOpsNoAvailableAccountMessage(message string) bool {
 	msg := strings.ToLower(message)
 	return strings.Contains(msg, opsErrNoAvailableAccounts) ||
 		strings.Contains(msg, "no available account") ||
-		strings.Contains(msg, "no available gemini accounts") ||
 		strings.Contains(msg, "no available openai accounts") ||
 		strings.Contains(msg, "no available compatible accounts")
 }

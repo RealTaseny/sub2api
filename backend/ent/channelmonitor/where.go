@@ -75,11 +75,6 @@ func CheckMode(v string) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldCheckMode, v))
 }
 
-// AccountID applies equality check predicate on the "account_id" field. It's identical to AccountIDEQ.
-func AccountID(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldEQ(FieldAccountID, v))
-}
-
 // APIMode applies equality check predicate on the "api_mode" field. It's identical to APIModeEQ.
 func APIMode(v string) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldAPIMode, v))
@@ -368,56 +363,6 @@ func CheckModeEqualFold(v string) predicate.ChannelMonitor {
 // CheckModeContainsFold applies the ContainsFold predicate on the "check_mode" field.
 func CheckModeContainsFold(v string) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldContainsFold(FieldCheckMode, v))
-}
-
-// AccountIDEQ applies the EQ predicate on the "account_id" field.
-func AccountIDEQ(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldEQ(FieldAccountID, v))
-}
-
-// AccountIDNEQ applies the NEQ predicate on the "account_id" field.
-func AccountIDNEQ(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldNEQ(FieldAccountID, v))
-}
-
-// AccountIDIn applies the In predicate on the "account_id" field.
-func AccountIDIn(vs ...int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldIn(FieldAccountID, vs...))
-}
-
-// AccountIDNotIn applies the NotIn predicate on the "account_id" field.
-func AccountIDNotIn(vs ...int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldNotIn(FieldAccountID, vs...))
-}
-
-// AccountIDGT applies the GT predicate on the "account_id" field.
-func AccountIDGT(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldGT(FieldAccountID, v))
-}
-
-// AccountIDGTE applies the GTE predicate on the "account_id" field.
-func AccountIDGTE(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldGTE(FieldAccountID, v))
-}
-
-// AccountIDLT applies the LT predicate on the "account_id" field.
-func AccountIDLT(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldLT(FieldAccountID, v))
-}
-
-// AccountIDLTE applies the LTE predicate on the "account_id" field.
-func AccountIDLTE(v int64) predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldLTE(FieldAccountID, v))
-}
-
-// AccountIDIsNil applies the IsNil predicate on the "account_id" field.
-func AccountIDIsNil() predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldIsNull(FieldAccountID))
-}
-
-// AccountIDNotNil applies the NotNil predicate on the "account_id" field.
-func AccountIDNotNil() predicate.ChannelMonitor {
-	return predicate.ChannelMonitor(sql.FieldNotNull(FieldAccountID))
 }
 
 // APIModeEQ applies the EQ predicate on the "api_mode" field.

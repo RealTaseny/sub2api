@@ -34,7 +34,9 @@ func TestConcurrencyCacheSuite(t *testing.T) {
 
 func (s *ConcurrencyCacheSuite) SetupTest() {
 	s.IntegrationRedisSuite.SetupTest()
-	s.rawCache = NewConcurrencyCache(s.rdb, testSlotTTLMinutes, int(testSlotTTL.Seconds())).(*concurrencyCache)
+	raw, ok := NewConcurrencyCache(s.rdb, testSlotTTLMinutes, int(testSlotTTL.Seconds())).(*concurrencyCache)
+	s.Require().True(ok)
+	s.rawCache = raw
 	s.cache = s.rawCache
 }
 
@@ -48,89 +50,6 @@ func (s *ConcurrencyCacheSuite) apiKeyConcurrencyCache() apiKeyConcurrencyCacheF
 	cache, ok := s.cache.(apiKeyConcurrencyCacheForTest)
 	require.True(s.T(), ok)
 	return cache
-}
-
-func (s *ConcurrencyCacheSuite) TestOpenAIWSIngressAPIKeySlot_HardLimitRefreshAndRelease() {
-	apiKeyID := int64(9011)
-	firstLeaseID := "ingress-first"
-	secondLeaseID := "ingress-second"
-
-	ok, err := s.rawCache.AcquireOpenAIWSIngressLease(s.ctx, apiKeyID, 1, firstLeaseID)
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok)
-
-	ok, err = s.rawCache.AcquireOpenAIWSIngressLease(s.ctx, apiKeyID, 1, secondLeaseID)
-	require.NoError(s.T(), err)
-	require.False(s.T(), ok, "a second live session must not exceed the API key limit")
-
-	ok, err = s.rawCache.RefreshOpenAIWSIngressLease(s.ctx, apiKeyID, firstLeaseID)
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok, "the current owner must be able to refresh its lease")
-
-	require.NoError(s.T(), s.rawCache.ReleaseOpenAIWSIngressLease(s.ctx, apiKeyID, firstLeaseID))
-	ok, err = s.rawCache.AcquireOpenAIWSIngressLease(s.ctx, apiKeyID, 1, secondLeaseID)
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok, "released capacity must become available immediately")
-}
-
-func (s *ConcurrencyCacheSuite) TestOpenAIWSIngressAPIKeySlot_ReapsCrashedLeaseWithoutDeletingLiveOtherInstance() {
-	apiKeyID := int64(9012)
-	key := openAIWSIngressLeaseKey(apiKeyID)
-	now, err := s.rawCache.redisUnixSeconds(s.ctx)
-	require.NoError(s.T(), err)
-	require.NoError(s.T(), s.rdb.ZAdd(s.ctx, key,
-		redis.Z{Score: float64(now - openAIWSIngressLeaseTTLSeconds - 1), Member: "crashed-instance"},
-		redis.Z{Score: float64(now), Member: "live-other-instance"},
-	).Err())
-	require.NoError(s.T(), s.rdb.Expire(s.ctx, key, time.Duration(openAIWSIngressLeaseTTLSeconds)*time.Second).Err())
-
-	ok, err := s.rawCache.AcquireOpenAIWSIngressLease(s.ctx, apiKeyID, 2, "new-instance")
-	require.NoError(s.T(), err)
-	require.True(s.T(), ok, "the crashed member should be reaped before enforcing the limit")
-
-	_, err = s.rdb.ZScore(s.ctx, key, "crashed-instance").Result()
-	require.ErrorIs(s.T(), err, redis.Nil)
-	_, err = s.rdb.ZScore(s.ctx, key, "live-other-instance").Result()
-	require.NoError(s.T(), err, "a live lease owned by another instance must be preserved")
-	count, err := s.rdb.ZCard(s.ctx, key).Result()
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), int64(2), count)
-}
-
-func (s *ConcurrencyCacheSuite) TestLiveLease_CountsTowardRegularAccountAndUserLimits() {
-	liveCache, ok := s.cache.(service.LiveConcurrencyCache)
-	require.True(s.T(), ok)
-
-	accountID := int64(9101)
-	userID := int64(9102)
-	apiKeyID := int64(9103)
-	acquired, err := liveCache.AcquireLiveLease(
-		s.ctx,
-		accountID,
-		1,
-		userID,
-		1,
-		apiKeyID,
-		"live-integration",
-		false,
-	)
-	require.NoError(s.T(), err)
-	require.True(s.T(), acquired)
-
-	regularAccount, err := s.cache.AcquireAccountSlot(s.ctx, accountID, 1, "regular-account")
-	require.NoError(s.T(), err)
-	require.False(s.T(), regularAccount)
-	regularUser, err := s.cache.AcquireUserSlot(s.ctx, userID, 1, "regular-user")
-	require.NoError(s.T(), err)
-	require.False(s.T(), regularUser)
-
-	refreshed, err := liveCache.RefreshLiveLease(s.ctx, accountID, userID, apiKeyID, "live-integration")
-	require.NoError(s.T(), err)
-	require.True(s.T(), refreshed)
-	require.NoError(s.T(), liveCache.ReleaseLiveLease(s.ctx, accountID, userID, apiKeyID, "live-integration"))
-	regularAccount, err = s.cache.AcquireAccountSlot(s.ctx, accountID, 1, "regular-account")
-	require.NoError(s.T(), err)
-	require.True(s.T(), regularAccount)
 }
 
 func (s *ConcurrencyCacheSuite) TestAccountSlot_AcquireAndRelease() {
@@ -522,7 +441,6 @@ func (s *ConcurrencyCacheSuite) TestGetUserConcurrency_Missing() {
 }
 
 func (s *ConcurrencyCacheSuite) TestGetAccountsLoadBatch() {
-	s.T().Skip("TODO: Fix this test - CurrentConcurrency returns 0 instead of expected value in CI")
 	// Setup: Create accounts with different load states
 	account1 := int64(100)
 	account2 := int64(101)

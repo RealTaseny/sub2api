@@ -6,35 +6,14 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
-func lastOpenAIModelSegment(model string) string {
-	model = strings.TrimSpace(model)
-	if model == "" {
-		return ""
-	}
-	if strings.Contains(model, "/") {
-		parts := strings.Split(model, "/")
-		model = parts[len(parts)-1]
-	}
-	return strings.TrimSpace(model)
-}
-
 func canonicalizeOpenAIModelAliasSpelling(model string) string {
 	return openai.CanonicalizeOpenAIModelAliasSpelling(model)
 }
 
-func normalizeKnownOpenAICodexModel(model string) string {
+func normalizeKnownOpenAIBillingModel(model string) string {
 	normalized := canonicalizeOpenAIModelAliasSpelling(model)
 	if normalized == "" {
 		return ""
-	}
-
-	if mapped := getNormalizedCodexModel(normalized); mapped != "" {
-		return mapped
-	}
-	if strings.HasSuffix(normalized, "-openai-compact") {
-		if mapped := getNormalizedCodexModel(strings.TrimSuffix(normalized, "-openai-compact")); mapped != "" {
-			return mapped
-		}
 	}
 
 	if base := openai.GPT63ModelID(normalized); base != "" {
@@ -56,73 +35,32 @@ func normalizeKnownOpenAICodexModel(model string) string {
 		return "gpt-6-luna"
 	}
 
-	switch {
-	case normalized == "gpt-6" || normalized == "gpt-6-astra":
+	for _, base := range []string{"gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5-pro", "gpt-5.5", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.4", "gpt-5.2"} {
+		if normalized == base {
+			return base
+		}
+		if suffix, ok := strings.CutPrefix(normalized, base+"-"); ok && isKnownOpenAIModelSuffix(suffix) {
+			return base
+		}
+	}
+	if normalized == "gpt-6" {
 		return "gpt-6-astra"
-	case strings.Contains(normalized, "gpt-5.6-sol"):
-		return "gpt-5.6-sol"
-	case strings.Contains(normalized, "gpt-5.6-terra"):
-		return "gpt-5.6-terra"
-	case strings.Contains(normalized, "gpt-5.6-luna"):
-		return "gpt-5.6-luna"
-	case normalized == "gpt-5.6":
-		return "gpt-5.6-sol"
-	case strings.HasPrefix(normalized, "gpt-5.6-"):
-		suffix := strings.TrimPrefix(normalized, "gpt-5.6-")
-		if suffix == "max" || isKnownCodexModelSuffix(suffix) {
-			return "gpt-5.6-sol"
-		}
-		return ""
-	case strings.Contains(normalized, "gpt-5.5-pro"):
-		return "gpt-5.5-pro"
-	case strings.Contains(normalized, "gpt-5.5"):
-		return "gpt-5.5"
-	case strings.Contains(normalized, "gpt-5.4-mini"):
-		return "gpt-5.4-mini"
-	case strings.Contains(normalized, "gpt-5.4-nano"):
-		return "gpt-5.4-nano"
-	case strings.Contains(normalized, "gpt-5.4"):
-		return "gpt-5.4"
-	case strings.Contains(normalized, "gpt-5.2"):
-		return "gpt-5.2"
-	case strings.Contains(normalized, "gpt-5.3-codex-spark"):
-		return "gpt-5.3-codex-spark"
-	case strings.Contains(normalized, "gpt-5.3-codex"):
-		return "gpt-5.3-codex"
-	case strings.Contains(normalized, "gpt-5.3"):
-		return "gpt-5.3-codex"
-	case strings.Contains(normalized, "codex"):
-		return "gpt-5.3-codex"
-	case strings.Contains(normalized, "gpt-5"):
-		return "gpt-5.4"
-	default:
-		return ""
 	}
-}
-
-// isOpenAIGPT56Model 判断是否 GPT-5.6 系列模型；入参可为原始模型名
-// （含大小写/路径/后缀变体）或已归一化的基名，两者均能正确识别。
-func isOpenAIGPT56Model(model string) bool {
-	normalized := canonicalizeOpenAIModelAliasSpelling(model)
 	if normalized == "gpt-5.6" {
-		return true
+		return "gpt-5.6-sol"
 	}
-	if suffix, ok := strings.CutPrefix(normalized, "gpt-5.6-"); ok && (suffix == "max" || isKnownCodexModelSuffix(suffix)) {
-		return true
+	if suffix, ok := strings.CutPrefix(normalized, "gpt-5.6-"); ok && isKnownOpenAIModelSuffix(suffix) {
+		return "gpt-5.6-sol"
 	}
-	for _, prefix := range []string{"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"} {
-		if normalized == prefix || strings.HasPrefix(normalized, prefix+"-") {
-			return true
-		}
-	}
-	return false
+	return ""
 }
 
-// isOpenAIGPT6AstraModel reports GPT-6 Astra and dated/provider-prefixed variants.
-// The public "gpt-6" alias routes to Astra; unrelated GPT-6 families stay excluded.
+func isOpenAIGPT56Model(model string) bool {
+	return strings.HasPrefix(normalizeKnownOpenAIBillingModel(model), "gpt-5.6-")
+}
+
 func isOpenAIGPT6AstraModel(model string) bool {
-	normalized := canonicalizeOpenAIModelAliasSpelling(model)
-	return normalized == "gpt-6" || normalized == "gpt-6-astra" || strings.HasPrefix(normalized, "gpt-6-astra-")
+	return normalizeKnownOpenAIBillingModel(model) == "gpt-6-astra"
 }
 
 func appendUsageBillingModelCandidate(candidates []string, seen map[string]struct{}, model string) []string {
@@ -147,7 +85,7 @@ func appendUsageBillingModelCandidate(candidates []string, seen map[string]struc
 	if canonical := canonicalizeOpenAIModelAliasSpelling(trimmed); canonical != "" {
 		add(canonical)
 	}
-	if normalized := normalizeKnownOpenAICodexModel(trimmed); normalized != "" {
+	if normalized := normalizeKnownOpenAIBillingModel(trimmed); normalized != "" {
 		add(normalized)
 	}
 	return candidates
@@ -171,6 +109,25 @@ func firstUsageBillingModel(candidates []string) string {
 	return ""
 }
 
-func isOpenAIGPT6Model(model string) bool {
-	return openai.GPT63ModelID(model) != "" || openai.GPT62ModelID(model) != "" || openai.IsGPT61TerraModelSpelling(model) || isOpenAIGPT6AstraModel(model) || openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model)
+func isKnownOpenAIModelSuffix(suffix string) bool {
+	switch suffix {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "openai-compact":
+		return true
+	}
+	return isOpenAIModelDateSuffix(suffix)
+}
+
+func isOpenAIModelDateSuffix(suffix string) bool {
+	parts := strings.Split(suffix, "-")
+	if len(parts) != 3 || len(parts[0]) != 4 || len(parts[1]) != 2 || len(parts[2]) != 2 {
+		return false
+	}
+	for _, part := range parts {
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }

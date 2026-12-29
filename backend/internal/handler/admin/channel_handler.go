@@ -58,9 +58,9 @@ type updateChannelRequest struct {
 }
 
 type channelModelPricingRequest struct {
-	Platform                   string                     `json:"platform" binding:"omitempty,max=50"`
+	Platform                   string                     `json:"platform" binding:"required,oneof=openai"`
 	Models                     []string                   `json:"models" binding:"required,min=1,max=100"`
-	BillingMode                string                     `json:"billing_mode" binding:"omitempty,oneof=token per_request image"`
+	BillingMode                string                     `json:"billing_mode" binding:"omitempty,oneof=token per_request"`
 	InputPrice                 *float64                   `json:"input_price" binding:"omitempty,min=0"`
 	OutputPrice                *float64                   `json:"output_price" binding:"omitempty,min=0"`
 	CacheWritePrice            *float64                   `json:"cache_write_price" binding:"omitempty,min=0"`
@@ -259,9 +259,6 @@ func pricingToResponse(p *service.ChannelModelPricing) channelModelPricingRespon
 		billingMode = string(service.BillingModeToken)
 	}
 	platform := p.Platform
-	if platform == "" {
-		platform = service.PlatformAnthropic
-	}
 	intervals := make([]pricingIntervalResponse, 0, len(p.Intervals))
 	for _, iv := range p.Intervals {
 		intervals = append(intervals, intervalToResponse(iv))
@@ -480,10 +477,10 @@ func (h *ChannelHandler) Create(c *gin.Context) {
 	}
 
 	pricing := pricingRequestToService(req.ModelPricing, true)
-	// Main model_pricing requires a platform; default to anthropic for backward compatibility.
+	// Main model_pricing requires a platform; default to OpenAI for backward compatibility.
 	for i := range pricing {
 		if pricing[i].Platform == "" {
-			pricing[i].Platform = service.PlatformAnthropic
+			pricing[i].Platform = service.PlatformOpenAI
 		}
 	}
 
@@ -556,7 +553,7 @@ func (h *ChannelHandler) Update(c *gin.Context) {
 		pricing := pricingRequestToService(*req.ModelPricing, true)
 		for i := range pricing {
 			if pricing[i].Platform == "" {
-				pricing[i].Platform = service.PlatformAnthropic
+				pricing[i].Platform = service.PlatformOpenAI
 			}
 		}
 		input.ModelPricing = &pricing
@@ -608,7 +605,7 @@ func (h *ChannelHandler) Delete(c *gin.Context) {
 }
 
 // GetModelDefaultPricing 获取模型的默认定价（用于前端自动填充）
-// GET /api/v1/admin/channels/model-pricing?model=claude-sonnet-4
+// GET /api/v1/admin/channels/model-pricing?model=gpt-5.4
 func (h *ChannelHandler) GetModelDefaultPricing(c *gin.Context) {
 	model := strings.TrimSpace(c.Query("model"))
 	if model == "" {
@@ -647,7 +644,7 @@ func (h *ChannelHandler) GetModelDefaultPricing(c *gin.Context) {
 }
 
 // SyncPricingModels 返回 LiteLLM 定价目录中指定平台的最新模型列表
-// GET /api/v1/admin/channels/pricing/sync-models?platform=anthropic
+// GET /api/v1/admin/channels/pricing/sync-models?platform=openai
 func (h *ChannelHandler) SyncPricingModels(c *gin.Context) {
 	platform := strings.ToLower(strings.TrimSpace(c.Query("platform")))
 	if platform == "" {

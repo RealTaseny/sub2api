@@ -56,7 +56,7 @@ func (r *scopedSelectionAccountRepo) GetByID(ctx context.Context, id int64) (*Ac
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if rows.Next() {
 		err = rows.Scan(&a.ProxyID)
 	}
@@ -71,41 +71,10 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	repo := &scopedSelectionAccountRepo{&scopedAdminWriteTestRepo{login: login}}
 	proxy := &scopedSelectionProxyRepo{id: 7}
-	s := &adminServiceImpl{accountRepo: repo, proxyRepo: proxy, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	s := &adminServiceImpl{accountRepo: repo, accountMetadataRepo: repo, proxyRepo: proxy, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}}
 	ctx := adminaccess.WithPrincipal(context.Background(), principal)
-	for _, field := range []string{`"proxy_id":7`, `"proxy_mode":"random"`, `"random_proxy":true`, `"proxy_mode":"least_used"`, `"proxy_mode":"direct"`} {
-		var body map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal([]byte(`{"name":"代理选择","platform":"openai","type":"oauth","group_ids":[1],"credentials":{"access_token":"fixture"},`+field+`}`), &body))
-		_, err = s.ScopedAdminWrite(ctx, 0, "", body, nil)
-		require.Equal(t, 403, infraerrors.Code(err))
-		require.Zero(t, proxy.calls)
-		principal.Policy.Rules[0].Permissions = append(principal.Policy.Rules[0].Permissions, "accounts.network")
-		a, err := s.ScopedAdminWrite(ctx, 0, "", body, nil)
-		require.NoError(t, err)
-		var id *int64
-		require.NoError(t, db.QueryRow(`SELECT proxy_id FROM accounts WHERE id=$1`, a.ID).Scan(&id))
-		if field == `"proxy_mode":"direct"` {
-			require.Nil(t, id)
-		} else {
-			require.NotNil(t, id)
-			require.EqualValues(t, 7, *id)
-		}
-		principal.Policy.Rules[0].Permissions = principal.Policy.Rules[0].Permissions[:2]
-		proxy.calls = 0
-	}
 	principal.Policy.Rules[0].Permissions = append(principal.Policy.Rules[0].Permissions, "accounts.network", "accounts.schedule", "accounts.groups")
-	for _, mode := range []string{"random", "least_used"} {
-		input := &CreateAccountInput{Name: "导入代理", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "fixture"}, GroupIDs: []int64{1}, ProxyMode: mode}
-		a, err := s.ScopedAdminCreateCodex(ctx, input)
-		require.NoError(t, err)
-		require.Equal(t, mode, proxy.mode)
-		require.EqualValues(t, 7, *a.ProxyID)
-		repo.failBind = true
-		_, err = s.ScopedAdminCreateCodex(ctx, input)
-		require.Error(t, err)
-		repo.failBind = false
-	}
 	_, err = db.Exec(`INSERT INTO accounts(id,name,platform,type,proxy_id) VALUES(1001,'可管理','openai','oauth',7),(1002,'组外','openai','oauth',7),(1003,'类型外','openai','apikey',7); INSERT INTO account_groups VALUES(1001,1),(1002,2),(1003,1);`)
 	require.NoError(t, err)
 	fields := map[string]json.RawMessage{"proxy_mode": json.RawMessage(`"least_used"`)}
@@ -118,11 +87,6 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 	denied := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.credentials", "accounts.schedule"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}})
 	_, err = s.ScopedAdminWrite(denied, 1001, "", fields, nil)
 	require.Equal(t, 403, infraerrors.Code(err))
-	_, err = s.ScopedAdminUpdateCodex(denied, 1001, &UpdateAccountInput{Credentials: map[string]any{"access_token": "fixture"}, ProxyMode: "random"}, func(_ *Account, _ *UpdateAccountInput) error {
-		t.Fatal("缺网络权限不能执行更新回调")
-		return nil
-	})
-	require.Equal(t, 403, infraerrors.Code(err))
 	require.Equal(t, calls, proxy.calls)
 	proxy.id = 8
 	updated, err := s.ScopedAdminWrite(ctx, 1001, "", fields, nil)
@@ -131,7 +95,7 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 	updated, err = s.ScopedAdminWrite(ctx, 1001, "", map[string]json.RawMessage{"proxy_mode": json.RawMessage(`"direct"`)}, nil)
 	require.NoError(t, err)
 	require.Nil(t, updated.ProxyID)
-	updated, err = s.ScopedAdminUpdateCodex(ctx, 1001, &UpdateAccountInput{Credentials: map[string]any{"access_token": "fixture"}, ProxyMode: "random"}, func(_ *Account, _ *UpdateAccountInput) error { return nil })
+	updated, err = s.ScopedAdminWrite(ctx, 1001, "", fields, nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 8, *updated.ProxyID)
 	// 更新后的后续分组失败应回滚代理绑定。
@@ -143,7 +107,7 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 8, *stored.ProxyID)
 	proxy.id = 0
-	_, err = s.ScopedAdminCreateCodex(ctx, &CreateAccountInput{Name: "空池禁止直连", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "fixture"}, GroupIDs: []int64{1}, ProxyMode: "random"})
+	_, err = s.ScopedAdminWrite(ctx, 1001, "", fields, nil)
 	require.Equal(t, 400, infraerrors.Code(err))
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE name='空池禁止直连'`).Scan(&count))
@@ -171,4 +135,14 @@ func TestNormalizeAccountProxySelectionConflicts(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		}
 	}
+}
+
+func (r *scopedSelectionAccountRepo) UpdateAccountMetadata(ctx context.Context, a *Account, patch AccountMetadataPatch) error {
+	if err := r.Update(ctx, a); err != nil {
+		return err
+	}
+	if patch.GroupIDs != nil {
+		return r.BindGroups(ctx, a.ID, *patch.GroupIDs)
+	}
+	return nil
 }

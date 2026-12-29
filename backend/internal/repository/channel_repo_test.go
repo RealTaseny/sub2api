@@ -40,8 +40,7 @@ func TestMarshalModelMapping(t *testing.T) {
 		{
 			name: "nested values",
 			input: map[string]map[string]string{
-				"openai":    {"*": "gpt-5.4"},
-				"anthropic": {"claude-old": "claude-new"},
+				"openai": {"gpt-5.*": "gpt-5.4", "test": "gpt-5.5"},
 			},
 		},
 	}
@@ -99,10 +98,9 @@ func TestUnmarshalModelMapping(t *testing.T) {
 		},
 		{
 			name:  "valid JSON",
-			input: []byte(`{"openai":{"gpt-4":"gpt-4-turbo"},"anthropic":{"old":"new"}}`),
+			input: []byte(`{"openai":{"gpt-4":"gpt-4-turbo"},"retired":{"old":"new"}}`),
 			want: map[string]map[string]string{
-				"openai":    {"gpt-4": "gpt-4-turbo"},
-				"anthropic": {"old": "new"},
+				"openai": {"gpt-4": "gpt-4-turbo"},
 			},
 		},
 		{

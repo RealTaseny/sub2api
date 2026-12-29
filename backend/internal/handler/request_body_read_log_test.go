@@ -21,6 +21,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestRequestBodyReadFailureLogsWithoutPayload(t *testing.T) {
@@ -64,9 +66,9 @@ func (r cancelOnReadErr) Read([]byte) (int, error) {
 	return 0, r.err
 }
 
-// The Anthropic /v1/messages handler reads the full body before it knows the
+// The /v1/responses handler reads the full body before it knows the
 // model or account. A failed read must report why instead of a generic 400.
-func TestGatewayMessagesClassifiesRequestBodyReadFailures(t *testing.T) {
+func TestGatewayResponsesClassifiesRequestBodyReadFailures(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	deadlineErr := &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
 
@@ -95,15 +97,15 @@ func TestGatewayMessagesClassifiesRequestBodyReadFailures(t *testing.T) {
 			if tc.cancelCtx {
 				failing = cancelOnReadErr{err: tc.readErr, cancel: cancel}
 			}
-			body := io.MultiReader(strings.NewReader(`{"model":"claude-sonnet-4-5","messages":[`), failing)
-			req := httptest.NewRequest(http.MethodPost, "/v1/messages", body).WithContext(ctx)
+			body := io.MultiReader(strings.NewReader(`{"model":"gpt-5.4","messages":[`), failing)
+			req := httptest.NewRequest(http.MethodPost, "/v1/responses", body).WithContext(ctx)
 			req.ContentLength = 1 << 20
 			c.Request = req
 			groupID := int64(1)
-			c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1, UserID: 1, GroupID: &groupID})
+			c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1, UserID: 1, User: &service.User{ID: 1}, GroupID: &groupID})
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1, Concurrency: 1})
 
-			(&GatewayHandler{}).Messages(c)
+			(&OpenAIGatewayHandler{}).Responses(c)
 
 			require.Equal(t, tc.wantStatus, c.Writer.Status())
 			if tc.wantMessage == "" {
@@ -118,23 +120,15 @@ func TestGatewayMessagesClassifiesRequestBodyReadFailures(t *testing.T) {
 				} `json:"error"`
 			}
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-			require.Equal(t, "error", resp.Type)
+			require.Empty(t, resp.Type)
 			require.Equal(t, "invalid_request_error", resp.Error.Type)
 			require.Equal(t, tc.wantMessage, resp.Error.Message)
 		})
 	}
 }
 
-// Google-format errors carry no type field; body read failures must still be
-// attributed to the client request rather than the platform.
-func TestGeminiRequestBodyReadTimeoutClassifiedAsClient(t *testing.T) {
-	entry := recordGoogleFormatOpsError(t, func(c *gin.Context) {
-		c.Request.Body = io.NopCloser(iotest.ErrReader(&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}))
-		readGeminiCachedContentBody(c)
-	})
-	require.Equal(t, http.StatusRequestTimeout, entry.StatusCode)
-	require.Equal(t, "invalid_request_error", entry.ErrorType)
-	require.Equal(t, "request", entry.ErrorPhase)
-	require.Equal(t, "client", entry.ErrorOwner)
-	require.Equal(t, "P3", entry.Severity)
+func newObservedLogger(t *testing.T) (*zap.Logger, *observer.ObservedLogs) {
+	t.Helper()
+	core, logs := observer.New(zap.WarnLevel)
+	return zap.New(core), logs
 }

@@ -1185,7 +1185,7 @@ func channelMonitorV2Where(filter service.ChannelMonitorV2Filter, cfg service.Ch
 func channelMonitorV2EnabledPlatforms(cfg service.ChannelMonitorV2Config) []string {
 	out := []string{}
 	for _, p := range cfg.Platforms {
-		if p.Enabled {
+		if p.Enabled && p.Platform == service.PlatformOpenAI {
 			out = append(out, p.Platform)
 		}
 	}

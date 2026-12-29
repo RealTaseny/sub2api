@@ -10,17 +10,11 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/typesafe"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
 // Group management implementations
@@ -78,7 +72,7 @@ func (s *adminServiceImpl) GetGroup(ctx context.Context, id int64) (*Group, erro
 
 func (s *adminServiceImpl) validateSimpleModeGroupAccess(group *Group) error {
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !IsGroupBindableInSimpleMode(group) {
-		return infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
+		return infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "Only OpenAI groups are supported")
 	}
 	return nil
 }
@@ -90,15 +84,21 @@ func (s *adminServiceImpl) GetGroupModelsListCandidates(ctx context.Context, id 
 		if err != nil {
 			return nil, err
 		}
+		if group.Platform != PlatformOpenAI {
+			return nil, infraerrors.BadRequest("INVALID_PLATFORM", "Only OpenAI groups are supported")
+		}
 		if platform == "" {
 			platform = group.Platform
 		}
 	}
 	if platform == "" {
-		platform = PlatformAnthropic
+		platform = PlatformOpenAI
 	}
 
-	candidates := defaultModelsListCandidateIDs(platform)
+	if platform != PlatformOpenAI {
+		return nil, infraerrors.BadRequest("INVALID_PLATFORM", "Only OpenAI groups are supported")
+	}
+	candidates := openai.DefaultModelIDs()
 	if s.accountRepo == nil || (id <= 0 && adminaccess.RestrictedFromContext(ctx) != nil) {
 		return candidates, nil
 	}
@@ -110,8 +110,6 @@ func (s *adminServiceImpl) GetGroupModelsListCandidates(ctx context.Context, id 
 	switch {
 	case id > 0:
 		accounts, err = s.accountRepo.ListSchedulableByGroupID(ctx, id)
-	case platform == PlatformComposite:
-		accounts, err = s.accountRepo.ListSchedulable(ctx)
 	default:
 		accounts, err = s.accountRepo.ListSchedulableByPlatform(ctx, platform)
 	}
@@ -124,11 +122,7 @@ func (s *adminServiceImpl) GetGroupModelsListCandidates(ctx context.Context, id 
 		seen[model] = struct{}{}
 	}
 	for _, acc := range accounts {
-		if platform == PlatformComposite {
-			if !isConcreteRequestPlatform(acc.Platform) {
-				continue
-			}
-		} else if acc.Platform != platform {
+		if acc.Platform != platform {
 			continue
 		}
 		mapping := acc.GetModelMapping()
@@ -143,259 +137,14 @@ func (s *adminServiceImpl) GetGroupModelsListCandidates(ctx context.Context, id 
 			seen[model] = struct{}{}
 			candidates = append(candidates, model)
 		}
-		// System One accounts (TypeSafe / Ollama Cloud) may declare public models via
-		// extra.allowed_models when model_mapping is empty; expose those configured
-		// models too. Mapping targets are not public names, so this only applies to
-		// empty mappings.
-		if len(mapping) == 0 && acc.IsSystemOneCapable() {
-			for _, model := range acc.GetConfiguredAllowedModels() {
-				model = strings.TrimSpace(model)
-				if model == "" {
-					continue
-				}
-				if _, ok := seen[model]; ok {
-					continue
-				}
-				seen[model] = struct{}{}
-				candidates = append(candidates, model)
-			}
-		}
 	}
 	return candidates, nil
 }
 
-func (s *adminServiceImpl) ListCompositeRoutes(ctx context.Context, groupID int64) ([]CompositeModelRoute, error) {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationCompositeRoute); err != nil {
-		return nil, err
-	}
-	if err := s.requireCompositeGroup(ctx, groupID); err != nil {
-		return nil, err
-	}
-	if s.compositeRouteRepo == nil {
-		return nil, fmt.Errorf("composite route repository is not configured")
-	}
-	return s.compositeRouteRepo.ListByGroup(ctx, groupID, true)
-}
-
-func (s *adminServiceImpl) CreateCompositeRoute(ctx context.Context, groupID int64, input CompositeRouteInput) (*CompositeModelRoute, error) {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationCompositeRoute); err != nil {
-		return nil, err
-	}
-	if err := s.requireCompositeGroup(ctx, groupID); err != nil {
-		return nil, err
-	}
-	if s.compositeRouteRepo == nil {
-		return nil, fmt.Errorf("composite route repository is not configured")
-	}
-	route, err := compositeRouteFromInput(groupID, input)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.compositeRouteRepo.Create(ctx, route); err != nil {
-		return nil, err
-	}
-	return route, nil
-}
-
-func (s *adminServiceImpl) UpdateCompositeRoute(ctx context.Context, groupID, routeID int64, input CompositeRouteInput) (*CompositeModelRoute, error) {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationCompositeRoute); err != nil {
-		return nil, err
-	}
-	if err := s.requireCompositeGroup(ctx, groupID); err != nil {
-		return nil, err
-	}
-	if s.compositeRouteRepo == nil {
-		return nil, fmt.Errorf("composite route repository is not configured")
-	}
-	if ok, err := s.compositeRouteBelongsToGroup(ctx, groupID, routeID); err != nil {
-		return nil, err
-	} else if !ok {
-		return nil, ErrCompositeRouteNotFound
-	}
-	route, err := compositeRouteFromInput(groupID, input)
-	if err != nil {
-		return nil, err
-	}
-	route.ID = routeID
-	if err := s.compositeRouteRepo.Update(ctx, route); err != nil {
-		return nil, err
-	}
-	return route, nil
-}
-
-func (s *adminServiceImpl) DeleteCompositeRoute(ctx context.Context, groupID, routeID int64) error {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationCompositeRoute); err != nil {
-		return err
-	}
-	if err := s.requireCompositeGroup(ctx, groupID); err != nil {
-		return err
-	}
-	if s.compositeRouteRepo == nil {
-		return fmt.Errorf("composite route repository is not configured")
-	}
-	if ok, err := s.compositeRouteBelongsToGroup(ctx, groupID, routeID); err != nil {
-		return err
-	} else if !ok {
-		return ErrCompositeRouteNotFound
-	}
-	return s.compositeRouteRepo.Delete(ctx, routeID)
-}
-
-func (s *adminServiceImpl) PreviewCompositeRoute(ctx context.Context, groupID int64, input CompositeRoutePreviewRequest) (*CompositeRouteDecision, error) {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationCompositeRoute); err != nil {
-		return nil, err
-	}
-	if err := s.requireCompositeGroup(ctx, groupID); err != nil {
-		return nil, err
-	}
-	resolver := s.compositeResolver
-	if resolver == nil {
-		resolver = NewCompositeRouteResolver(s.compositeRouteRepo)
-	}
-	decision, err := resolver.Resolve(ctx, groupID, input.Model, input.Endpoint)
-	if err != nil {
-		return nil, err
-	}
-	return &decision, nil
-}
-
-func (s *adminServiceImpl) requireCompositeGroup(ctx context.Context, groupID int64) error {
-	group, err := s.groupRepo.GetByIDLite(ctx, groupID)
-	if err != nil {
-		return err
-	}
-	if group.Platform != PlatformComposite {
-		return fmt.Errorf("group %d is not a composite group", groupID)
-	}
-	return nil
-}
-
-func (s *adminServiceImpl) compositeRouteBelongsToGroup(ctx context.Context, groupID, routeID int64) (bool, error) {
-	routes, err := s.compositeRouteRepo.ListByGroup(ctx, groupID, true)
-	if err != nil {
-		return false, err
-	}
-	for i := range routes {
-		if routes[i].ID == routeID {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func compositeRouteFromInput(groupID int64, input CompositeRouteInput) (*CompositeModelRoute, error) {
-	input = normalizeCompositeRouteInput(input)
-	if input.PublicModel == "" {
-		return nil, fmt.Errorf("public_model is required")
-	}
-	if !isConcreteRequestPlatform(input.TargetPlatform) {
-		return nil, fmt.Errorf("target_platform must be a concrete provider")
-	}
-	if input.Priority == 0 {
-		input.Priority = 100
-	}
-	return &CompositeModelRoute{
-		GroupID:        groupID,
-		PublicModel:    input.PublicModel,
-		MatchType:      input.MatchType,
-		TargetPlatform: input.TargetPlatform,
-		UpstreamModel:  input.UpstreamModel,
-		Endpoint:       input.Endpoint,
-		Priority:       input.Priority,
-		Enabled:        input.Enabled,
-		Notes:          input.Notes,
-	}, nil
-}
-
-func defaultModelsListCandidateIDs(platform string) []string {
-	switch platform {
-	case PlatformOpenAI:
-		return openai.DefaultModelIDs()
-	case PlatformGemini:
-		ids := make([]string, 0, len(geminicli.DefaultModels))
-		for _, model := range geminicli.DefaultModels {
-			ids = append(ids, model.ID)
-		}
-		return ids
-	case PlatformAntigravity:
-		models := antigravity.DefaultModels()
-		ids := make([]string, 0, len(models))
-		for _, model := range models {
-			ids = append(ids, model.ID)
-		}
-		return ids
-	case PlatformGrok:
-		return xai.DefaultModelIDs()
-	case PlatformOpenCodeGo:
-		return DefaultOpenCodeGoModelIDs()
-	case PlatformTypeSafe:
-		return []string{typesafe.JevLatestModel}
-	case PlatformOllamaCloud:
-		return DefaultOllamaCloudModelIDs()
-	case PlatformComposite:
-		return compositeDefaultModelsListCandidateIDs()
-	default:
-		ids := make([]string, 0, len(claude.DefaultModels))
-		for _, model := range claude.DefaultModels {
-			ids = append(ids, model.ID)
-		}
-		return ids
-	}
-}
-
-// DefaultAllowImageGenerationForPlatform reports whether new groups on the platform allow
-// image generation. CreateGroup ORs the requested value with it, so a false in the create
-// request does not turn it off. Composite defaults disabled because the same switch also
-// gates OpenAI image generation there.
-func DefaultAllowImageGenerationForPlatform(platform string) bool {
-	switch platform {
-	case PlatformGrok, PlatformGemini, PlatformAntigravity:
-		return true
-	default:
-		return false
-	}
-}
-
-func compositeDefaultModelsListCandidateIDs() []string {
-	seen := make(map[string]struct{})
-	ids := make([]string, 0)
-	for _, platform := range domain.CompositePrecedencePlatformIDs() {
-		// TypeSafe stays out of the static composite candidates (jev-latest only works
-		// through /v1/systemone); groups with TypeSafe accounts still get it from the
-		// account model mappings collected by GetGroupModelsListCandidates.
-		if platform == PlatformTypeSafe {
-			continue
-		}
-		for _, id := range defaultModelsListCandidateIDs(platform) {
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
 func canCopyAccountsFromGroupPlatform(targetPlatform, sourcePlatform string) bool {
-	if targetPlatform == PlatformComposite {
-		return sourcePlatform == PlatformComposite || isConcreteRequestPlatform(sourcePlatform)
-	}
-	return sourcePlatform == targetPlatform
+	return targetPlatform == PlatformOpenAI && sourcePlatform == PlatformOpenAI
 }
-
-func groupSupportsOAuthOnlyFilter(platform string) bool {
-	return platform == PlatformOpenAI ||
-		platform == PlatformAntigravity ||
-		platform == PlatformAnthropic ||
-		platform == PlatformGemini ||
-		platform == PlatformGrok ||
-		platform == PlatformComposite
-}
-
-func groupSupportsOpenAIFast(platform string) bool {
-	return platform == PlatformOpenAI || platform == PlatformComposite
-}
+func groupSupportsOpenAIFast(platform string) bool { return platform == PlatformOpenAI }
 
 func sanitizeGroupOpenAIFast(group *Group) {
 	if group == nil || !groupSupportsOpenAIFast(group.Platform) {
@@ -425,9 +174,6 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
-	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && NormalizeGroupPlatform(input.Platform) == PlatformComposite {
-		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
-	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeCreateGroupInputForSimpleMode(input)
 	}
@@ -440,10 +186,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	}
 
 	platform := NormalizeGroupPlatform(input.Platform)
-	// 固定账号 manifest 配置：账号绑定发生在创建之后，创建时无法校验成员关系，
-	// 拒绝开启并在创建后的编辑里配置。
-	if normalizeCodexModelsManifestConfig(platform, input.CodexModelsManifestConfig).Enabled {
-		return nil, infraerrors.New(http.StatusBadRequest, "INVALID_CODEX_MODELS_MANIFEST_CONFIG", "codex models manifest config cannot be enabled at group creation; configure it after creation in the group editor")
+	if platform != PlatformOpenAI {
+		return nil, infraerrors.BadRequest("INVALID_PLATFORM", "Only OpenAI groups are supported")
 	}
 	modelPricing, err := normalizeGroupModelPricing(platform, input.ModelPricing)
 	if err != nil {
@@ -472,53 +216,6 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	weeklyLimit := normalizeLimit(input.WeeklyLimitUSD)
 	monthlyLimit := normalizeLimit(input.MonthlyLimitUSD)
 
-	// 图片价格：负数表示清除（使用默认价格），0 保留（表示免费）
-	imagePrice1K := normalizePrice(input.ImagePrice1K)
-	imagePrice2K := normalizePrice(input.ImagePrice2K)
-	imagePrice4K := normalizePrice(input.ImagePrice4K)
-	imagePrice8K := normalizePrice(input.ImagePrice8K)
-	videoPrice480P := normalizePrice(input.VideoPrice480P)
-	videoPrice720P := normalizePrice(input.VideoPrice720P)
-	videoPrice1080P := normalizePrice(input.VideoPrice1080P)
-	webSearchPricePerCall := normalizePrice(input.WebSearchPricePerCall)
-	searchPricePer1k := normalizePrice(input.SearchPricePer1k)
-	audioRealtimePricePerMin := normalizePrice(input.AudioRealtimePricePerMin)
-	audioTTSPricePerMillionChars := normalizePrice(input.AudioTTSPricePerMillionChars)
-	audioSTTPricePerHour := normalizePrice(input.AudioSTTPricePerHour)
-	imageRateMultiplier := 1.0
-	if input.ImageRateMultiplier != nil {
-		if *input.ImageRateMultiplier < 0 {
-			return nil, errors.New("image_rate_multiplier must be >= 0")
-		}
-		imageRateMultiplier = *input.ImageRateMultiplier
-	}
-	batchImageDiscountMultiplier := defaultBatchImageDiscountMultiplier
-	if input.BatchImageDiscountMultiplier != nil {
-		if *input.BatchImageDiscountMultiplier < 0 {
-			return nil, errors.New("batch_image_discount_multiplier must be >= 0")
-		}
-		batchImageDiscountMultiplier = *input.BatchImageDiscountMultiplier
-	}
-	batchImageHoldMultiplier := defaultBatchImageHoldMultiplier
-	if input.BatchImageHoldMultiplier != nil {
-		if *input.BatchImageHoldMultiplier < 0 {
-			return nil, errors.New("batch_image_hold_multiplier must be >= 0")
-		}
-		batchImageHoldMultiplier = *input.BatchImageHoldMultiplier
-	}
-	// 不变式：hold 比例 >= discount 比例。否则批量任务成功率足够高时
-	// 实际成本会超过冻结额，结算永远失败、用户冻结余额无法解冻。
-	if batchImageHoldMultiplier < batchImageDiscountMultiplier {
-		return nil, errors.New("batch_image_hold_multiplier must be >= batch_image_discount_multiplier")
-	}
-	videoRateMultiplier := 1.0
-	if input.VideoRateMultiplier != nil {
-		if *input.VideoRateMultiplier < 0 {
-			return nil, errors.New("video_rate_multiplier must be >= 0")
-		}
-		videoRateMultiplier = *input.VideoRateMultiplier
-	}
-
 	peakRateMultiplier := 1.0
 	if input.PeakRateMultiplier != nil {
 		peakRateMultiplier = *input.PeakRateMultiplier
@@ -542,34 +239,6 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err := ValidateProfitControlConfig(platform, profitControlEnabled, profitMinMargin, profitSafetyBuffer); err != nil {
 		return nil, err
 	}
-
-	// 校验降级分组
-	if input.FallbackGroupID != nil {
-		if err := s.validateFallbackGroup(ctx, 0, *input.FallbackGroupID); err != nil {
-			return nil, err
-		}
-	}
-	fallbackOnInvalidRequest := input.FallbackGroupIDOnInvalidRequest
-	if fallbackOnInvalidRequest != nil && *fallbackOnInvalidRequest <= 0 {
-		fallbackOnInvalidRequest = nil
-	}
-	// 校验无效请求兜底分组
-	if fallbackOnInvalidRequest != nil {
-		if err := s.validateFallbackGroupOnInvalidRequest(ctx, 0, platform, subscriptionType, *fallbackOnInvalidRequest); err != nil {
-			return nil, err
-		}
-	}
-
-	// MCPXMLInject：默认为 true，仅当显式传入 false 时关闭
-	mcpXMLInject := true
-	if input.MCPXMLInject != nil {
-		mcpXMLInject = *input.MCPXMLInject
-	}
-
-	allowImageGeneration := input.AllowImageGeneration || DefaultAllowImageGenerationForPlatform(platform)
-	allowBatchImageGeneration := input.AllowBatchImageGeneration && allowImageGeneration && platform == PlatformGemini
-	imageCountBilling := input.ImageCountBilling && allowImageGeneration &&
-		(platform == PlatformComposite || platform == PlatformOpenAI)
 
 	// 如果指定了复制账号的源分组，先获取账号 ID 列表
 	var accountIDsToCopy []int64
@@ -610,101 +279,42 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	}
 
 	group := &Group{
-		Name:                            input.Name,
-		Description:                     input.Description,
-		I18n:                            i18n,
-		Platform:                        platform,
-		RateMultiplier:                  input.RateMultiplier,
-		IsExclusive:                     input.IsExclusive,
-		Status:                          StatusActive,
-		SubscriptionType:                subscriptionType,
-		DailyLimitUSD:                   dailyLimit,
-		WeeklyLimitUSD:                  weeklyLimit,
-		MonthlyLimitUSD:                 monthlyLimit,
-		LongContextPricingEnabled:       input.LongContextPricingEnabled,
-		ModelPricing:                    modelPricing,
-		AllowImageGeneration:            allowImageGeneration,
-		AllowBatchImageGeneration:       allowBatchImageGeneration,
-		ImageCountBilling:               imageCountBilling,
-		ImageRateIndependent:            input.ImageRateIndependent,
-		ImageRateMultiplier:             imageRateMultiplier,
-		BatchImageDiscountMultiplier:    batchImageDiscountMultiplier,
-		BatchImageHoldMultiplier:        batchImageHoldMultiplier,
-		VideoRateIndependent:            input.VideoRateIndependent,
-		VideoRateMultiplier:             videoRateMultiplier,
-		PeakRateEnabled:                 peakRateEnabled,
-		PeakStart:                       peakStart,
-		PeakEnd:                         peakEnd,
-		PeakRateMultiplier:              peakRateMultiplier,
-		ProfitControlEnabled:            profitControlEnabled,
-		ProfitMinMargin:                 profitMinMargin,
-		ProfitSafetyBuffer:              profitSafetyBuffer,
-		ImagePrice1K:                    imagePrice1K,
-		ImagePrice2K:                    imagePrice2K,
-		ImagePrice4K:                    imagePrice4K,
-		ImagePrice8K:                    imagePrice8K,
-		VideoPrice480P:                  videoPrice480P,
-		VideoPrice720P:                  videoPrice720P,
-		VideoPrice1080P:                 videoPrice1080P,
-		VideoModelPrices:                NormalizeVideoModelPrices(input.VideoModelPrices),
-		WebSearchPricePerCall:           webSearchPricePerCall,
-		SearchPricePer1k:                searchPricePer1k,
-		AudioRealtimePricePerMin:        audioRealtimePricePerMin,
-		AudioTTSPricePerMillionChars:    audioTTSPricePerMillionChars,
-		AudioSTTPricePerHour:            audioSTTPricePerHour,
-		ClaudeCodeOnly:                  input.ClaudeCodeOnly,
-		FallbackGroupID:                 input.FallbackGroupID,
-		FallbackGroupIDOnInvalidRequest: fallbackOnInvalidRequest,
-		ModelRouting:                    input.ModelRouting,
-		MCPXMLInject:                    mcpXMLInject,
-		SupportedModelScopes:            input.SupportedModelScopes,
-		AllowMessagesDispatch:           input.AllowMessagesDispatch,
-		AllowLive:                       input.AllowLive,
-		ForceOpenAIFast:                 input.ForceOpenAIFast,
-		ForceOpenAIUltrafast:            input.ForceOpenAIUltrafast,
-		FreeOpenAIFast:                  input.FreeOpenAIFast,
-		RequireOAuthOnly:                input.RequireOAuthOnly,
-		RequirePrivacySet:               input.RequirePrivacySet,
-		DefaultMappedModel:              input.DefaultMappedModel,
-		MessagesDispatchModelConfig:     normalizeOpenAIMessagesDispatchModelConfig(input.MessagesDispatchModelConfig),
-		ModelAllowlist:                  modelAllowlist,
-		// 固定账号 manifest 配置：账号绑定发生在分组创建之后，创建路径禁止开启，
-		// 成员关系无从校验（前端创建对话框也不展示）。
-		CodexModelsManifestConfig:   normalizeCodexModelsManifestConfig(platform, input.CodexModelsManifestConfig),
+		Name:                        input.Name,
+		Description:                 input.Description,
+		I18n:                        i18n,
+		Platform:                    platform,
+		RateMultiplier:              input.RateMultiplier,
+		IsExclusive:                 input.IsExclusive,
+		Status:                      StatusActive,
+		SubscriptionType:            subscriptionType,
+		DailyLimitUSD:               dailyLimit,
+		WeeklyLimitUSD:              weeklyLimit,
+		MonthlyLimitUSD:             monthlyLimit,
+		LongContextPricingEnabled:   input.LongContextPricingEnabled,
+		ModelPricing:                modelPricing,
+		PeakRateEnabled:             peakRateEnabled,
+		PeakStart:                   peakStart,
+		PeakEnd:                     peakEnd,
+		PeakRateMultiplier:          peakRateMultiplier,
+		ProfitControlEnabled:        profitControlEnabled,
+		ProfitMinMargin:             profitMinMargin,
+		ProfitSafetyBuffer:          profitSafetyBuffer,
+		ModelRouting:                input.ModelRouting,
+		ModelRoutingEnabled:         input.ModelRoutingEnabled,
+		SupportedModelScopes:        input.SupportedModelScopes,
+		ForceOpenAIFast:             input.ForceOpenAIFast,
+		ForceOpenAIUltrafast:        input.ForceOpenAIUltrafast,
+		FreeOpenAIFast:              input.FreeOpenAIFast,
+		ModelAllowlist:              modelAllowlist,
 		RPMLimit:                    input.RPMLimit,
 		MaxReasoningEffort:          maxReasoningEffort,
 		MaxReasoningEffortOverLimit: maxReasoningEffortOverLimit,
 		ReasoningEffortMappings:     reasoningEffortMappings,
 	}
-	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
-	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
-		group.AllowLive = false
-	}
 	sanitizeGroupReasoningEffortPolicy(group)
 	if err := s.groupRepo.Create(ctx, group); err != nil {
 		return nil, err
-	}
-
-	// require_oauth_only: 过滤掉 apikey 类型账号
-	if group.RequireOAuthOnly && groupSupportsOAuthOnlyFilter(group.Platform) && len(accountIDsToCopy) > 0 {
-		accounts, err := s.accountRepo.GetByIDs(ctx, accountIDsToCopy)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch accounts for oauth filter: %w", err)
-		}
-		oauthIDs := make(map[int64]struct{}, len(accounts))
-		for _, acc := range accounts {
-			if acc.Type != AccountTypeAPIKey {
-				oauthIDs[acc.ID] = struct{}{}
-			}
-		}
-		var filtered []int64
-		for _, aid := range accountIDsToCopy {
-			if _, ok := oauthIDs[aid]; ok {
-				filtered = append(filtered, aid)
-			}
-		}
-		accountIDsToCopy = filtered
 	}
 
 	// 如果有需要复制的账号，绑定到新分组
@@ -726,83 +336,6 @@ func normalizeLimit(limit *float64) *float64 {
 	return limit
 }
 
-// normalizePrice 将负数转换为 nil（表示使用默认价格），0 保留（表示免费）
-func normalizePrice(price *float64) *float64 {
-	if price == nil || *price < 0 {
-		return nil
-	}
-	return price
-}
-
-// validateFallbackGroup 校验降级分组的有效性
-// currentGroupID: 当前分组 ID（新建时为 0）
-// fallbackGroupID: 降级分组 ID
-func (s *adminServiceImpl) validateFallbackGroup(ctx context.Context, currentGroupID, fallbackGroupID int64) error {
-	// 不能将自己设置为降级分组
-	if currentGroupID > 0 && currentGroupID == fallbackGroupID {
-		return fmt.Errorf("cannot set self as fallback group")
-	}
-
-	visited := map[int64]struct{}{}
-	nextID := fallbackGroupID
-	for {
-		if _, seen := visited[nextID]; seen {
-			return fmt.Errorf("fallback group cycle detected")
-		}
-		visited[nextID] = struct{}{}
-		if currentGroupID > 0 && nextID == currentGroupID {
-			return fmt.Errorf("fallback group cycle detected")
-		}
-
-		// 检查降级分组是否存在
-		fallbackGroup, err := s.groupRepo.GetByIDLite(ctx, nextID)
-		if err != nil {
-			return fmt.Errorf("fallback group not found: %w", err)
-		}
-
-		// 降级分组不能启用 claude_code_only，否则会造成死循环
-		if nextID == fallbackGroupID && fallbackGroup.ClaudeCodeOnly {
-			return fmt.Errorf("fallback group cannot have claude_code_only enabled")
-		}
-
-		if fallbackGroup.FallbackGroupID == nil {
-			return nil
-		}
-		nextID = *fallbackGroup.FallbackGroupID
-	}
-}
-
-// validateFallbackGroupOnInvalidRequest 校验无效请求兜底分组的有效性
-// currentGroupID: 当前分组 ID（新建时为 0）
-// platform/subscriptionType: 当前分组的有效平台/订阅类型
-// fallbackGroupID: 兜底分组 ID
-func (s *adminServiceImpl) validateFallbackGroupOnInvalidRequest(ctx context.Context, currentGroupID int64, platform, subscriptionType string, fallbackGroupID int64) error {
-	if platform != PlatformAnthropic && platform != PlatformAntigravity {
-		return fmt.Errorf("invalid request fallback only supported for anthropic or antigravity groups")
-	}
-	if subscriptionType == SubscriptionTypeSubscription {
-		return fmt.Errorf("subscription groups cannot set invalid request fallback")
-	}
-	if currentGroupID > 0 && currentGroupID == fallbackGroupID {
-		return fmt.Errorf("cannot set self as invalid request fallback group")
-	}
-
-	fallbackGroup, err := s.groupRepo.GetByIDLite(ctx, fallbackGroupID)
-	if err != nil {
-		return fmt.Errorf("fallback group not found: %w", err)
-	}
-	if fallbackGroup.Platform != PlatformAnthropic {
-		return fmt.Errorf("fallback group must be anthropic platform")
-	}
-	if fallbackGroup.SubscriptionType == SubscriptionTypeSubscription {
-		return fmt.Errorf("fallback group cannot be subscription type")
-	}
-	if fallbackGroup.FallbackGroupIDOnInvalidRequest != nil {
-		return fmt.Errorf("fallback group cannot have invalid request fallback configured")
-	}
-	return nil
-}
-
 func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *UpdateGroupInput) (*Group, error) {
 	group, err := s.groupRepo.GetByID(ctx, id)
 	if err != nil {
@@ -811,16 +344,15 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if err := s.validateSimpleModeGroupAccess(group); err != nil {
 		return nil, err
 	}
-	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && input.Platform == PlatformComposite {
-		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
+	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
+	previousPlatform := group.Platform
+	if group.Platform != PlatformOpenAI || (input.Platform != "" && input.Platform != PlatformOpenAI) {
+		return nil, infraerrors.BadRequest("INVALID_PLATFORM", "Only OpenAI groups are supported")
 	}
+
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeUpdateGroupInputForSimpleMode(input)
 	}
-
-	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
-	previousPlatform := group.Platform
-
 	if input.Name != "" {
 		group.Name = input.Name
 	}
@@ -874,58 +406,6 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.MonthlyLimitUSD != nil {
 		group.MonthlyLimitUSD = normalizeLimit(input.MonthlyLimitUSD)
 	}
-	// 图片生成计费配置：负数表示清除（使用默认价格）
-	if input.AllowImageGeneration != nil {
-		group.AllowImageGeneration = *input.AllowImageGeneration
-	}
-	if input.AllowBatchImageGeneration != nil {
-		group.AllowBatchImageGeneration = *input.AllowBatchImageGeneration
-	}
-	if !group.AllowImageGeneration || group.Platform != PlatformGemini {
-		group.AllowBatchImageGeneration = false
-	}
-	if input.ImageCountBilling != nil {
-		group.ImageCountBilling = *input.ImageCountBilling
-	}
-	if !group.AllowImageGeneration || (group.Platform != PlatformComposite && group.Platform != PlatformOpenAI) {
-		group.ImageCountBilling = false
-	}
-	if input.ImageRateIndependent != nil {
-		group.ImageRateIndependent = *input.ImageRateIndependent
-	}
-	if input.ImageRateMultiplier != nil {
-		if *input.ImageRateMultiplier < 0 {
-			return nil, errors.New("image_rate_multiplier must be >= 0")
-		}
-		group.ImageRateMultiplier = *input.ImageRateMultiplier
-	}
-	if input.BatchImageDiscountMultiplier != nil {
-		if *input.BatchImageDiscountMultiplier < 0 {
-			return nil, errors.New("batch_image_discount_multiplier must be >= 0")
-		}
-		group.BatchImageDiscountMultiplier = *input.BatchImageDiscountMultiplier
-	}
-	if input.BatchImageHoldMultiplier != nil {
-		if *input.BatchImageHoldMultiplier < 0 {
-			return nil, errors.New("batch_image_hold_multiplier must be >= 0")
-		}
-		group.BatchImageHoldMultiplier = *input.BatchImageHoldMultiplier
-	}
-	// 仅在本次更新显式触碰任一比例时校验合并后的不变式（hold >= discount），
-	// 避免存量脏数据阻塞其他字段的正常更新（提交侧另有钳制兜底）。
-	if (input.BatchImageDiscountMultiplier != nil || input.BatchImageHoldMultiplier != nil) &&
-		group.BatchImageHoldMultiplier < group.BatchImageDiscountMultiplier {
-		return nil, errors.New("batch_image_hold_multiplier must be >= batch_image_discount_multiplier")
-	}
-	if input.VideoRateIndependent != nil {
-		group.VideoRateIndependent = *input.VideoRateIndependent
-	}
-	if input.VideoRateMultiplier != nil {
-		if *input.VideoRateMultiplier < 0 {
-			return nil, errors.New("video_rate_multiplier must be >= 0")
-		}
-		group.VideoRateMultiplier = *input.VideoRateMultiplier
-	}
 	if input.PeakRateEnabled != nil {
 		group.PeakRateEnabled = *input.PeakRateEnabled
 	}
@@ -960,100 +440,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if err := ValidateProfitControlConfig(group.Platform, group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer); err != nil {
 		return nil, err
 	}
-	if input.ImagePrice1K != nil {
-		group.ImagePrice1K = normalizePrice(input.ImagePrice1K)
-	}
-	if input.ImagePrice2K != nil {
-		group.ImagePrice2K = normalizePrice(input.ImagePrice2K)
-	}
-	if input.ImagePrice4K != nil {
-		group.ImagePrice4K = normalizePrice(input.ImagePrice4K)
-	}
-	if input.ImagePrice8K != nil {
-		group.ImagePrice8K = normalizePrice(input.ImagePrice8K)
-	}
-	if input.VideoPrice480P != nil {
-		group.VideoPrice480P = normalizePrice(input.VideoPrice480P)
-	}
-	if input.VideoPrice720P != nil {
-		group.VideoPrice720P = normalizePrice(input.VideoPrice720P)
-	}
-	if input.VideoPrice1080P != nil {
-		group.VideoPrice1080P = normalizePrice(input.VideoPrice1080P)
-	}
-	// nil = leave unchanged; empty map = clear per-model prices.
-	if input.VideoModelPrices != nil {
-		group.VideoModelPrices = NormalizeVideoModelPrices(input.VideoModelPrices)
-	}
-	if input.WebSearchPricePerCall != nil {
-		group.WebSearchPricePerCall = normalizePrice(input.WebSearchPricePerCall)
-	}
-	if input.SearchPricePer1k != nil {
-		group.SearchPricePer1k = normalizePrice(input.SearchPricePer1k)
-	}
-	if input.AudioRealtimePricePerMin != nil {
-		group.AudioRealtimePricePerMin = normalizePrice(input.AudioRealtimePricePerMin)
-	}
-	if input.AudioTTSPricePerMillionChars != nil {
-		group.AudioTTSPricePerMillionChars = normalizePrice(input.AudioTTSPricePerMillionChars)
-	}
-	if input.AudioSTTPricePerHour != nil {
-		group.AudioSTTPricePerHour = normalizePrice(input.AudioSTTPricePerHour)
-	}
-
-	// Claude Code 客户端限制
-	if input.ClaudeCodeOnly != nil {
-		group.ClaudeCodeOnly = *input.ClaudeCodeOnly
-	}
-	if input.FallbackGroupID != nil {
-		// 校验降级分组
-		if *input.FallbackGroupID > 0 {
-			if err := s.validateFallbackGroup(ctx, id, *input.FallbackGroupID); err != nil {
-				return nil, err
-			}
-			group.FallbackGroupID = input.FallbackGroupID
-		} else {
-			// 传入 0 或负数表示清除降级分组
-			group.FallbackGroupID = nil
-		}
-	}
-	fallbackOnInvalidRequest := group.FallbackGroupIDOnInvalidRequest
-	if input.FallbackGroupIDOnInvalidRequest != nil {
-		if *input.FallbackGroupIDOnInvalidRequest > 0 {
-			fallbackOnInvalidRequest = input.FallbackGroupIDOnInvalidRequest
-		} else {
-			fallbackOnInvalidRequest = nil
-		}
-	}
-	if fallbackOnInvalidRequest != nil {
-		if err := s.validateFallbackGroupOnInvalidRequest(ctx, id, group.Platform, group.SubscriptionType, *fallbackOnInvalidRequest); err != nil {
-			return nil, err
-		}
-	}
-	group.FallbackGroupIDOnInvalidRequest = fallbackOnInvalidRequest
-
 	// 模型路由配置
 	if input.ModelRouting != nil {
 		group.ModelRouting = input.ModelRouting
 	}
 	if input.ModelRoutingEnabled != nil {
 		group.ModelRoutingEnabled = *input.ModelRoutingEnabled
-	}
-	if input.MCPXMLInject != nil {
-		group.MCPXMLInject = *input.MCPXMLInject
-	}
-
-	// 支持的模型系列（仅 antigravity 平台使用）
-	if input.SupportedModelScopes != nil {
-		group.SupportedModelScopes = *input.SupportedModelScopes
-	}
-
-	// OpenAI Messages 调度配置
-	if input.AllowMessagesDispatch != nil {
-		group.AllowMessagesDispatch = *input.AllowMessagesDispatch
-	}
-	if input.AllowLive != nil {
-		group.AllowLive = *input.AllowLive
 	}
 	if input.ForceOpenAIFast != nil {
 		group.ForceOpenAIFast = *input.ForceOpenAIFast
@@ -1064,27 +456,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.FreeOpenAIFast != nil {
 		group.FreeOpenAIFast = *input.FreeOpenAIFast
 	}
-	if input.RequireOAuthOnly != nil {
-		group.RequireOAuthOnly = *input.RequireOAuthOnly
-	}
-	if input.RequirePrivacySet != nil {
-		group.RequirePrivacySet = *input.RequirePrivacySet
-	}
-	if input.DefaultMappedModel != nil {
-		group.DefaultMappedModel = *input.DefaultMappedModel
-	}
-	if input.MessagesDispatchModelConfig != nil {
-		group.MessagesDispatchModelConfig = normalizeOpenAIMessagesDispatchModelConfig(*input.MessagesDispatchModelConfig)
-	}
 	if input.ModelAllowlist != nil {
 		modelAllowlist, err := normalizeGroupModelAllowlist(*input.ModelAllowlist)
 		if err != nil {
 			return nil, err
 		}
 		group.ModelAllowlist = modelAllowlist
-	}
-	if input.CodexModelsManifestConfig != nil {
-		group.CodexModelsManifestConfig = *input.CodexModelsManifestConfig
 	}
 	if input.RPMLimit != nil {
 		group.RPMLimit = *input.RPMLimit
@@ -1110,21 +487,8 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		}
 		group.ReasoningEffortMappings = reasoningEffortMappings
 	}
-	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
-	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
-		group.AllowLive = false
-	}
 	sanitizeGroupReasoningEffortPolicy(group)
-	// 固定账号 manifest 配置：按最终平台归一化（切出 openai 平台时静默归零，
-	// 与 ForceOpenAIFast 同一收口）；校验仅在本次显式携带配置时进行，
-	// 避免脏 ID 阻塞无关字段更新。
-	group.CodexModelsManifestConfig = normalizeCodexModelsManifestConfig(group.Platform, group.CodexModelsManifestConfig)
-	if input.CodexModelsManifestConfig != nil {
-		if err := s.validateCodexModelsManifestConfig(ctx, id, group.CodexModelsManifestConfig); err != nil {
-			return nil, err
-		}
-	}
 
 	if err := s.groupRepo.Update(ctx, group); err != nil {
 		return nil, err
@@ -1178,27 +542,6 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		// 先清空当前分组的所有账号绑定
 		if _, err := s.groupRepo.DeleteAccountGroupsByGroupID(ctx, id); err != nil {
 			return nil, fmt.Errorf("failed to clear existing account bindings: %w", err)
-		}
-
-		// require_oauth_only: 过滤掉 apikey 类型账号
-		if group.RequireOAuthOnly && groupSupportsOAuthOnlyFilter(group.Platform) && len(accountIDsToCopy) > 0 {
-			accounts, err := s.accountRepo.GetByIDs(ctx, accountIDsToCopy)
-			if err != nil {
-				return nil, fmt.Errorf("failed to fetch accounts for oauth filter: %w", err)
-			}
-			oauthIDs := make(map[int64]struct{}, len(accounts))
-			for _, acc := range accounts {
-				if acc.Type != AccountTypeAPIKey {
-					oauthIDs[acc.ID] = struct{}{}
-				}
-			}
-			var filtered []int64
-			for _, aid := range accountIDsToCopy {
-				if _, ok := oauthIDs[aid]; ok {
-					filtered = append(filtered, aid)
-				}
-			}
-			accountIDsToCopy = filtered
 		}
 
 		// 再绑定源分组的账号
@@ -1423,8 +766,8 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		if err != nil {
 			return nil, err
 		}
-		if group.Status != StatusActive {
-			return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group is not active")
+		if !isActiveOpenAIGroup(group) {
+			return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group must be an active OpenAI group")
 		}
 		// 订阅类型分组：用户须持有该分组的有效订阅才可绑定
 		if group.IsSubscriptionType() {
@@ -1534,8 +877,8 @@ func (s *adminServiceImpl) ReplaceUserGroup(ctx context.Context, userID, oldGrou
 	if err != nil {
 		return nil, err
 	}
-	if newGroup.Status != StatusActive {
-		return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group is not active")
+	if !isActiveOpenAIGroup(newGroup) {
+		return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group must be an active OpenAI group")
 	}
 	if !newGroup.IsExclusive {
 		return nil, infraerrors.BadRequest("GROUP_NOT_EXCLUSIVE", "target group is not exclusive")

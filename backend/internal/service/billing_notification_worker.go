@@ -18,7 +18,7 @@ const (
 
 // Notification work is best effort and must not create an unbounded queue or
 // compete with committed-charge persistence for usage workers. A task includes
-// both settings reads and email delivery, including all quota dimensions.
+// both settings reads and email delivery.
 type usageNotificationWorker struct {
 	pool        pond.Pool
 	ctx         context.Context
@@ -82,15 +82,11 @@ func (s *BalanceNotifyService) submitUsageNotifications(p *postUsageBillingParam
 		return
 	}
 	balanceEnabled := !p.IsSubscriptionBill && p.Cost.ActualCost > 0 && s.canNotifyBalance(p.User)
-	quotaEnabled := p.Cost.TotalCost > 0 && p.Account != nil && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit()
-	if !balanceEnabled && !quotaEnabled {
+	if !balanceEnabled {
 		return
 	}
 	s.usageNotifications.submit(func(ctx context.Context) {
 		notifyBalanceLow(ctx, p, deps, result)
-		if ctx.Err() == nil {
-			notifyAccountQuota(ctx, p, deps, result)
-		}
 	})
 }
 

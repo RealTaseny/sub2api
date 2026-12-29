@@ -10,7 +10,7 @@ import (
 )
 
 type updateAccountCredsRepoStub struct {
-	mockAccountRepoForGemini
+	AccountRepository
 	account     *Account
 	updateCalls int
 }
@@ -19,99 +19,45 @@ func (r *updateAccountCredsRepoStub) GetByID(ctx context.Context, id int64) (*Ac
 	return r.account, nil
 }
 
-func (r *updateAccountCredsRepoStub) Update(ctx context.Context, account *Account) error {
+func (r *updateAccountCredsRepoStub) UpdateAccountMetadata(_ context.Context, a *Account, _ AccountMetadataPatch) error {
 	r.updateCalls++
-	r.account = account
+	r.account = a
 	return nil
 }
 
-func TestUpdateAccount_PreservesSensitiveCredsWhenIncomingOmits(t *testing.T) {
-	accountID := int64(202)
-	repo := &updateAccountCredsRepoStub{
-		account: &Account{
-			ID:       accountID,
-			Platform: PlatformAnthropic,
-			Type:     AccountTypeOAuth,
-			Status:   StatusActive,
-			Credentials: map[string]any{
-				"refresh_token": "rt-existing",
-				"access_token":  "at-existing",
-				"id_token":      "id-existing",
-				"base_url":      "https://old.example.com",
-			},
-		},
-	}
-	svc := &adminServiceImpl{accountRepo: repo}
-
-	// 模拟前端编辑：仅修改 base_url，没有传 token（脱敏后前端 spread 拿不到敏感键）
-	updated, err := svc.UpdateAccount(context.Background(), accountID, &UpdateAccountInput{
-		Credentials: map[string]any{
-			"base_url": "https://new.example.com",
-		},
-	})
-
+func TestUpdateAccountOnlyPermitsPublicModelMapping(t *testing.T) {
+	repo := &updateAccountCredsRepoStub{account: &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"refresh_token": "server-only", "_token_version": 42, "siwc_state": "ready"}}}
+	svc := &adminServiceImpl{accountRepo: repo, accountMetadataRepo: repo}
+	_, err := svc.UpdateAccount(context.Background(), 1, &UpdateAccountInput{Credentials: map[string]any{"model_mapping": map[string]any{"alias": "gpt-6"}}})
 	require.NoError(t, err)
-	require.NotNil(t, updated)
+	require.Equal(t, "server-only", repo.account.Credentials["refresh_token"])
+	require.Equal(t, "gpt-6", repo.account.GetMappedModel("alias"))
+	for _, key := range []string{"client_id", "subject", "access_token", "refresh_token", "id_token", "siwc_state", "scope", "_token_version", "ext_agent_host_id", "base_url", "api_key", "email"} {
+		patch := map[string]any{key: "not-authoritative"}
+		_, err = svc.UpdateAccount(context.Background(), 1, &UpdateAccountInput{Credentials: patch})
+		require.Error(t, err, key)
+		_, err = svc.BulkUpdateAccounts(context.Background(), &BulkUpdateAccountsInput{AccountIDs: []int64{1}, Credentials: patch})
+		require.Error(t, err, key)
+	}
 	require.Equal(t, 1, repo.updateCalls)
-
-	// 敏感键应保留
-	require.Equal(t, "rt-existing", repo.account.Credentials["refresh_token"])
-	require.Equal(t, "at-existing", repo.account.Credentials["access_token"])
-	require.Equal(t, "id-existing", repo.account.Credentials["id_token"])
-	// 非敏感键被替换
-	require.Equal(t, "https://new.example.com", repo.account.Credentials["base_url"])
+	require.Equal(t, 42, repo.account.Credentials["_token_version"])
 }
 
-func TestUpdateAccount_ExplicitNewTokenOverwrites(t *testing.T) {
-	accountID := int64(203)
-	repo := &updateAccountCredsRepoStub{
-		account: &Account{
-			ID:       accountID,
-			Platform: PlatformAnthropic,
-			Type:     AccountTypeOAuth,
-			Status:   StatusActive,
-			Credentials: map[string]any{
-				"refresh_token": "rt-old",
-				"api_key":       "sk-old",
-			},
-		},
+func TestDefaultSIWCGroupsOnlyUseMigrationNames(t *testing.T) {
+	active := func(id int64, name string) Group {
+		return Group{ID: id, Name: name, Platform: PlatformOpenAI, Status: StatusActive}
 	}
-	svc := &adminServiceImpl{accountRepo: repo}
-
-	updated, err := svc.UpdateAccount(context.Background(), accountID, &UpdateAccountInput{
-		Credentials: map[string]any{
-			"refresh_token": "rt-new",
-			// api_key 没传 → 应保留旧值
-		},
-	})
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-
-	require.Equal(t, "rt-new", repo.account.Credentials["refresh_token"])
-	require.Equal(t, "sk-old", repo.account.Credentials["api_key"])
-}
-
-func TestUpdateAccount_EmptyCredentialsSkipsUpdate(t *testing.T) {
-	accountID := int64(204)
-	repo := &updateAccountCredsRepoStub{
-		account: &Account{
-			ID:       accountID,
-			Platform: PlatformAnthropic,
-			Type:     AccountTypeOAuth,
-			Status:   StatusActive,
-			Credentials: map[string]any{
-				"refresh_token": "rt-existing",
-			},
-		},
+	for _, name := range []string{"default", "openai-default-", "openai-default-team", "openai-default-01", "openai-default-0", "openai-default-2-live"} {
+		require.Empty(t, defaultSIWCGroups([]Group{active(4, name)}), name)
 	}
-	svc := &adminServiceImpl{accountRepo: repo}
-
-	_, err := svc.UpdateAccount(context.Background(), accountID, &UpdateAccountInput{
-		Credentials: map[string]any{}, // len == 0 → 闸门跳过
-		Name:        "renamed",
-	})
-	require.NoError(t, err)
-
-	require.Equal(t, "rt-existing", repo.account.Credentials["refresh_token"], "空 credentials 不应触碰已有 token")
-	require.Equal(t, "renamed", repo.account.Name)
+	inactive := active(8, "openai-default")
+	inactive.Status = "inactive"
+	other := active(10, "openai-default")
+	other.Platform = "retired"
+	groups := []Group{inactive, other, active(5, "openai-default-2"), active(1, "openai-default-support")}
+	require.Equal(t, []int64{5}, defaultSIWCGroups(groups))
+	groups = append(groups, active(9, "openai-default-12"))
+	require.Empty(t, defaultSIWCGroups(groups))
+	groups = append(groups, active(2, "openai-default"))
+	require.Equal(t, []int64{2}, defaultSIWCGroups(groups))
 }

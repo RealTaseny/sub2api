@@ -27,7 +27,7 @@ func TestValidatePricingEntries_ReasoningEffortMultipliers(t *testing.T) {
 		{"infinity", map[string]float64{"high": math.Inf(1)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pricing := []ChannelModelPricing{{Models: []string{"custom-model"}, ReasoningEffortMultipliers: tc.multipliers}}
+			pricing := []ChannelModelPricing{{Platform: PlatformOpenAI, Models: []string{"custom-model"}, ReasoningEffortMultipliers: tc.multipliers}}
 			err := validatePricingEntries(pricing)
 			statsErr := validateAccountStatsPricingRules([]AccountStatsPricingRule{{Pricing: pricing}})
 			if tc.valid {

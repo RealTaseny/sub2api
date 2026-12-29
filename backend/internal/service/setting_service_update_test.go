@@ -6,12 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
-	"strconv"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
@@ -145,41 +142,6 @@ func (s *forwardedIPMigrationRepoStub) Delete(context.Context, string) error {
 	panic("unexpected Delete call")
 }
 
-type settingAntigravityUARepoStub struct {
-	values map[string]string
-}
-
-func (s *settingAntigravityUARepoStub) Get(ctx context.Context, key string) (*Setting, error) {
-	panic("unexpected Get call")
-}
-
-func (s *settingAntigravityUARepoStub) GetValue(ctx context.Context, key string) (string, error) {
-	if value, ok := s.values[key]; ok {
-		return value, nil
-	}
-	return "", ErrSettingNotFound
-}
-
-func (s *settingAntigravityUARepoStub) Set(ctx context.Context, key, value string) error {
-	panic("unexpected Set call")
-}
-
-func (s *settingAntigravityUARepoStub) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
-	panic("unexpected GetMultiple call")
-}
-
-func (s *settingAntigravityUARepoStub) SetMultiple(ctx context.Context, settings map[string]string) error {
-	panic("unexpected SetMultiple call")
-}
-
-func (s *settingAntigravityUARepoStub) GetAll(ctx context.Context) (map[string]string, error) {
-	panic("unexpected GetAll call")
-}
-
-func (s *settingAntigravityUARepoStub) Delete(ctx context.Context, key string) error {
-	panic("unexpected Delete call")
-}
-
 type defaultSubGroupReaderStub struct {
 	byID  map[int64]*Group
 	errBy map[int64]error
@@ -242,7 +204,7 @@ func TestSettingService_UpdateSettings_DefaultSubscriptions_ValidGroup(t *testin
 	repo := &settingUpdateRepoStub{}
 	groupReader := &defaultSubGroupReaderStub{
 		byID: map[int64]*Group{
-			11: {ID: 11, SubscriptionType: SubscriptionTypeSubscription},
+			11: {ID: 11, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 		},
 	}
 	svc := NewSettingService(repo, &config.Config{})
@@ -270,7 +232,7 @@ func TestSettingService_UpdateSettings_DefaultSubscriptions_RejectsNonSubscripti
 	repo := &settingUpdateRepoStub{}
 	groupReader := &defaultSubGroupReaderStub{
 		byID: map[int64]*Group{
-			12: {ID: 12, SubscriptionType: SubscriptionTypeStandard},
+			12: {ID: 12, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeStandard},
 		},
 	}
 	svc := NewSettingService(repo, &config.Config{})
@@ -311,7 +273,7 @@ func TestSettingService_UpdateSettings_DefaultSubscriptions_RejectsDuplicateGrou
 	repo := &settingUpdateRepoStub{}
 	groupReader := &defaultSubGroupReaderStub{
 		byID: map[int64]*Group{
-			11: {ID: 11, SubscriptionType: SubscriptionTypeSubscription},
+			11: {ID: 11, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 		},
 	}
 	svc := NewSettingService(repo, &config.Config{})
@@ -397,174 +359,27 @@ func TestSettingService_UpdateSettings_TablePreferences(t *testing.T) {
 	require.Equal(t, "[20,100]", repo.updates[SettingKeyTablePageSizeOptions])
 }
 
-func TestSettingService_UpdateSettings_PaymentVisibleMethodsAndAdvancedScheduler(t *testing.T) {
-	resetOpenAIAdvancedSchedulerSettingCacheForTest()
-	defer resetOpenAIAdvancedSchedulerSettingCacheForTest()
-
+func TestSettingService_UpdateSettings_PaymentVisibleMethodsAndSIWC(t *testing.T) {
 	repo := &settingUpdateRepoStub{}
 	svc := NewSettingService(repo, &config.Config{})
 
 	err := svc.UpdateSettings(context.Background(), &SystemSettings{
-		PaymentVisibleMethodAlipaySource:                   "alipay",
-		PaymentVisibleMethodWxpaySource:                    "easypay",
-		PaymentVisibleMethodAlipayEnabled:                  true,
-		PaymentVisibleMethodWxpayEnabled:                   false,
-		OpenAILowUpstreamRatePriorityEnabled:               true,
-		OpenAIOAuthSchedulingRateMultiplier:                testPtrFloat64(0.05),
-		OpenAIAdvancedSchedulerEnabled:                     true,
-		OpenAIAdvancedSchedulerStickyWeightedEnabled:       true,
-		OpenAIAdvancedSchedulerSubscriptionPriorityEnabled: true,
-		OpenAIAdvancedSchedulerLBTopK:                      " 3 ",
-		OpenAIAdvancedSchedulerWeightPriority:              "2.50",
-		OpenAIAdvancedSchedulerWeightLoad:                  "0",
-		OpenAIAdvancedSchedulerWeightQueue:                 "0.75",
-		OpenAIAdvancedSchedulerWeightErrorRate:             "1.25",
-		OpenAIAdvancedSchedulerWeightTTFT:                  "0.5",
-		OpenAIAdvancedSchedulerWeightReset:                 "",
-		OpenAIAdvancedSchedulerWeightQuotaHeadroom:         "0.2",
-		OpenAIAdvancedSchedulerWeightUpstreamCost:          "1.5",
-		OpenAIAdvancedSchedulerWeightPreviousResponse:      "8",
-		OpenAIAdvancedSchedulerWeightSessionSticky:         "4",
+		PaymentVisibleMethodAlipaySource:  "alipay",
+		PaymentVisibleMethodWxpaySource:   "easypay",
+		PaymentVisibleMethodAlipayEnabled: true,
+		PaymentVisibleMethodWxpayEnabled:  false,
+		OpenAISiwcStrict:                  true, OpenAISiwcAgentNameHint: "  Studio  ", OpenAITTFTMode: "visible",
 	})
 	require.NoError(t, err)
 	require.Equal(t, VisibleMethodSourceOfficialAlipay, repo.updates[SettingPaymentVisibleMethodAlipaySource])
 	require.Equal(t, VisibleMethodSourceEasyPayWechat, repo.updates[SettingPaymentVisibleMethodWxpaySource])
 	require.Equal(t, "true", repo.updates[SettingPaymentVisibleMethodAlipayEnabled])
 	require.Equal(t, "false", repo.updates[SettingPaymentVisibleMethodWxpayEnabled])
-	require.Equal(t, "true", repo.updates[SettingKeyOpenAILowUpstreamRatePriorityEnabled])
-	require.Equal(t, "0.05", repo.updates[SettingKeyOpenAIOAuthSchedulingRateMultiplier])
-	require.Equal(t, "true", repo.updates[openAIAdvancedSchedulerSettingKey])
-	require.Equal(t, "true", repo.updates[SettingKeyOpenAIAdvancedSchedulerStickyWeightedEnabled])
-	require.Equal(t, "true", repo.updates[SettingKeyOpenAIAdvancedSchedulerSubscriptionPriorityEnabled])
-	require.Equal(t, "3", repo.updates[SettingKeyOpenAIAdvancedSchedulerLBTopK])
-	require.Equal(t, "2.5", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightPriority])
-	require.Equal(t, "0", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightLoad])
-	require.Equal(t, "0.75", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightQueue])
-	require.Equal(t, "1.25", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightErrorRate])
-	require.Equal(t, "0.5", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightTTFT])
-	require.Equal(t, "", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightReset])
-	require.Equal(t, "0.2", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightQuotaHeadroom])
-	require.Equal(t, "1.5", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightUpstreamCost])
-	require.Equal(t, "8", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse])
-	require.Equal(t, "4", repo.updates[SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky])
-}
-
-func TestSettingService_UpdateSettingsRejectsInvalidOpenAIOAuthSchedulingRateMultiplier(t *testing.T) {
-	repo := &settingUpdateRepoStub{}
-	svc := NewSettingService(repo, &config.Config{})
-
-	for _, rate := range []float64{-0.01, math.NaN(), math.Inf(1)} {
-		err := svc.UpdateSettings(context.Background(), &SystemSettings{OpenAIOAuthSchedulingRateMultiplier: &rate})
-		require.Error(t, err)
-	}
-}
-
-func TestSettingService_UpdateSettings_OpenAIAdvancedSchedulerWeightSums(t *testing.T) {
-	maxFloat := strconv.FormatFloat(math.MaxFloat64, 'g', -1, 64)
-	tests := []struct {
-		name    string
-		weights SystemSettings
-		wantErr bool
-	}{
-		{
-			name: "reset only base is valid",
-			weights: SystemSettings{
-				OpenAIAdvancedSchedulerWeightPriority:         "0",
-				OpenAIAdvancedSchedulerWeightLoad:             "0",
-				OpenAIAdvancedSchedulerWeightQueue:            "0",
-				OpenAIAdvancedSchedulerWeightErrorRate:        "0",
-				OpenAIAdvancedSchedulerWeightTTFT:             "0",
-				OpenAIAdvancedSchedulerWeightReset:            "1",
-				OpenAIAdvancedSchedulerWeightQuotaHeadroom:    "0",
-				OpenAIAdvancedSchedulerWeightUpstreamCost:     "0",
-				OpenAIAdvancedSchedulerWeightPreviousResponse: "0",
-				OpenAIAdvancedSchedulerWeightSessionSticky:    "0",
-			},
-		},
-		{
-			name: "base sum overflow is rejected",
-			weights: SystemSettings{
-				OpenAIAdvancedSchedulerWeightPriority: maxFloat,
-				OpenAIAdvancedSchedulerWeightLoad:     maxFloat,
-			},
-			wantErr: true,
-		},
-		{
-			name: "sticky total sum overflow is rejected",
-			weights: SystemSettings{
-				OpenAIAdvancedSchedulerWeightPriority:         maxFloat,
-				OpenAIAdvancedSchedulerWeightPreviousResponse: maxFloat,
-			},
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := NewSettingService(&settingUpdateRepoStub{}, &config.Config{})
-			err := svc.UpdateSettings(context.Background(), &tt.weights)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
-}
-
-func TestSettingService_ParseSettingsDefaultsOpenAIOAuthSchedulingRateMultiplier(t *testing.T) {
-	svc := NewSettingService(&settingUpdateRepoStub{}, &config.Config{})
-
-	require.Equal(t, testPtrFloat64(1.0), svc.parseSettings(map[string]string{}).OpenAIOAuthSchedulingRateMultiplier)
-	require.Equal(t, testPtrFloat64(0.05), svc.parseSettings(map[string]string{SettingKeyOpenAIOAuthSchedulingRateMultiplier: "0.05"}).OpenAIOAuthSchedulingRateMultiplier)
-	require.Equal(t, testPtrFloat64(0), svc.parseSettings(map[string]string{SettingKeyOpenAIOAuthSchedulingRateMultiplier: "0"}).OpenAIOAuthSchedulingRateMultiplier)
-	for _, raw := range []string{"", " ", "invalid", "-1", "NaN", "+Inf"} {
-		require.Nil(t, svc.parseSettings(map[string]string{SettingKeyOpenAIOAuthSchedulingRateMultiplier: raw}).OpenAIOAuthSchedulingRateMultiplier, raw)
-	}
-}
-
-func TestSettingService_GetAllSettings_OpenAIAdvancedSchedulerEffectiveValuesUseConfig(t *testing.T) {
-	cfg := &config.Config{}
-	cfg.Gateway.OpenAIWS.LBTopK = 13
-	cfg.Gateway.OpenAIWS.SchedulerScoreWeights = config.GatewayOpenAIWSSchedulerScoreWeights{
-		Priority:         2,
-		Load:             3,
-		Queue:            4,
-		ErrorRate:        5,
-		TTFT:             6,
-		Reset:            7,
-		QuotaHeadroom:    8,
-		UpstreamCost:     9,
-		PreviousResponse: 10,
-		SessionSticky:    11,
-	}
-	svc := NewSettingService(&settingGetAllRepoStub{values: map[string]string{
-		SettingKeyOpenAIAdvancedSchedulerLBTopK:              "3",
-		SettingKeyOpenAIAdvancedSchedulerWeightPriority:      "99",
-		SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky: "88",
-	}}, cfg)
-
-	settings, err := svc.GetAllSettings(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, "3", settings.OpenAIAdvancedSchedulerLBTopK)
-	require.Equal(t, "99", settings.OpenAIAdvancedSchedulerWeightPriority)
-	require.Equal(t, "88", settings.OpenAIAdvancedSchedulerWeightSessionSticky)
-	require.Equal(t, "13", settings.OpenAIAdvancedSchedulerEffectiveLBTopK)
-	require.Equal(t, "2", settings.OpenAIAdvancedSchedulerEffectiveWeightPriority)
-	require.Equal(t, "3", settings.OpenAIAdvancedSchedulerEffectiveWeightLoad)
-	require.Equal(t, "9", settings.OpenAIAdvancedSchedulerEffectiveWeightUpstreamCost)
-	require.Equal(t, "11", settings.OpenAIAdvancedSchedulerEffectiveWeightSessionSticky)
-}
-
-func TestSettingService_UpdateSettings_AntigravityUserAgentVersion(t *testing.T) {
-	repo := &settingUpdateRepoStub{}
-	svc := NewSettingService(repo, &config.Config{})
-
-	err := svc.UpdateSettings(context.Background(), &SystemSettings{
-		AntigravityUserAgentVersion: "1.23.2",
-	})
-	require.NoError(t, err)
-	require.Equal(t, "1.23.2", repo.updates[SettingKeyAntigravityUserAgentVersion])
+	require.Equal(t, "true", repo.updates[SettingKeyOpenAISiwcStrict])
+	require.Equal(t, "Studio", repo.updates[SettingKeyOpenAISiwcAgentNameHint])
+	require.True(t, svc.GetOpenAISiwcStrict(context.Background()))
+	require.Equal(t, "Studio", svc.GetOpenAISiwcAgentNameHint(context.Background()))
+	require.Equal(t, "visible", svc.GetOpenAITTFTMode(context.Background()))
 }
 
 func TestSettingService_InitializeDefaultSettingsPersistsConfiguredForwardedClientIPHeaders(t *testing.T) {
@@ -827,30 +642,6 @@ func TestSettingService_LoadForwardedClientIPSettingsWriteFailureUsesComputedMod
 			require.Equal(t, test.wantEnabled, cfg.TrustForwardedIPForAPIKeyACL())
 		})
 	}
-}
-
-func TestSettingService_GetAntigravityUserAgentVersion_Precedence(t *testing.T) {
-	t.Run("后台设置优先", func(t *testing.T) {
-		svc := NewSettingService(&settingAntigravityUARepoStub{values: map[string]string{
-			SettingKeyAntigravityUserAgentVersion: "1.24.0",
-		}}, &config.Config{})
-
-		require.Equal(t, "1.24.0", svc.GetAntigravityUserAgentVersion(context.Background()))
-	})
-
-	t.Run("空值回退配置默认值", func(t *testing.T) {
-		svc := NewSettingService(&settingAntigravityUARepoStub{values: map[string]string{
-			SettingKeyAntigravityUserAgentVersion: "",
-		}}, &config.Config{})
-
-		require.Equal(t, antigravity.GetDefaultUserAgentVersion(), svc.GetAntigravityUserAgentVersion(context.Background()))
-	})
-
-	t.Run("缺失回退配置默认值", func(t *testing.T) {
-		svc := NewSettingService(&settingAntigravityUARepoStub{values: map[string]string{}}, &config.Config{})
-
-		require.Equal(t, antigravity.GetDefaultUserAgentVersion(), svc.GetAntigravityUserAgentVersion(context.Background()))
-	})
 }
 
 func TestSettingService_UpdateSettings_RejectsInvalidPaymentVisibleMethodSource(t *testing.T) {

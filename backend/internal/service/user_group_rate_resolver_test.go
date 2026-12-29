@@ -45,8 +45,8 @@ func TestUserGroupRateResolverResolve_FallbackForNilResolverAndInvalidIDs(t *tes
 }
 
 func TestUserGroupRateResolverResolve_InvalidCacheEntryLoadsRepoAndCaches(t *testing.T) {
-	resetGatewayHotpathStatsForTest()
 
+	h0, m0, l0, _, f0 := GatewayUserGroupRateCacheStats()
 	rate := 1.7
 	repo := &userGroupRateResolverRepoStub{rate: &rate}
 	cache := gocache.New(time.Minute, time.Minute)
@@ -62,22 +62,8 @@ func TestUserGroupRateResolverResolve_InvalidCacheEntryLoadsRepoAndCaches(t *tes
 	require.Equal(t, rate, cached)
 
 	hit, miss, load, _, fallback := GatewayUserGroupRateCacheStats()
-	require.Equal(t, int64(0), hit)
-	require.Equal(t, int64(1), miss)
-	require.Equal(t, int64(1), load)
-	require.Equal(t, int64(0), fallback)
-}
-
-func TestGatewayServiceGetUserGroupRateMultiplier_FallbacksAndUsesExistingResolver(t *testing.T) {
-	var nilSvc *GatewayService
-	require.Equal(t, 1.3, nilSvc.getUserGroupRateMultiplier(context.Background(), 101, 202, 1.3))
-
-	rate := 1.9
-	repo := &userGroupRateResolverRepoStub{rate: &rate}
-	resolver := newUserGroupRateResolver(repo, nil, time.Minute, nil, "service.gateway")
-	svc := &GatewayService{userGroupRateResolver: resolver}
-
-	got := svc.getUserGroupRateMultiplier(context.Background(), 101, 202, 1.2)
-	require.Equal(t, rate, got)
-	require.Equal(t, 1, repo.calls)
+	require.Equal(t, h0, hit)
+	require.Equal(t, m0+1, miss)
+	require.Equal(t, l0+1, load)
+	require.Equal(t, f0, fallback)
 }

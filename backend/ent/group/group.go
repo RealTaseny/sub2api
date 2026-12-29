@@ -56,92 +56,26 @@ const (
 	FieldMonthlyLimitUsd = "monthly_limit_usd"
 	// FieldDefaultValidityDays holds the string denoting the default_validity_days field in the database.
 	FieldDefaultValidityDays = "default_validity_days"
-	// FieldAllowImageGeneration holds the string denoting the allow_image_generation field in the database.
-	FieldAllowImageGeneration = "allow_image_generation"
-	// FieldAllowBatchImageGeneration holds the string denoting the allow_batch_image_generation field in the database.
-	FieldAllowBatchImageGeneration = "allow_batch_image_generation"
-	// FieldImageCountBilling holds the string denoting the image_count_billing field in the database.
-	FieldImageCountBilling = "image_count_billing"
-	// FieldImageRateIndependent holds the string denoting the image_rate_independent field in the database.
-	FieldImageRateIndependent = "image_rate_independent"
-	// FieldImageRateMultiplier holds the string denoting the image_rate_multiplier field in the database.
-	FieldImageRateMultiplier = "image_rate_multiplier"
-	// FieldImagePrice1k holds the string denoting the image_price_1k field in the database.
-	FieldImagePrice1k = "image_price_1k"
-	// FieldImagePrice2k holds the string denoting the image_price_2k field in the database.
-	FieldImagePrice2k = "image_price_2k"
-	// FieldImagePrice4k holds the string denoting the image_price_4k field in the database.
-	FieldImagePrice4k = "image_price_4k"
-	// FieldImagePrice8k holds the string denoting the image_price_8k field in the database.
-	FieldImagePrice8k = "image_price_8k"
-	// FieldBatchImageDiscountMultiplier holds the string denoting the batch_image_discount_multiplier field in the database.
-	FieldBatchImageDiscountMultiplier = "batch_image_discount_multiplier"
-	// FieldBatchImageHoldMultiplier holds the string denoting the batch_image_hold_multiplier field in the database.
-	FieldBatchImageHoldMultiplier = "batch_image_hold_multiplier"
-	// FieldVideoRateIndependent holds the string denoting the video_rate_independent field in the database.
-	FieldVideoRateIndependent = "video_rate_independent"
-	// FieldVideoRateMultiplier holds the string denoting the video_rate_multiplier field in the database.
-	FieldVideoRateMultiplier = "video_rate_multiplier"
-	// FieldVideoPrice480p holds the string denoting the video_price_480p field in the database.
-	FieldVideoPrice480p = "video_price_480p"
-	// FieldVideoPrice720p holds the string denoting the video_price_720p field in the database.
-	FieldVideoPrice720p = "video_price_720p"
-	// FieldVideoPrice1080p holds the string denoting the video_price_1080p field in the database.
-	FieldVideoPrice1080p = "video_price_1080p"
-	// FieldVideoModelPrices holds the string denoting the video_model_prices field in the database.
-	FieldVideoModelPrices = "video_model_prices"
-	// FieldWebSearchPricePerCall holds the string denoting the web_search_price_per_call field in the database.
-	FieldWebSearchPricePerCall = "web_search_price_per_call"
-	// FieldSearchPricePer1k holds the string denoting the search_price_per_1k field in the database.
-	FieldSearchPricePer1k = "search_price_per_1k"
-	// FieldAudioRealtimePricePerMin holds the string denoting the audio_realtime_price_per_min field in the database.
-	FieldAudioRealtimePricePerMin = "audio_realtime_price_per_min"
-	// FieldAudioTtsPricePerMillionChars holds the string denoting the audio_tts_price_per_million_chars field in the database.
-	FieldAudioTtsPricePerMillionChars = "audio_tts_price_per_million_chars"
-	// FieldAudioSttPricePerHour holds the string denoting the audio_stt_price_per_hour field in the database.
-	FieldAudioSttPricePerHour = "audio_stt_price_per_hour"
 	// FieldLongContextPricingEnabled holds the string denoting the long_context_pricing_enabled field in the database.
 	FieldLongContextPricingEnabled = "long_context_pricing_enabled"
 	// FieldModelPricing holds the string denoting the model_pricing field in the database.
 	FieldModelPricing = "model_pricing"
-	// FieldClaudeCodeOnly holds the string denoting the claude_code_only field in the database.
-	FieldClaudeCodeOnly = "claude_code_only"
-	// FieldFallbackGroupID holds the string denoting the fallback_group_id field in the database.
-	FieldFallbackGroupID = "fallback_group_id"
-	// FieldFallbackGroupIDOnInvalidRequest holds the string denoting the fallback_group_id_on_invalid_request field in the database.
-	FieldFallbackGroupIDOnInvalidRequest = "fallback_group_id_on_invalid_request"
 	// FieldModelRouting holds the string denoting the model_routing field in the database.
 	FieldModelRouting = "model_routing"
 	// FieldModelRoutingEnabled holds the string denoting the model_routing_enabled field in the database.
 	FieldModelRoutingEnabled = "model_routing_enabled"
-	// FieldMcpXMLInject holds the string denoting the mcp_xml_inject field in the database.
-	FieldMcpXMLInject = "mcp_xml_inject"
 	// FieldSupportedModelScopes holds the string denoting the supported_model_scopes field in the database.
 	FieldSupportedModelScopes = "supported_model_scopes"
 	// FieldSortOrder holds the string denoting the sort_order field in the database.
 	FieldSortOrder = "sort_order"
-	// FieldAllowMessagesDispatch holds the string denoting the allow_messages_dispatch field in the database.
-	FieldAllowMessagesDispatch = "allow_messages_dispatch"
-	// FieldAllowLive holds the string denoting the allow_live field in the database.
-	FieldAllowLive = "allow_live"
 	// FieldForceOpenaiFast holds the string denoting the force_openai_fast field in the database.
 	FieldForceOpenaiFast = "force_openai_fast"
 	// FieldForceOpenaiUltrafast holds the string denoting the force_openai_ultrafast field in the database.
 	FieldForceOpenaiUltrafast = "force_openai_ultrafast"
 	// FieldFreeOpenaiFast holds the string denoting the free_openai_fast field in the database.
 	FieldFreeOpenaiFast = "free_openai_fast"
-	// FieldRequireOauthOnly holds the string denoting the require_oauth_only field in the database.
-	FieldRequireOauthOnly = "require_oauth_only"
-	// FieldRequirePrivacySet holds the string denoting the require_privacy_set field in the database.
-	FieldRequirePrivacySet = "require_privacy_set"
-	// FieldDefaultMappedModel holds the string denoting the default_mapped_model field in the database.
-	FieldDefaultMappedModel = "default_mapped_model"
-	// FieldMessagesDispatchModelConfig holds the string denoting the messages_dispatch_model_config field in the database.
-	FieldMessagesDispatchModelConfig = "messages_dispatch_model_config"
 	// FieldModelAllowlist holds the string denoting the model_allowlist field in the database.
 	FieldModelAllowlist = "model_allowlist"
-	// FieldCodexModelsManifestConfig holds the string denoting the codex_models_manifest_config field in the database.
-	FieldCodexModelsManifestConfig = "codex_models_manifest_config"
 	// FieldRpmLimit holds the string denoting the rpm_limit field in the database.
 	FieldRpmLimit = "rpm_limit"
 	// FieldMaxReasoningEffort holds the string denoting the max_reasoning_effort field in the database.
@@ -251,49 +185,16 @@ var Columns = []string{
 	FieldWeeklyLimitUsd,
 	FieldMonthlyLimitUsd,
 	FieldDefaultValidityDays,
-	FieldAllowImageGeneration,
-	FieldAllowBatchImageGeneration,
-	FieldImageCountBilling,
-	FieldImageRateIndependent,
-	FieldImageRateMultiplier,
-	FieldImagePrice1k,
-	FieldImagePrice2k,
-	FieldImagePrice4k,
-	FieldImagePrice8k,
-	FieldBatchImageDiscountMultiplier,
-	FieldBatchImageHoldMultiplier,
-	FieldVideoRateIndependent,
-	FieldVideoRateMultiplier,
-	FieldVideoPrice480p,
-	FieldVideoPrice720p,
-	FieldVideoPrice1080p,
-	FieldVideoModelPrices,
-	FieldWebSearchPricePerCall,
-	FieldSearchPricePer1k,
-	FieldAudioRealtimePricePerMin,
-	FieldAudioTtsPricePerMillionChars,
-	FieldAudioSttPricePerHour,
 	FieldLongContextPricingEnabled,
 	FieldModelPricing,
-	FieldClaudeCodeOnly,
-	FieldFallbackGroupID,
-	FieldFallbackGroupIDOnInvalidRequest,
 	FieldModelRouting,
 	FieldModelRoutingEnabled,
-	FieldMcpXMLInject,
 	FieldSupportedModelScopes,
 	FieldSortOrder,
-	FieldAllowMessagesDispatch,
-	FieldAllowLive,
 	FieldForceOpenaiFast,
 	FieldForceOpenaiUltrafast,
 	FieldFreeOpenaiFast,
-	FieldRequireOauthOnly,
-	FieldRequirePrivacySet,
-	FieldDefaultMappedModel,
-	FieldMessagesDispatchModelConfig,
 	FieldModelAllowlist,
-	FieldCodexModelsManifestConfig,
 	FieldRpmLimit,
 	FieldMaxReasoningEffort,
 	FieldMaxReasoningEffortOverLimit,
@@ -372,68 +273,22 @@ var (
 	SubscriptionTypeValidator func(string) error
 	// DefaultDefaultValidityDays holds the default value on creation for the "default_validity_days" field.
 	DefaultDefaultValidityDays int
-	// DefaultAllowImageGeneration holds the default value on creation for the "allow_image_generation" field.
-	DefaultAllowImageGeneration bool
-	// DefaultAllowBatchImageGeneration holds the default value on creation for the "allow_batch_image_generation" field.
-	DefaultAllowBatchImageGeneration bool
-	// DefaultImageCountBilling holds the default value on creation for the "image_count_billing" field.
-	DefaultImageCountBilling bool
-	// DefaultImageRateIndependent holds the default value on creation for the "image_rate_independent" field.
-	DefaultImageRateIndependent bool
-	// DefaultImageRateMultiplier holds the default value on creation for the "image_rate_multiplier" field.
-	DefaultImageRateMultiplier float64
-	// DefaultBatchImageDiscountMultiplier holds the default value on creation for the "batch_image_discount_multiplier" field.
-	DefaultBatchImageDiscountMultiplier float64
-	// DefaultBatchImageHoldMultiplier holds the default value on creation for the "batch_image_hold_multiplier" field.
-	DefaultBatchImageHoldMultiplier float64
-	// DefaultVideoRateIndependent holds the default value on creation for the "video_rate_independent" field.
-	DefaultVideoRateIndependent bool
-	// DefaultVideoRateMultiplier holds the default value on creation for the "video_rate_multiplier" field.
-	DefaultVideoRateMultiplier float64
-	// SearchPricePer1kValidator is a validator for the "search_price_per_1k" field. It is called by the builders before save.
-	SearchPricePer1kValidator func(float64) error
-	// AudioRealtimePricePerMinValidator is a validator for the "audio_realtime_price_per_min" field. It is called by the builders before save.
-	AudioRealtimePricePerMinValidator func(float64) error
-	// AudioTtsPricePerMillionCharsValidator is a validator for the "audio_tts_price_per_million_chars" field. It is called by the builders before save.
-	AudioTtsPricePerMillionCharsValidator func(float64) error
-	// AudioSttPricePerHourValidator is a validator for the "audio_stt_price_per_hour" field. It is called by the builders before save.
-	AudioSttPricePerHourValidator func(float64) error
 	// DefaultLongContextPricingEnabled holds the default value on creation for the "long_context_pricing_enabled" field.
 	DefaultLongContextPricingEnabled bool
-	// DefaultClaudeCodeOnly holds the default value on creation for the "claude_code_only" field.
-	DefaultClaudeCodeOnly bool
 	// DefaultModelRoutingEnabled holds the default value on creation for the "model_routing_enabled" field.
 	DefaultModelRoutingEnabled bool
-	// DefaultMcpXMLInject holds the default value on creation for the "mcp_xml_inject" field.
-	DefaultMcpXMLInject bool
 	// DefaultSupportedModelScopes holds the default value on creation for the "supported_model_scopes" field.
 	DefaultSupportedModelScopes []string
 	// DefaultSortOrder holds the default value on creation for the "sort_order" field.
 	DefaultSortOrder int
-	// DefaultAllowMessagesDispatch holds the default value on creation for the "allow_messages_dispatch" field.
-	DefaultAllowMessagesDispatch bool
-	// DefaultAllowLive holds the default value on creation for the "allow_live" field.
-	DefaultAllowLive bool
 	// DefaultForceOpenaiFast holds the default value on creation for the "force_openai_fast" field.
 	DefaultForceOpenaiFast bool
 	// DefaultForceOpenaiUltrafast holds the default value on creation for the "force_openai_ultrafast" field.
 	DefaultForceOpenaiUltrafast bool
 	// DefaultFreeOpenaiFast holds the default value on creation for the "free_openai_fast" field.
 	DefaultFreeOpenaiFast bool
-	// DefaultRequireOauthOnly holds the default value on creation for the "require_oauth_only" field.
-	DefaultRequireOauthOnly bool
-	// DefaultRequirePrivacySet holds the default value on creation for the "require_privacy_set" field.
-	DefaultRequirePrivacySet bool
-	// DefaultDefaultMappedModel holds the default value on creation for the "default_mapped_model" field.
-	DefaultDefaultMappedModel string
-	// DefaultMappedModelValidator is a validator for the "default_mapped_model" field. It is called by the builders before save.
-	DefaultMappedModelValidator func(string) error
-	// DefaultMessagesDispatchModelConfig holds the default value on creation for the "messages_dispatch_model_config" field.
-	DefaultMessagesDispatchModelConfig domain.OpenAIMessagesDispatchModelConfig
 	// DefaultModelAllowlist holds the default value on creation for the "model_allowlist" field.
 	DefaultModelAllowlist domain.GroupModelAllowlist
-	// DefaultCodexModelsManifestConfig holds the default value on creation for the "codex_models_manifest_config" field.
-	DefaultCodexModelsManifestConfig domain.GroupCodexModelsManifestConfig
 	// DefaultRpmLimit holds the default value on creation for the "rpm_limit" field.
 	DefaultRpmLimit int
 	// DefaultMaxReasoningEffort holds the default value on creation for the "max_reasoning_effort" field.
@@ -557,129 +412,9 @@ func ByDefaultValidityDays(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDefaultValidityDays, opts...).ToFunc()
 }
 
-// ByAllowImageGeneration orders the results by the allow_image_generation field.
-func ByAllowImageGeneration(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAllowImageGeneration, opts...).ToFunc()
-}
-
-// ByAllowBatchImageGeneration orders the results by the allow_batch_image_generation field.
-func ByAllowBatchImageGeneration(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAllowBatchImageGeneration, opts...).ToFunc()
-}
-
-// ByImageCountBilling orders the results by the image_count_billing field.
-func ByImageCountBilling(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImageCountBilling, opts...).ToFunc()
-}
-
-// ByImageRateIndependent orders the results by the image_rate_independent field.
-func ByImageRateIndependent(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImageRateIndependent, opts...).ToFunc()
-}
-
-// ByImageRateMultiplier orders the results by the image_rate_multiplier field.
-func ByImageRateMultiplier(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImageRateMultiplier, opts...).ToFunc()
-}
-
-// ByImagePrice1k orders the results by the image_price_1k field.
-func ByImagePrice1k(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImagePrice1k, opts...).ToFunc()
-}
-
-// ByImagePrice2k orders the results by the image_price_2k field.
-func ByImagePrice2k(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImagePrice2k, opts...).ToFunc()
-}
-
-// ByImagePrice4k orders the results by the image_price_4k field.
-func ByImagePrice4k(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImagePrice4k, opts...).ToFunc()
-}
-
-// ByImagePrice8k orders the results by the image_price_8k field.
-func ByImagePrice8k(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldImagePrice8k, opts...).ToFunc()
-}
-
-// ByBatchImageDiscountMultiplier orders the results by the batch_image_discount_multiplier field.
-func ByBatchImageDiscountMultiplier(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBatchImageDiscountMultiplier, opts...).ToFunc()
-}
-
-// ByBatchImageHoldMultiplier orders the results by the batch_image_hold_multiplier field.
-func ByBatchImageHoldMultiplier(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBatchImageHoldMultiplier, opts...).ToFunc()
-}
-
-// ByVideoRateIndependent orders the results by the video_rate_independent field.
-func ByVideoRateIndependent(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVideoRateIndependent, opts...).ToFunc()
-}
-
-// ByVideoRateMultiplier orders the results by the video_rate_multiplier field.
-func ByVideoRateMultiplier(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVideoRateMultiplier, opts...).ToFunc()
-}
-
-// ByVideoPrice480p orders the results by the video_price_480p field.
-func ByVideoPrice480p(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVideoPrice480p, opts...).ToFunc()
-}
-
-// ByVideoPrice720p orders the results by the video_price_720p field.
-func ByVideoPrice720p(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVideoPrice720p, opts...).ToFunc()
-}
-
-// ByVideoPrice1080p orders the results by the video_price_1080p field.
-func ByVideoPrice1080p(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldVideoPrice1080p, opts...).ToFunc()
-}
-
-// ByWebSearchPricePerCall orders the results by the web_search_price_per_call field.
-func ByWebSearchPricePerCall(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldWebSearchPricePerCall, opts...).ToFunc()
-}
-
-// BySearchPricePer1k orders the results by the search_price_per_1k field.
-func BySearchPricePer1k(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSearchPricePer1k, opts...).ToFunc()
-}
-
-// ByAudioRealtimePricePerMin orders the results by the audio_realtime_price_per_min field.
-func ByAudioRealtimePricePerMin(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAudioRealtimePricePerMin, opts...).ToFunc()
-}
-
-// ByAudioTtsPricePerMillionChars orders the results by the audio_tts_price_per_million_chars field.
-func ByAudioTtsPricePerMillionChars(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAudioTtsPricePerMillionChars, opts...).ToFunc()
-}
-
-// ByAudioSttPricePerHour orders the results by the audio_stt_price_per_hour field.
-func ByAudioSttPricePerHour(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAudioSttPricePerHour, opts...).ToFunc()
-}
-
 // ByLongContextPricingEnabled orders the results by the long_context_pricing_enabled field.
 func ByLongContextPricingEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLongContextPricingEnabled, opts...).ToFunc()
-}
-
-// ByClaudeCodeOnly orders the results by the claude_code_only field.
-func ByClaudeCodeOnly(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldClaudeCodeOnly, opts...).ToFunc()
-}
-
-// ByFallbackGroupID orders the results by the fallback_group_id field.
-func ByFallbackGroupID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldFallbackGroupID, opts...).ToFunc()
-}
-
-// ByFallbackGroupIDOnInvalidRequest orders the results by the fallback_group_id_on_invalid_request field.
-func ByFallbackGroupIDOnInvalidRequest(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldFallbackGroupIDOnInvalidRequest, opts...).ToFunc()
 }
 
 // ByModelRoutingEnabled orders the results by the model_routing_enabled field.
@@ -687,24 +422,9 @@ func ByModelRoutingEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldModelRoutingEnabled, opts...).ToFunc()
 }
 
-// ByMcpXMLInject orders the results by the mcp_xml_inject field.
-func ByMcpXMLInject(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldMcpXMLInject, opts...).ToFunc()
-}
-
 // BySortOrder orders the results by the sort_order field.
 func BySortOrder(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSortOrder, opts...).ToFunc()
-}
-
-// ByAllowMessagesDispatch orders the results by the allow_messages_dispatch field.
-func ByAllowMessagesDispatch(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAllowMessagesDispatch, opts...).ToFunc()
-}
-
-// ByAllowLive orders the results by the allow_live field.
-func ByAllowLive(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAllowLive, opts...).ToFunc()
 }
 
 // ByForceOpenaiFast orders the results by the force_openai_fast field.
@@ -720,21 +440,6 @@ func ByForceOpenaiUltrafast(opts ...sql.OrderTermOption) OrderOption {
 // ByFreeOpenaiFast orders the results by the free_openai_fast field.
 func ByFreeOpenaiFast(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFreeOpenaiFast, opts...).ToFunc()
-}
-
-// ByRequireOauthOnly orders the results by the require_oauth_only field.
-func ByRequireOauthOnly(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRequireOauthOnly, opts...).ToFunc()
-}
-
-// ByRequirePrivacySet orders the results by the require_privacy_set field.
-func ByRequirePrivacySet(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRequirePrivacySet, opts...).ToFunc()
-}
-
-// ByDefaultMappedModel orders the results by the default_mapped_model field.
-func ByDefaultMappedModel(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDefaultMappedModel, opts...).ToFunc()
 }
 
 // ByRpmLimit orders the results by the rpm_limit field.

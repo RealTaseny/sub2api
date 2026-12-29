@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +19,7 @@ func TestOpsOutputTPSDistribution(t *testing.T) {
 	client := testEntClient(t)
 	user := mustCreateUser(t, client, &service.User{})
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID})
-	account := mustCreateAccount(t, client, &service.Account{Name: "output-tps", Platform: service.PlatformAnthropic})
+	account := mustCreateAccount(t, client, &service.Account{Name: "output-tps", Platform: "retired"})
 	group := mustCreateGroup(t, client, &service.Group{Name: "output-tps", Platform: service.PlatformOpenAI})
 	otherGroup := mustCreateGroup(t, client, &service.Group{Name: "other-output-tps", Platform: service.PlatformOpenAI})
 	start := time.Date(2021, 1, 17, 0, 30, 0, 0, time.UTC)
@@ -69,7 +71,7 @@ func TestOpsOutputTPSDistribution(t *testing.T) {
 	insert(end, &group.ID, 9999, &positive, service.RequestTypeSync, 0, 0, "token")
 	insert(start, &otherGroup.ID, 9999, &positive, service.RequestTypeSync, 0, 0, "token")
 	insert(start, nil, 50, &positive, service.RequestTypeSync, 0, 0, "token")
-	repo := NewOpsRepository(integrationDB).(*opsRepository)
+	repo := assertions.As[*opsRepository](t, NewOpsRepository(integrationDB))
 	filter := &service.OpsDashboardFilter{StartTime: start, EndTime: end, Platform: " OpenAI ", GroupID: &group.ID}
 	assertStats := func(stats *service.OpsOutputTPS) {
 		t.Helper()
@@ -98,7 +100,7 @@ func TestOpsOutputTPSDistribution(t *testing.T) {
 		require.NoError(t, err)
 		assertStats(overview.OutputTPS)
 	}
-	filter.Platform = service.PlatformAnthropic
+	filter.Platform = "retired"
 	empty, err := repo.queryOutputTPS(ctx, filter)
 	require.NoError(t, err)
 	require.Equal(t, &service.OpsOutputTPS{}, empty)
@@ -116,7 +118,7 @@ func TestOpsOutputTPSQueryDeadline(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	repo := NewOpsRepository(integrationDB).(*opsRepository)
+	repo := assertions.As[*opsRepository](t, NewOpsRepository(integrationDB))
 	now := time.Now().UTC()
 	stats, err := repo.queryOutputTPS(ctx, &service.OpsDashboardFilter{StartTime: now.Add(-time.Hour), EndTime: now})
 	require.ErrorIs(t, err, context.DeadlineExceeded)

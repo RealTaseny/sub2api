@@ -151,7 +151,7 @@ func TestAccountRepoSuite(t *testing.T) {
 func (s *AccountRepoSuite) TestCreate() {
 	account := &service.Account{
 		Name:        "test-create",
-		Platform:    service.PlatformAnthropic,
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{},
@@ -193,7 +193,7 @@ func (s *AccountRepoSuite) TestUpdate_SyncSchedulerSnapshotOnDisabled() {
 	s.repo.schedulerCache = cacheRecorder
 
 	account.Status = service.StatusDisabled
-	err := s.repo.Update(s.ctx, account)
+	err := s.repo.UpdateAccountMetadata(s.ctx, account, service.AccountMetadataPatch{SetStatus: true})
 	s.Require().NoError(err, "Update")
 
 	s.Require().Len(cacheRecorder.setAccounts, 1)
@@ -220,9 +220,8 @@ func (s *AccountRepoSuite) TestUpdate_SyncSchedulerSnapshotOnCredentialsChange()
 			"gpt-5": "gpt-5.2",
 		},
 	}
-	err := s.repo.Update(s.ctx, account)
+	err := s.repo.UpdateAccountMetadata(s.ctx, account, service.AccountMetadataPatch{SetMapping: true})
 	s.Require().NoError(err, "Update")
-
 	s.Require().Len(cacheRecorder.setAccounts, 1)
 	s.Require().Equal(account.ID, cacheRecorder.setAccounts[0].ID)
 	mapping, ok := cacheRecorder.setAccounts[0].Credentials["model_mapping"].(map[string]any)
@@ -230,7 +229,7 @@ func (s *AccountRepoSuite) TestUpdate_SyncSchedulerSnapshotOnCredentialsChange()
 	s.Require().Equal("gpt-5.2", mapping["gpt-5"])
 }
 
-func (s *AccountRepoSuite) TestUpdateCredentials_SyncsSnapshotAndDurableOutbox() {
+func (s *AccountRepoSuite) TestApplySIWCCredentials_SyncsSnapshotAndDurableOutbox() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name:        "sync-refresh-credentials",
 		Status:      service.StatusActive,
@@ -242,7 +241,9 @@ func (s *AccountRepoSuite) TestUpdateCredentials_SyncsSnapshotAndDurableOutbox()
 	_, err := s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
 	s.Require().NoError(err)
 
-	s.Require().NoError(s.repo.UpdateCredentials(s.ctx, account.ID, map[string]any{"access_token": "new-token"}))
+	changed, err := s.repo.ApplyOpenAISIWCCredentials(s.ctx, account.ID, 0, map[string]any{"access_token": "new-token", "_token_version": 1, "siwc_state": "ready"}, nil)
+	s.Require().NoError(err)
+	s.Require().True(changed)
 
 	s.Require().Len(cacheRecorder.setAccounts, 1)
 	s.Require().Equal("new-token", cacheRecorder.setAccounts[0].GetCredential("access_token"))
@@ -314,11 +315,11 @@ func (s *AccountRepoSuite) TestList() {
 	s.Require().Equal(int64(2), page.Total)
 }
 
-func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_GrokCursorAndExclusions() {
+func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_SIWCCursorAndExclusions() {
 	now := time.Now().UTC()
 	valid1 := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:     "grok-oauth-page-1",
-		Platform: service.PlatformGrok,
+		Name:     "siwc-oauth-page-1",
+		Platform: service.PlatformOpenAI,
 		Type:     service.AccountTypeOAuth,
 		Status:   service.StatusActive,
 		Credentials: map[string]any{
@@ -330,17 +331,17 @@ func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_GrokCursorAndExclus
 	// Paused but active OAuth accounts (schedulable=false) must remain refresh
 	// candidates so their stored access_token does not silently expire.
 	paused := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-oauth-paused-included",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-oauth-paused-included",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{"refresh_token": "refresh-paused"},
 	})
 	s.Require().NoError(s.client.Account.UpdateOneID(paused.ID).SetSchedulable(false).Exec(s.ctx))
 	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:     "grok-api-key-excluded",
-		Platform: service.PlatformGrok,
-		Type:     service.AccountTypeAPIKey,
+		Name:     "siwc-api-key-excluded",
+		Platform: service.PlatformOpenAI,
+		Type:     "api-key",
 		Status:   service.StatusActive,
 		Credentials: map[string]any{
 			"api_key":       "api-key",
@@ -348,29 +349,29 @@ func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_GrokCursorAndExclus
 		},
 	})
 	valid2 := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-oauth-page-2",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-oauth-page-2",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{"refresh_token": "refresh-2"},
 	})
 	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-oauth-blank-refresh-excluded",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-oauth-blank-refresh-excluded",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{"refresh_token": "   "},
 	})
 	valid3 := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-oauth-page-3",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-oauth-page-3",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{"refresh_token": "refresh-3"},
 	})
 	cooldown := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-oauth-retry-cooldown-excluded",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-oauth-retry-cooldown-excluded",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Credentials: map[string]any{"refresh_token": "refresh-cooldown"},
@@ -381,11 +382,11 @@ func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_GrokCursorAndExclus
 		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
-		Credentials: map[string]any{"refresh_token": "refresh-openai"},
+		Credentials: map[string]any{"refresh_token": "refresh-openai", "siwc_state": "verifying"},
 	})
 
 	options := service.OAuthRefreshPageOptions{
-		Platforms:            []string{service.PlatformGrok},
+		Platforms:            []string{service.PlatformOpenAI},
 		Limit:                2,
 		ActiveOnly:           true,
 		RequireRefreshToken:  true,
@@ -408,21 +409,20 @@ func (s *AccountRepoSuite) TestListOAuthRefreshCandidatePage_GrokCursorAndExclus
 
 func (s *AccountRepoSuite) TestListWithFilters() {
 	tests := []struct {
-		name        string
-		setup       func(client *dbent.Client)
-		platform    string
-		accType     string
-		status      string
-		search      string
-		groupID     int64
-		privacyMode string
-		wantCount   int
-		validate    func(accounts []service.Account)
+		name      string
+		setup     func(client *dbent.Client)
+		platform  string
+		accType   string
+		status    string
+		search    string
+		groupID   int64
+		wantCount int
+		validate  func(accounts []service.Account)
 	}{
 		{
 			name: "filter_by_platform",
 			setup: func(client *dbent.Client) {
-				mustCreateAccount(s.T(), client, &service.Account{Name: "a1", Platform: service.PlatformAnthropic})
+				mustCreateAccount(s.T(), client, &service.Account{Name: "a1", Platform: "retired"})
 				mustCreateAccount(s.T(), client, &service.Account{Name: "a2", Platform: service.PlatformOpenAI})
 			},
 			platform:  service.PlatformOpenAI,
@@ -435,12 +435,12 @@ func (s *AccountRepoSuite) TestListWithFilters() {
 			name: "filter_by_type",
 			setup: func(client *dbent.Client) {
 				mustCreateAccount(s.T(), client, &service.Account{Name: "t1", Type: service.AccountTypeOAuth})
-				mustCreateAccount(s.T(), client, &service.Account{Name: "t2", Type: service.AccountTypeAPIKey})
+				mustCreateAccount(s.T(), client, &service.Account{Name: "t2", Type: "api-key"})
 			},
-			accType:   service.AccountTypeAPIKey,
+			accType:   "api-key",
 			wantCount: 1,
 			validate: func(accounts []service.Account) {
-				s.Require().Equal(service.AccountTypeAPIKey, accounts[0].Type)
+				s.Require().Equal("api-key", accounts[0].Type)
 			},
 		},
 		{
@@ -577,32 +577,6 @@ func (s *AccountRepoSuite) TestListWithFilters() {
 				s.Require().Empty(accounts[0].GroupIDs)
 			},
 		},
-		{
-			name: "filter_by_privacy_mode",
-			setup: func(client *dbent.Client) {
-				mustCreateAccount(s.T(), client, &service.Account{Name: "privacy-ok", Extra: map[string]any{"privacy_mode": service.PrivacyModeTrainingOff}})
-				mustCreateAccount(s.T(), client, &service.Account{Name: "privacy-fail", Extra: map[string]any{"privacy_mode": service.PrivacyModeFailed}})
-			},
-			privacyMode: service.PrivacyModeTrainingOff,
-			wantCount:   1,
-			validate: func(accounts []service.Account) {
-				s.Require().Equal("privacy-ok", accounts[0].Name)
-			},
-		},
-		{
-			name: "filter_by_privacy_mode_unset",
-			setup: func(client *dbent.Client) {
-				mustCreateAccount(s.T(), client, &service.Account{Name: "privacy-unset", Extra: nil})
-				mustCreateAccount(s.T(), client, &service.Account{Name: "privacy-empty", Extra: map[string]any{"privacy_mode": ""}})
-				mustCreateAccount(s.T(), client, &service.Account{Name: "privacy-set", Extra: map[string]any{"privacy_mode": service.PrivacyModeTrainingOff}})
-			},
-			privacyMode: service.AccountPrivacyModeUnsetFilter,
-			wantCount:   2,
-			validate: func(accounts []service.Account) {
-				names := []string{accounts[0].Name, accounts[1].Name}
-				s.ElementsMatch([]string{"privacy-unset", "privacy-empty"}, names)
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -615,7 +589,7 @@ func (s *AccountRepoSuite) TestListWithFilters() {
 
 			tt.setup(client)
 
-			accounts, page, err := repo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, tt.platform, tt.accType, tt.status, tt.search, tt.groupID, tt.privacyMode)
+			accounts, page, err := repo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, tt.platform, tt.accType, tt.status, tt.search, tt.groupID)
 			s.Require().NoError(err)
 			s.Require().Len(accounts, tt.wantCount)
 			// Regression guard for issue #3601: when the whole result set fits on a single page,
@@ -657,13 +631,13 @@ func (s *AccountRepoSuite) TestListActive() {
 }
 
 func (s *AccountRepoSuite) TestListByPlatform() {
-	mustCreateAccount(s.T(), s.client, &service.Account{Name: "p1", Platform: service.PlatformAnthropic, Status: service.StatusActive})
-	mustCreateAccount(s.T(), s.client, &service.Account{Name: "p2", Platform: service.PlatformOpenAI, Status: service.StatusActive})
+	mustCreateAccount(s.T(), s.client, &service.Account{Name: "p1", Platform: service.PlatformOpenAI, Status: service.StatusActive})
+	mustCreateAccount(s.T(), s.client, &service.Account{Name: "p2", Platform: "retired", Status: service.StatusActive})
 
-	accounts, err := s.repo.ListByPlatform(s.ctx, service.PlatformAnthropic)
+	accounts, err := s.repo.ListByPlatform(s.ctx, service.PlatformOpenAI)
 	s.Require().NoError(err, "ListByPlatform")
 	s.Require().Len(accounts, 1)
-	s.Require().Equal(service.PlatformAnthropic, accounts[0].Platform)
+	s.Require().Equal(service.PlatformOpenAI, accounts[0].Platform)
 }
 
 // --- Preload and VirtualFields ---
@@ -687,7 +661,7 @@ func (s *AccountRepoSuite) TestPreload_And_VirtualFields() {
 	s.Require().Len(got.Groups, 1, "expected Groups to be populated")
 	s.Require().Equal(group.ID, got.Groups[0].ID)
 
-	accounts, page, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "", "acc", 0, "")
+	accounts, page, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "", "acc", 0)
 	s.Require().NoError(err, "ListWithFilters")
 	s.Require().Equal(int64(1), page.Total)
 	s.Require().Len(accounts, 1)
@@ -731,6 +705,9 @@ func (s *AccountRepoSuite) TestBindGroups_EmptyList() {
 	groups, err := s.repo.GetGroups(s.ctx, account.ID)
 	s.Require().NoError(err)
 	s.Require().Empty(groups, "expected 0 groups after binding empty list")
+	var affected int
+	s.Require().NoError(scanSingleRow(s.ctx, s.client, `SELECT count(*) FROM scheduler_outbox WHERE account_id=$1 AND event_type=$2`, []any{account.ID, service.SchedulerOutboxEventAccountGroupsChanged}, &affected))
+	s.Require().Positive(affected, "unbinding the last group must invalidate its scheduling bucket")
 }
 
 // --- Schedulable ---
@@ -782,23 +759,23 @@ func (s *AccountRepoSuite) TestListSchedulableByGroupID_TimeBoundaries_And_Statu
 }
 
 func (s *AccountRepoSuite) TestListSchedulableByPlatform() {
-	mustCreateAccount(s.T(), s.client, &service.Account{Name: "a1", Platform: service.PlatformAnthropic, Schedulable: true})
-	mustCreateAccount(s.T(), s.client, &service.Account{Name: "a2", Platform: service.PlatformOpenAI, Schedulable: true})
+	mustCreateAccount(s.T(), s.client, &service.Account{Name: "a1", Platform: service.PlatformOpenAI, Schedulable: true})
+	mustCreateAccount(s.T(), s.client, &service.Account{Name: "a2", Platform: service.PlatformOpenAI, Credentials: map[string]any{"siwc_state": "consent_required"}, Schedulable: true})
 
-	accounts, err := s.repo.ListSchedulableByPlatform(s.ctx, service.PlatformAnthropic)
+	accounts, err := s.repo.ListSchedulableByPlatform(s.ctx, service.PlatformOpenAI)
 	s.Require().NoError(err)
 	s.Require().Len(accounts, 1)
-	s.Require().Equal(service.PlatformAnthropic, accounts[0].Platform)
+	s.Require().Equal(service.PlatformOpenAI, accounts[0].Platform)
 }
 
 func (s *AccountRepoSuite) TestListSchedulableByGroupIDAndPlatform() {
 	group := mustCreateGroup(s.T(), s.client, &service.Group{Name: "g-sp"})
-	a1 := mustCreateAccount(s.T(), s.client, &service.Account{Name: "a1", Platform: service.PlatformAnthropic, Schedulable: true})
-	a2 := mustCreateAccount(s.T(), s.client, &service.Account{Name: "a2", Platform: service.PlatformOpenAI, Schedulable: true})
+	a1 := mustCreateAccount(s.T(), s.client, &service.Account{Name: "a1", Platform: service.PlatformOpenAI, Schedulable: true})
+	a2 := mustCreateAccount(s.T(), s.client, &service.Account{Name: "a2", Platform: service.PlatformOpenAI, Credentials: map[string]any{"siwc_state": "consent_required"}, Schedulable: true})
 	mustBindAccountToGroup(s.T(), s.client, a1.ID, group.ID, 1)
 	mustBindAccountToGroup(s.T(), s.client, a2.ID, group.ID, 2)
 
-	accounts, err := s.repo.ListSchedulableByGroupIDAndPlatform(s.ctx, group.ID, service.PlatformAnthropic)
+	accounts, err := s.repo.ListSchedulableByGroupIDAndPlatform(s.ctx, group.ID, service.PlatformOpenAI)
 	s.Require().NoError(err)
 	s.Require().Len(accounts, 1)
 	s.Require().Equal(a1.ID, accounts[0].ID)
@@ -892,56 +869,6 @@ func (s *AccountRepoSuite) TestSetRateLimitedIfLaterDoesNotShortenReset() {
 	s.Require().WithinDuration(later, *cacheRecorder.setAccounts[1].RateLimitResetAt, time.Second)
 }
 
-func (s *AccountRepoSuite) TestClearRateLimitIfObservedProtectsRearmed429Generation() {
-	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:     "acc-rl-conditional-clear",
-		Platform: service.PlatformGrok,
-		Type:     service.AccountTypeOAuth,
-	})
-	firstReset := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Second)
-	rearmedReset := time.Now().Add(5 * time.Minute).UTC().Truncate(time.Second)
-
-	s.Require().NoError(s.repo.SetRateLimitedIfLater(s.ctx, account.ID, firstReset))
-	staleGeneration, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(staleGeneration.RateLimitedAt)
-	s.Require().NotNil(staleGeneration.RateLimitResetAt)
-	cleared, err := s.repo.ClearRateLimitIfObserved(s.ctx, account.ID, *staleGeneration.RateLimitedAt, *staleGeneration.RateLimitResetAt)
-	s.Require().NoError(err)
-	s.Require().True(cleared)
-
-	// A newer generation may legitimately re-arm a shorter boundary after the
-	// first generation was cleared. The stale success must not erase it.
-	s.Require().NoError(s.repo.SetRateLimitedIfLater(s.ctx, account.ID, rearmedReset))
-	cleared, err = s.repo.ClearRateLimitIfObserved(s.ctx, account.ID, *staleGeneration.RateLimitedAt, *staleGeneration.RateLimitResetAt)
-	s.Require().NoError(err)
-	s.Require().False(cleared)
-
-	got, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(got.RateLimitedAt)
-	s.Require().NotNil(got.RateLimitResetAt)
-	s.Require().WithinDuration(rearmedReset, *got.RateLimitResetAt, time.Second)
-
-	// An admin can retype the row while the successful OAuth request is still
-	// in flight. The stale OAuth recovery must not cross into API-key state even
-	// when both observed timestamps still match.
-	_, err = s.client.Account.UpdateOneID(account.ID).
-		SetType(service.AccountTypeAPIKey).
-		Save(s.ctx)
-	s.Require().NoError(err)
-	cleared, err = s.repo.ClearRateLimitIfObserved(s.ctx, account.ID, *got.RateLimitedAt, *got.RateLimitResetAt)
-	s.Require().NoError(err)
-	s.Require().False(cleared)
-
-	retyped, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().Equal(service.AccountTypeAPIKey, retyped.Type)
-	s.Require().NotNil(retyped.RateLimitedAt)
-	s.Require().NotNil(retyped.RateLimitResetAt)
-	s.Require().WithinDuration(rearmedReset, *retyped.RateLimitResetAt, time.Second)
-}
-
 func (s *AccountRepoSuite) TestClearRateLimit() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-clear"})
 	until := time.Now().Add(1 * time.Hour)
@@ -955,53 +882,6 @@ func (s *AccountRepoSuite) TestClearRateLimit() {
 	s.Require().Nil(got.RateLimitedAt)
 	s.Require().Nil(got.RateLimitResetAt)
 	s.Require().Nil(got.OverloadUntil)
-}
-
-func (s *AccountRepoSuite) TestResetQuotaUsedAndClearRateLimitCooldownPreservesOtherRuntimeState() {
-	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "acc-reset-quota-cooldown",
-		Extra: map[string]any{
-			"quota_used":        12.5,
-			"quota_daily_used":  5.0,
-			"quota_weekly_used": 9.0,
-			"model_rate_limits": map[string]any{
-				"claude-sonnet-4-5": map[string]any{"rate_limit_reset_at": "2026-09-01T10:00:00Z"},
-			},
-		},
-	})
-	until := time.Now().Add(1 * time.Hour)
-	s.Require().NoError(s.repo.SetOverloaded(s.ctx, account.ID, until))
-	s.Require().NoError(s.repo.SetRateLimited(s.ctx, account.ID, until))
-	s.Require().NoError(s.repo.SetTempUnschedulable(s.ctx, account.ID, until, "preserve-me"))
-
-	cacheRecorder := &schedulerCacheRecorder{}
-	s.repo.schedulerCache = cacheRecorder
-
-	s.Require().NoError(s.repo.ResetQuotaUsedAndClearRateLimitCooldown(s.ctx, account.ID))
-
-	got, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().Nil(got.RateLimitedAt)
-	s.Require().Nil(got.RateLimitResetAt)
-	s.Require().NotNil(got.OverloadUntil)
-	s.Require().WithinDuration(until, *got.OverloadUntil, time.Second)
-	s.Require().NotNil(got.TempUnschedulableUntil)
-	s.Require().WithinDuration(until, *got.TempUnschedulableUntil, time.Second)
-	s.Require().Equal("preserve-me", got.TempUnschedulableReason)
-	s.Require().Contains(got.Extra, "model_rate_limits")
-	s.Require().Equal(float64(0), got.Extra["quota_used"])
-	s.Require().Equal(float64(0), got.Extra["quota_daily_used"])
-	s.Require().Equal(float64(0), got.Extra["quota_weekly_used"])
-
-	var pendingEventExists bool
-	s.Require().NoError(scanSingleRow(s.ctx, s.repo.sql, `
-		SELECT EXISTS (
-			SELECT 1 FROM scheduler_outbox
-			WHERE event_type = $1 AND account_id = $2 AND dedup_key IS NOT NULL
-		)`, []any{service.SchedulerOutboxEventAccountChanged, account.ID}, &pendingEventExists))
-	s.Require().True(pendingEventExists)
-	s.Require().Len(cacheRecorder.setAccounts, 1)
-	s.Require().Equal(account.ID, cacheRecorder.setAccounts[0].ID)
 }
 
 func (s *AccountRepoSuite) TestTempUnschedulableFieldsLoadedByGetByIDAndGetByIDs() {
@@ -1079,7 +959,7 @@ func (s *AccountRepoSuite) TestClearModelRateLimits_SyncsSchedulerSnapshot() {
 		Name: "acc-clear-model-rate",
 		Extra: map[string]any{
 			"model_rate_limits": map[string]any{
-				"claude-sonnet-4-5": map[string]any{
+				"gpt-5.4": map[string]any{
 					"rate_limit_reset_at": "2026-06-03T10:00:00Z",
 				},
 			},
@@ -1144,10 +1024,10 @@ func (s *AccountRepoSuite) TestSetError() {
 	s.Require().Equal(1, outboxCount)
 }
 
-func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_AppliesAndSyncsSchedulerState() {
+func (s *AccountRepoSuite) TestSetOpenAIOAuthErrorIfCredentialsUnchanged_AppliesAndSyncsSchedulerState() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-conditional-error-applied",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-conditional-error-applied",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Schedulable: true,
@@ -1160,11 +1040,10 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_AppliesAn
 	_, err = s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
 	s.Require().NoError(err)
 
-	applied, err := s.repo.SetGrokOAuthErrorIfCredentialsUnchanged(
+	applied, err := s.repo.SetOpenAIOAuthErrorIfCredentialsUnchanged(
 		s.ctx,
 		account.ID,
-		observed.Credentials,
-		"missing refresh token",
+		observed.Credentials, nil, "chatgpt_client_rejected",
 	)
 
 	s.Require().NoError(err)
@@ -1173,7 +1052,7 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_AppliesAn
 	s.Require().NoError(err)
 	s.Require().Equal(service.StatusError, got.Status)
 	s.Require().False(got.Schedulable)
-	s.Require().Equal("missing refresh token", got.ErrorMessage)
+	s.Require().Equal("chatgpt_client_rejected", got.ErrorMessage)
 	s.Require().Len(cacheRecorder.setAccounts, 1)
 	s.Require().Equal(service.StatusError, cacheRecorder.setAccounts[0].Status)
 
@@ -1189,10 +1068,10 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_AppliesAn
 	s.Require().Equal(1, outboxCount)
 }
 
-func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_SkipsConcurrentReauthorization() {
+func (s *AccountRepoSuite) TestSetOpenAIOAuthErrorIfCredentialsUnchanged_SkipsConcurrentReauthorization() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-conditional-error-reauthorized",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-conditional-error-reauthorized",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Schedulable: true,
@@ -1200,22 +1079,23 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_SkipsConc
 	})
 	observed, err := s.repo.GetByID(s.ctx, account.ID)
 	s.Require().NoError(err)
-	s.Require().NoError(s.repo.UpdateCredentials(s.ctx, account.ID, map[string]any{
+	changed, err := s.repo.ApplyOpenAISIWCCredentials(s.ctx, account.ID, 7, map[string]any{"siwc_state": "ready",
 		"access_token":   "fresh-access",
 		"refresh_token":  "fresh-refresh",
 		"expires_at":     time.Now().UTC().Add(4 * time.Hour).Format(time.RFC3339),
 		"_token_version": int64(8),
-	}))
+	}, nil)
+	s.Require().NoError(err)
+	s.Require().True(changed)
 	cacheRecorder := &schedulerCacheRecorder{}
 	s.repo.schedulerCache = cacheRecorder
 	_, err = s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
 	s.Require().NoError(err)
 
-	applied, err := s.repo.SetGrokOAuthErrorIfCredentialsUnchanged(
+	applied, err := s.repo.SetOpenAIOAuthErrorIfCredentialsUnchanged(
 		s.ctx,
 		account.ID,
-		observed.Credentials,
-		"stale reconciliation",
+		observed.Credentials, nil, "stale reconciliation",
 	)
 
 	s.Require().NoError(err)
@@ -1224,7 +1104,7 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_SkipsConc
 	s.Require().NoError(err)
 	s.Require().Equal(service.StatusActive, got.Status)
 	s.Require().True(got.Schedulable)
-	s.Require().Equal("fresh-refresh", got.GetGrokRefreshToken())
+	s.Require().Equal("fresh-refresh", got.GetCredential("refresh_token"))
 	s.Require().Empty(cacheRecorder.setAccounts, "a lost compare-and-set race must not rewrite the scheduler snapshot")
 
 	var outboxCount int
@@ -1239,119 +1119,10 @@ func (s *AccountRepoSuite) TestSetGrokOAuthErrorIfCredentialsUnchanged_SkipsConc
 	s.Require().Zero(outboxCount, "a lost compare-and-set race must not enqueue a stale account change")
 }
 
-func (s *AccountRepoSuite) TestUpdateGrokOAuthCredentialsIfUnchanged_AppliesAndPublishesSchedulerState() {
+func (s *AccountRepoSuite) TestOpenAIOAuthConditionalMutation_DetachesBoundedSnapshotSync() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-refresh-success-cas-applied",
-		Platform:    service.PlatformGrok,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Credentials: map[string]any{
-			"access_token":   "attempted-access",
-			"refresh_token":  "attempted-refresh",
-			"_token_version": int64(10),
-		},
-	})
-	observed, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	cacheRecorder := &schedulerCacheRecorder{}
-	s.repo.schedulerCache = cacheRecorder
-	_, err = s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
-	s.Require().NoError(err)
-
-	applied, err := s.repo.UpdateGrokOAuthCredentialsIfUnchanged(
-		s.ctx,
-		account.ID,
-		observed.Credentials,
-		observed.ProxyID,
-		map[string]any{
-			"access_token":   "rotated-access",
-			"refresh_token":  "rotated-refresh",
-			"_token_version": int64(11),
-		},
-	)
-
-	s.Require().NoError(err)
-	s.Require().True(applied)
-	got, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().Equal("rotated-refresh", got.GetGrokRefreshToken())
-	s.Require().Len(cacheRecorder.setAccounts, 1)
-	s.Require().Equal("rotated-refresh", cacheRecorder.setAccounts[0].GetGrokRefreshToken())
-	s.Require().NoError(cacheRecorder.setCtxErr)
-
-	var outboxCount int
-	err = scanSingleRow(
-		s.ctx,
-		s.repo.sql,
-		"SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2",
-		[]any{service.SchedulerOutboxEventAccountChanged, account.ID},
-		&outboxCount,
-	)
-	s.Require().NoError(err)
-	s.Require().Equal(1, outboxCount)
-}
-
-func (s *AccountRepoSuite) TestUpdateGrokOAuthCredentialsIfUnchanged_SkipsConcurrentReauthorization() {
-	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-refresh-success-cas-reauthorized",
-		Platform:    service.PlatformGrok,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Credentials: map[string]any{
-			"access_token":   "attempted-access",
-			"refresh_token":  "attempted-refresh",
-			"_token_version": int64(20),
-		},
-	})
-	observed, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().NoError(s.repo.UpdateCredentials(s.ctx, account.ID, map[string]any{
-		"access_token":   "reauthorized-access",
-		"refresh_token":  "reauthorized-refresh",
-		"_token_version": int64(21),
-	}))
-	cacheRecorder := &schedulerCacheRecorder{}
-	s.repo.schedulerCache = cacheRecorder
-	_, err = s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
-	s.Require().NoError(err)
-
-	applied, err := s.repo.UpdateGrokOAuthCredentialsIfUnchanged(
-		s.ctx,
-		account.ID,
-		observed.Credentials,
-		observed.ProxyID,
-		map[string]any{
-			"access_token":   "provider-access",
-			"refresh_token":  "provider-refresh",
-			"_token_version": int64(22),
-		},
-	)
-
-	s.Require().NoError(err)
-	s.Require().False(applied)
-	got, err := s.repo.GetByID(s.ctx, account.ID)
-	s.Require().NoError(err)
-	s.Require().Equal("reauthorized-refresh", got.GetGrokRefreshToken())
-	s.Require().Empty(cacheRecorder.setAccounts)
-
-	var outboxCount int
-	err = scanSingleRow(
-		s.ctx,
-		s.repo.sql,
-		"SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2",
-		[]any{service.SchedulerOutboxEventAccountChanged, account.ID},
-		&outboxCount,
-	)
-	s.Require().NoError(err)
-	s.Require().Zero(outboxCount)
-}
-
-func (s *AccountRepoSuite) TestGrokOAuthConditionalMutation_DetachesBoundedSnapshotSync() {
-	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "grok-conditional-detached-sync",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-conditional-detached-sync",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Schedulable: true,
@@ -1366,11 +1137,10 @@ func (s *AccountRepoSuite) TestGrokOAuthConditionalMutation_DetachesBoundedSnaps
 		cancel:      cancel,
 	}, cacheRecorder)
 
-	applied, err := repo.SetGrokOAuthErrorIfCredentialsUnchanged(
+	applied, err := repo.SetOpenAIOAuthErrorIfCredentialsUnchanged(
 		ctx,
 		account.ID,
-		observed.Credentials,
-		"missing refresh token",
+		observed.Credentials, nil, "chatgpt_client_rejected",
 	)
 
 	s.Require().NoError(err)
@@ -1380,11 +1150,11 @@ func (s *AccountRepoSuite) TestGrokOAuthConditionalMutation_DetachesBoundedSnaps
 	s.Require().NoError(cacheRecorder.setCtxErr, "immediate scheduler propagation must use a bounded detached context")
 }
 
-func TestGrokOAuthConditionalMutationRollsBackWhenOutboxInsertFails(t *testing.T) {
+func TestOpenAIOAuthConditionalMutationRollsBackWhenOutboxInsertFails(t *testing.T) {
 	client := testEntClient(t)
 	account := mustCreateAccount(t, client, &service.Account{
-		Name:        "grok-conditional-atomic-outbox-failure",
-		Platform:    service.PlatformGrok,
+		Name:        "siwc-conditional-atomic-outbox-failure",
+		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Status:      service.StatusActive,
 		Schedulable: true,
@@ -1396,11 +1166,10 @@ func TestGrokOAuthConditionalMutationRollsBackWhenOutboxInsertFails(t *testing.T
 	})
 	repo := newAccountRepositoryWithSQL(client, &failAtomicSchedulerOutboxSQLExecutor{sqlExecutor: integrationDB}, nil)
 
-	applied, err := repo.SetGrokOAuthErrorIfCredentialsUnchanged(
+	applied, err := repo.SetOpenAIOAuthErrorIfCredentialsUnchanged(
 		context.Background(),
 		account.ID,
-		account.Credentials,
-		"missing refresh token",
+		account.Credentials, nil, "chatgpt_client_rejected",
 	)
 
 	require.Error(t, err)
@@ -1419,19 +1188,21 @@ func TestGrokOAuthConditionalMutationRollsBackWhenOutboxInsertFails(t *testing.T
 	require.Zero(t, outboxCount)
 }
 
-func (s *AccountRepoSuite) TestUpdateErrorStatusUnschedulesAccount() {
+func (s *AccountRepoSuite) TestGenericUpdateCannotChangeTokenOrRuntimeStatus() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-update-err", Status: service.StatusActive, Schedulable: true})
 	account.Status = service.StatusError
 	account.ErrorMessage = "token revoked"
+	account.Credentials = map[string]any{"access_token": "unverified", "siwc_state": "ready"}
 	account.Schedulable = true
 
 	s.Require().NoError(s.repo.Update(s.ctx, account))
 
 	got, err := s.repo.GetByID(s.ctx, account.ID)
 	s.Require().NoError(err)
-	s.Require().Equal(service.StatusError, got.Status)
-	s.Require().Equal("token revoked", got.ErrorMessage)
-	s.Require().False(got.Schedulable)
+	s.Require().Equal(service.StatusActive, got.Status)
+	s.Require().Empty(got.ErrorMessage)
+	s.Require().True(got.Schedulable)
+	s.Require().Empty(got.GetCredential("access_token"))
 }
 
 func (s *AccountRepoSuite) TestClearError_SyncSchedulerSnapshotOnRecovery() {
@@ -1541,41 +1312,6 @@ func (s *AccountRepoSuite) TestUpdateExtra_SchedulerNeutralSkipsOutboxAndSyncsFr
 	s.Require().Equal("2026-03-11T10:00:00Z", cacheRecorder.accounts[account.ID].Extra["codex_usage_updated_at"])
 }
 
-// Exercise the complete UpdateExtra -> PostgreSQL -> Redis metadata -> admission
-// path. A recorder-only cache would miss fields discarded by the slim projection.
-func (s *AccountRepoSuite) TestUpdateExtra_AnthropicThresholdRefreshesCandidateSnapshot() {
-	now := time.Now().UTC().Truncate(time.Second)
-	end := now.Add(time.Hour)
-	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "threshold-refresh", Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth,
-		Credentials: map[string]any{"account_scheduling_threshold": 60},
-		Extra:       map[string]any{"passive_usage_7d_utilization": .59, "passive_usage_7d_reset": end.Unix()},
-	})
-	cache := NewSchedulerCache(testRedis(s.T()))
-	s.repo.schedulerCache = cache
-	bucket := service.SchedulerBucket{GroupID: account.ID, Platform: service.PlatformAnthropic, Mode: service.SchedulerModeSingle}
-	token, err := cache.CaptureBucketWriteToken(s.ctx, bucket)
-	s.Require().NoError(err)
-	s.Require().NoError(cache.SetSnapshot(s.ctx, bucket, token, []service.Account{*account}))
-	for _, step := range []struct {
-		used   float64
-		reset  time.Time
-		paused bool
-	}{
-		{.59, end, false}, {.66, end, true}, {.66, now.Add(-time.Hour), false}, {.10, end, false},
-	} {
-		s.Require().NoError(s.repo.UpdateExtra(s.ctx, account.ID, map[string]any{
-			"passive_usage_7d_utilization": step.used, "passive_usage_7d_reset": step.reset.Unix(),
-		}))
-		candidates, hit, err := cache.GetSnapshot(s.ctx, bucket)
-		s.Require().NoError(err)
-		s.Require().True(hit)
-		s.Require().Len(candidates, 1)
-		decision := service.EvaluateAccountSchedulingThreshold(candidates[0], map[string]int{service.PlatformAnthropic: 100}, now)
-		s.Require().Equal(step.paused, decision.ShouldPause)
-	}
-}
-
 func (s *AccountRepoSuite) TestUpdateExtra_ExhaustedCodexSnapshotSyncsSchedulerCache() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name:     "acc-extra-codex-exhausted",
@@ -1607,7 +1343,7 @@ func (s *AccountRepoSuite) TestUpdateExtra_ExhaustedCodexSnapshotSyncsSchedulerC
 func (s *AccountRepoSuite) TestUpdateExtra_SchedulerRelevantStillEnqueuesOutbox() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name:     "acc-extra-mixed",
-		Platform: service.PlatformAntigravity,
+		Platform: service.PlatformOpenAI,
 		Extra:    map[string]any{},
 	})
 	_, err := s.repo.sql.ExecContext(s.ctx, "TRUNCATE scheduler_outbox")
@@ -1622,72 +1358,6 @@ func (s *AccountRepoSuite) TestUpdateExtra_SchedulerRelevantStillEnqueuesOutbox(
 	err = scanSingleRow(s.ctx, s.repo.sql, "SELECT COUNT(*) FROM scheduler_outbox", nil, &count)
 	s.Require().NoError(err)
 	s.Require().Equal(1, count)
-}
-
-// --- GetByCRSAccountID ---
-
-func (s *AccountRepoSuite) TestGetByCRSAccountID() {
-	crsID := "crs-12345"
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:  "acc-crs",
-		Extra: map[string]any{"crs_account_id": crsID},
-	})
-
-	got, err := s.repo.GetByCRSAccountID(s.ctx, crsID)
-	s.Require().NoError(err)
-	s.Require().NotNil(got)
-	s.Require().Equal("acc-crs", got.Name)
-}
-
-func (s *AccountRepoSuite) TestGetByCRSAccountID_NotFound() {
-	got, err := s.repo.GetByCRSAccountID(s.ctx, "non-existent")
-	s.Require().NoError(err)
-	s.Require().Nil(got)
-}
-
-func (s *AccountRepoSuite) TestGetByCRSAccountID_EmptyString() {
-	got, err := s.repo.GetByCRSAccountID(s.ctx, "")
-	s.Require().NoError(err)
-	s.Require().Nil(got)
-}
-
-// TestGetByCRSAccountID_ExcludesSparkShadow 验证外审第7轮 P1:即便 spark 影子的 Extra 被误写入
-// crs_account_id,CRS 查询也绝不能命中影子(否则会被当普通账号更新而覆盖 type/credentials/proxy)。
-func (s *AccountRepoSuite) TestGetByCRSAccountID_ExcludesSparkShadow() {
-	crsID := "crs-shadow-only-99"
-	parent := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "crs-mother", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
-	})
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "crs-shadow", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
-		ParentAccountID: &parent.ID,
-		QuotaDimension:  service.QuotaDimensionSpark,
-		Extra:           map[string]any{"crs_account_id": crsID},
-	})
-
-	got, err := s.repo.GetByCRSAccountID(s.ctx, crsID)
-	s.Require().NoError(err)
-	s.Require().Nil(got, "spark 影子即便带 crs_account_id 也不应被 CRS 命中")
-}
-
-// TestListCRSAccountIDs_ExcludesSparkShadow 验证外审第7轮 P1:影子的 crs_account_id 不应进入
-// CRS 同步映射(否则后续 CRS 同步会把影子当普通账号更新)。
-func (s *AccountRepoSuite) TestListCRSAccountIDs_ExcludesSparkShadow() {
-	parent := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "crs-list-mother", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
-	})
-	shadowCRSID := "crs-list-shadow-77"
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "crs-list-shadow", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
-		ParentAccountID: &parent.ID,
-		QuotaDimension:  service.QuotaDimensionSpark,
-		Extra:           map[string]any{"crs_account_id": shadowCRSID},
-	})
-
-	ids, err := s.repo.ListCRSAccountIDs(s.ctx)
-	s.Require().NoError(err)
-	_, ok := ids[shadowCRSID]
-	s.Require().False(ok, "影子的 crs_account_id 不应进入 CRS 映射")
 }
 
 // --- BulkUpdate ---
@@ -1709,36 +1379,41 @@ func (s *AccountRepoSuite) TestBulkUpdate() {
 	s.Require().Equal(99, got2.Priority)
 }
 
-func (s *AccountRepoSuite) TestBulkUpdate_MergeCredentials() {
+func (s *AccountRepoSuite) TestBulkUpdate_MergeAllowedMappingsOnly() {
 	a1 := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name:        "bulk-cred",
 		Credentials: map[string]any{"existing": "value"},
 	})
 
 	_, err := s.repo.BulkUpdate(s.ctx, []int64{a1.ID}, service.AccountBulkUpdate{
-		Credentials: map[string]any{"new_key": "new_value"},
+		Credentials: map[string]any{"model_mapping": map[string]any{"alias": "gpt-5.4"}},
 	})
 	s.Require().NoError(err)
 
 	got, _ := s.repo.GetByID(s.ctx, a1.ID)
 	s.Require().Equal("value", got.Credentials["existing"])
-	s.Require().Equal("new_value", got.Credentials["new_key"])
+	s.Require().Equal("gpt-5.4", got.GetMappedModel("alias"))
+	_, err = s.repo.BulkUpdate(s.ctx, []int64{a1.ID}, service.AccountBulkUpdate{Credentials: map[string]any{"refresh_token": "overridden"}})
+	s.Require().Error(err)
+	got, err = s.repo.GetByID(s.ctx, a1.ID)
+	s.Require().NoError(err)
+	s.Require().Empty(got.GetCredential("refresh_token"))
 }
 
-func (s *AccountRepoSuite) TestBulkUpdate_MergeExtra() {
+func (s *AccountRepoSuite) TestBulkUpdate_CannotChangeProtectedExtra() {
 	a1 := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name:  "bulk-extra",
 		Extra: map[string]any{"existing": "val"},
 	})
 
 	_, err := s.repo.BulkUpdate(s.ctx, []int64{a1.ID}, service.AccountBulkUpdate{
-		Extra: map[string]any{"new_key": "new_val"},
+		Extra: map[string]any{"admin_paused": true},
 	})
-	s.Require().NoError(err)
+	s.Require().Error(err)
 
 	got, _ := s.repo.GetByID(s.ctx, a1.ID)
 	s.Require().Equal("val", got.Extra["existing"])
-	s.Require().Equal("new_val", got.Extra["new_key"])
+	s.Require().NotContains(got.Extra, "admin_paused")
 }
 
 func (s *AccountRepoSuite) TestBulkUpdate_EmptyIDs() {
@@ -1761,4 +1436,18 @@ func idsOfAccounts(accounts []service.Account) []int64 {
 		out = append(out, accounts[i].ID)
 	}
 	return out
+}
+
+func (s *AccountRepoSuite) TestMetadataAndBindingsShareTransaction() {
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "before", Status: service.StatusActive, Credentials: map[string]any{"siwc_state": "ready", "refresh_token": "protected"}})
+	group := mustCreateGroup(s.T(), s.client, &service.Group{Name: "unavailable", Platform: service.PlatformOpenAI, Status: "inactive"})
+	groups := []int64{group.ID}
+	account.Name = "after"
+	err := s.repo.UpdateAccountMetadata(s.ctx, account, service.AccountMetadataPatch{SetName: true, GroupIDs: &groups})
+	s.Require().ErrorIs(err, service.ErrGroupNotFound)
+	saved, err := s.repo.GetByID(s.ctx, account.ID)
+	s.Require().NoError(err)
+	s.Equal("before", saved.Name)
+	s.Empty(saved.GroupIDs)
+	s.Equal("protected", saved.GetCredential("refresh_token"))
 }

@@ -12,7 +12,7 @@ import (
 func TestBuildUsageBillingCommandSimpleModeOnlyChargesAPIKeyWindows(t *testing.T) {
 	apiKey := &APIKey{ID: 13, Quota: 100, RateLimit5h: 10}
 	user := &User{ID: 7}
-	account := &Account{ID: 9, Type: AccountTypeAPIKey}
+	account := &Account{ID: 9, Type: AccountTypeOAuth}
 	p := &postUsageBillingParams{
 		Cost:                       &CostBreakdown{ActualCost: 3.25, TotalCost: 2.5},
 		User:                       user,
@@ -27,7 +27,6 @@ func TestBuildUsageBillingCommandSimpleModeOnlyChargesAPIKeyWindows(t *testing.T
 	require.Zero(t, cmd.BalanceCost)
 	require.Zero(t, cmd.SubscriptionCost)
 	require.Zero(t, cmd.APIKeyQuotaCost)
-	require.Zero(t, cmd.AccountQuotaCost)
 	require.Equal(t, 3.25, cmd.APIKeyRateLimitCost)
 }
 
@@ -63,7 +62,7 @@ func TestApplyUsageBillingSimpleModeDeduplicatesWithoutBalanceEffects(t *testing
 		Cost:                       &CostBreakdown{ActualCost: 3.25, TotalCost: 3.25},
 		User:                       &User{ID: 7, Balance: 0},
 		APIKey:                     &APIKey{ID: 13, Quota: 100, RateLimit5h: 10},
-		Account:                    &Account{ID: 9, Type: AccountTypeAPIKey},
+		Account:                    &Account{ID: 9, Type: AccountTypeOAuth},
 		APIKeyService:              &apiKeyQuotaUpdaterStub{},
 		SimpleModeKeyRateLimitOnly: true,
 	}
@@ -79,7 +78,6 @@ func TestApplyUsageBillingSimpleModeDeduplicatesWithoutBalanceEffects(t *testing
 		require.Zero(t, cmd.BalanceCost)
 		require.Zero(t, cmd.SubscriptionCost)
 		require.Zero(t, cmd.APIKeyQuotaCost)
-		require.Zero(t, cmd.AccountQuotaCost)
 		require.Equal(t, 3.25, cmd.APIKeyRateLimitCost)
 	}
 }
@@ -90,7 +88,7 @@ func TestApplyUsageBillingSetsBalanceNotifyDeductionKey(t *testing.T) {
 		Cost:                       &CostBreakdown{ActualCost: 3.25, TotalCost: 3.25},
 		User:                       &User{ID: 7},
 		APIKey:                     &APIKey{ID: 13, Quota: 100, RateLimit5h: 10},
-		Account:                    &Account{ID: 9, Type: AccountTypeAPIKey},
+		Account:                    &Account{ID: 9, Type: AccountTypeOAuth},
 		APIKeyService:              &apiKeyQuotaUpdaterStub{},
 		SimpleModeKeyRateLimitOnly: true,
 	}

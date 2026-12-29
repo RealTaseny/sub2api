@@ -550,20 +550,6 @@ func (_u *AccountUpdate) ClearParentAccountID() *AccountUpdate {
 	return _u
 }
 
-// SetQuotaDimension sets the "quota_dimension" field.
-func (_u *AccountUpdate) SetQuotaDimension(v account.QuotaDimension) *AccountUpdate {
-	_u.mutation.SetQuotaDimension(v)
-	return _u
-}
-
-// SetNillableQuotaDimension sets the "quota_dimension" field if the given value is not nil.
-func (_u *AccountUpdate) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountUpdate {
-	if v != nil {
-		_u.SetQuotaDimension(*v)
-	}
-	return _u
-}
-
 // AddGroupIDs adds the "groups" edge to the Group entity by IDs.
 func (_u *AccountUpdate) AddGroupIDs(ids ...int64) *AccountUpdate {
 	_u.mutation.AddGroupIDs(ids...)
@@ -782,11 +768,6 @@ func (_u *AccountUpdate) check() error {
 			return &ValidationError{Name: "session_window_status", err: fmt.Errorf(`ent: validator failed for field "Account.session_window_status": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.QuotaDimension(); ok {
-		if err := account.QuotaDimensionValidator(v); err != nil {
-			return &ValidationError{Name: "quota_dimension", err: fmt.Errorf(`ent: validator failed for field "Account.quota_dimension": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -942,9 +923,6 @@ func (_u *AccountUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.SessionWindowStatusCleared() {
 		_spec.ClearField(account.FieldSessionWindowStatus, field.TypeString)
-	}
-	if value, ok := _u.mutation.QuotaDimension(); ok {
-		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
 	}
 	if _u.mutation.GroupsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1690,20 +1668,6 @@ func (_u *AccountUpdateOne) ClearParentAccountID() *AccountUpdateOne {
 	return _u
 }
 
-// SetQuotaDimension sets the "quota_dimension" field.
-func (_u *AccountUpdateOne) SetQuotaDimension(v account.QuotaDimension) *AccountUpdateOne {
-	_u.mutation.SetQuotaDimension(v)
-	return _u
-}
-
-// SetNillableQuotaDimension sets the "quota_dimension" field if the given value is not nil.
-func (_u *AccountUpdateOne) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountUpdateOne {
-	if v != nil {
-		_u.SetQuotaDimension(*v)
-	}
-	return _u
-}
-
 // AddGroupIDs adds the "groups" edge to the Group entity by IDs.
 func (_u *AccountUpdateOne) AddGroupIDs(ids ...int64) *AccountUpdateOne {
 	_u.mutation.AddGroupIDs(ids...)
@@ -1935,11 +1899,6 @@ func (_u *AccountUpdateOne) check() error {
 			return &ValidationError{Name: "session_window_status", err: fmt.Errorf(`ent: validator failed for field "Account.session_window_status": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.QuotaDimension(); ok {
-		if err := account.QuotaDimensionValidator(v); err != nil {
-			return &ValidationError{Name: "quota_dimension", err: fmt.Errorf(`ent: validator failed for field "Account.quota_dimension": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -2112,9 +2071,6 @@ func (_u *AccountUpdateOne) sqlSave(ctx context.Context) (_node *Account, err er
 	}
 	if _u.mutation.SessionWindowStatusCleared() {
 		_spec.ClearField(account.FieldSessionWindowStatus, field.TypeString)
-	}
-	if value, ok := _u.mutation.QuotaDimension(); ok {
-		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
 	}
 	if _u.mutation.GroupsCleared() {
 		edge := &sqlgraph.EdgeSpec{

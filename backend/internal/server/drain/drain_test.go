@@ -53,7 +53,7 @@ func TestTrackWebSocketSessions(t *testing.T) {
 		entered <- struct{}{}
 		<-release
 	}
-	r.GET("/v1/responses", block)
+	r.GET("/test/ws", block)
 	r.GET("/api/v1/admin/ops/ws/qps", block)
 
 	serve := func(path string, upgrade bool) chan struct{} {
@@ -71,9 +71,9 @@ func TestTrackWebSocketSessions(t *testing.T) {
 		return done
 	}
 
-	gateway := serve("/v1/responses", true)
+	gateway := serve("/test/ws", true)
 	admin := serve("/api/v1/admin/ops/ws/qps", true)
-	plain := serve("/v1/responses", false)
+	plain := serve("/test/ws", false)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -90,11 +90,11 @@ func TestTrackWebSocketSessions(t *testing.T) {
 	// Forged POST or missing Connection: Upgrade header must not be miscounted as WebSocket.
 	forgedEntered := make(chan struct{}, 2)
 	forgedRelease := make(chan struct{})
-	r.POST("/v1/messages", func(c *gin.Context) {
+	r.POST("/v1/responses", func(c *gin.Context) {
 		forgedEntered <- struct{}{}
 		<-forgedRelease
 	})
-	postReq := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	postReq := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 	postReq.Header.Set("Connection", "Upgrade")
 	postReq.Header.Set("Upgrade", "websocket")
 	postDone := make(chan struct{})
@@ -104,7 +104,7 @@ func TestTrackWebSocketSessions(t *testing.T) {
 	}()
 	<-forgedEntered
 
-	missingConnReq := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+	missingConnReq := httptest.NewRequest(http.MethodGet, "/test/ws", nil)
 	missingConnReq.Header.Set("Upgrade", "websocket")
 	missingDone := make(chan struct{})
 	go func() {

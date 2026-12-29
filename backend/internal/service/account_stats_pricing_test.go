@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,11 +60,11 @@ func TestMatchAccountStatsRule_BothConfigured_NeitherMatch(t *testing.T) {
 func TestFindPricingForModel(t *testing.T) {
 	exactPricing := ChannelModelPricing{
 		ID:     1,
-		Models: []string{"claude-opus-4"},
+		Models: []string{"gpt-large-4"},
 	}
 	wildcardPricing := ChannelModelPricing{
 		ID:     2,
-		Models: []string{"claude-*"},
+		Models: []string{"gpt-*"},
 	}
 	platformPricing := ChannelModelPricing{
 		ID:       3,
@@ -74,7 +73,7 @@ func TestFindPricingForModel(t *testing.T) {
 	}
 	emptyPlatformPricing := ChannelModelPricing{
 		ID:     4,
-		Models: []string{"gemini-2.5-pro"},
+		Models: []string{"gpt-test-long"},
 	}
 
 	tests := []struct {
@@ -88,43 +87,43 @@ func TestFindPricingForModel(t *testing.T) {
 		{
 			name:     "exact match",
 			list:     []ChannelModelPricing{exactPricing},
-			platform: "anthropic",
-			model:    "claude-opus-4",
+			platform: "openai",
+			model:    "gpt-large-4",
 			wantID:   1,
 		},
 		{
 			name:     "exact match case insensitive",
-			list:     []ChannelModelPricing{{ID: 5, Models: []string{"Claude-Opus-4"}}},
+			list:     []ChannelModelPricing{{ID: 5, Models: []string{"GPT-Large-4"}}},
 			platform: "",
-			model:    "claude-opus-4",
+			model:    "gpt-large-4",
 			wantID:   5,
 		},
 		{
 			name:     "wildcard match",
 			list:     []ChannelModelPricing{wildcardPricing},
-			platform: "anthropic",
-			model:    "claude-opus-4",
+			platform: "openai",
+			model:    "gpt-large-4",
 			wantID:   2,
 		},
 		{
 			name:     "exact match takes priority over wildcard",
 			list:     []ChannelModelPricing{wildcardPricing, exactPricing},
-			platform: "anthropic",
-			model:    "claude-opus-4",
+			platform: "openai",
+			model:    "gpt-large-4",
 			wantID:   1,
 		},
 		{
 			name:     "platform mismatch skipped",
 			list:     []ChannelModelPricing{platformPricing},
-			platform: "anthropic",
+			platform: "retired",
 			model:    "gpt-4o",
 			wantNil:  true,
 		},
 		{
 			name:     "empty platform in pricing matches any",
 			list:     []ChannelModelPricing{emptyPlatformPricing},
-			platform: "gemini",
-			model:    "gemini-2.5-pro",
+			platform: "openai",
+			model:    "gpt-test-long",
 			wantID:   4,
 		},
 		{
@@ -137,35 +136,35 @@ func TestFindPricingForModel(t *testing.T) {
 		{
 			name:     "no match at all",
 			list:     []ChannelModelPricing{exactPricing, wildcardPricing},
-			platform: "anthropic",
-			model:    "gpt-4o",
+			platform: "openai",
+			model:    "o3",
 			wantNil:  true,
 		},
 		{
 			name:    "empty list returns nil",
 			list:    nil,
-			model:   "claude-opus-4",
+			model:   "gpt-large-4",
 			wantNil: true,
 		},
 		{
 			name: "wildcard matches by config order (first match wins)",
 			list: []ChannelModelPricing{
-				{ID: 10, Models: []string{"claude-*"}},
-				{ID: 11, Models: []string{"claude-opus-*"}},
+				{ID: 10, Models: []string{"gpt-*"}},
+				{ID: 11, Models: []string{"gpt-large-*"}},
 			},
 			platform: "",
-			model:    "claude-opus-4",
-			wantID:   10, // config order: "claude-*" is first and matches, so it wins
+			model:    "gpt-large-4",
+			wantID:   10, // config order: "gpt-*" is first and matches, so it wins
 		},
 		{
 			name: "shorter wildcard used when longer does not match",
 			list: []ChannelModelPricing{
-				{ID: 10, Models: []string{"claude-*"}},
-				{ID: 11, Models: []string{"claude-opus-*"}},
+				{ID: 10, Models: []string{"gpt-*"}},
+				{ID: 11, Models: []string{"gpt-large-*"}},
 			},
 			platform: "",
-			model:    "claude-sonnet-4",
-			wantID:   10, // only "claude-*" matches
+			model:    "gpt-test-card",
+			wantID:   10, // only "gpt-*" matches
 		},
 	}
 
@@ -273,7 +272,7 @@ func TestTryCustomRules_CacheTTLAllocation(t *testing.T) {
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
 					pricing := ChannelModelPricing{
-						Models:            []string{"claude-test"},
+						Models:            []string{"custom-account-model"},
 						BillingMode:       BillingModeToken,
 						CacheWritePrice:   testPtrFloat64(0.003),
 						CacheWrite1hPrice: testPtrFloat64(0.005),
@@ -299,7 +298,7 @@ func TestTryCustomRules_CacheTTLAllocation(t *testing.T) {
 						CacheCreation5mTokens: tt.cache5m,
 						CacheCreation1hTokens: tt.cache1h,
 					}
-					result := tryCustomRules(channel, 1, 0, "anthropic", "claude-test", tokens, 1)
+					result := tryCustomRules(channel, 1, 0, "openai", "custom-account-model", tokens, 1)
 					if wantCost == 0 {
 						require.Nil(t, result)
 						return
@@ -326,8 +325,8 @@ func TestCalculateStatsCost_TokenBilling_WithImageOutput(t *testing.T) {
 	}
 	result := calculateStatsCost(pricing, tokens, 1)
 	require.NotNil(t, result)
-	// 100*0.001 + 50*0.002 + 10*0.01 = 0.1 + 0.1 + 0.1 = 0.3
-	require.InDelta(t, 0.3, *result, 1e-12)
+	// OutputTokens includes the ten image tokens. Charge the other 40 as text.
+	require.InDelta(t, 0.28, *result, 1e-12)
 }
 
 func TestCalculateStatsCost_TokenBilling_PartialPricesNil(t *testing.T) {
@@ -386,28 +385,8 @@ func TestCalculateStatsCost_PerRequestBilling_PriceZero(t *testing.T) {
 		PerRequestPrice: testPtrFloat64(0),
 	}
 	result := calculateStatsCost(pricing, UsageTokens{}, 1)
-	// price == 0 → condition *pricing.PerRequestPrice > 0 is false → returns nil
-	require.Nil(t, result)
-}
-
-func TestCalculateStatsCost_ImageBilling(t *testing.T) {
-	pricing := &ChannelModelPricing{
-		BillingMode:     BillingModeImage,
-		PerRequestPrice: testPtrFloat64(0.10),
-	}
-	result := calculateStatsCost(pricing, UsageTokens{}, 2)
 	require.NotNil(t, result)
-	// 0.10 * 2 = 0.20
-	require.InDelta(t, 0.20, *result, 1e-12)
-}
-
-func TestCalculateStatsCost_ImageBilling_PriceNil(t *testing.T) {
-	pricing := &ChannelModelPricing{
-		BillingMode: BillingModeImage,
-		// PerRequestPrice is nil
-	}
-	result := calculateStatsCost(pricing, UsageTokens{}, 1)
-	require.Nil(t, result)
+	require.Zero(t, *result)
 }
 
 func TestCalculateStatsCost_DefaultBillingMode_FallsToToken(t *testing.T) {
@@ -435,19 +414,19 @@ func TestTryCustomRules_FirstMatchWins(t *testing.T) {
 			{
 				GroupIDs: []int64{1},
 				Pricing: []ChannelModelPricing{
-					{ID: 100, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.01), OutputPrice: testPtrFloat64(0.02)},
+					{ID: 100, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.01), OutputPrice: testPtrFloat64(0.02)},
 				},
 			},
 			{
 				GroupIDs: []int64{1},
 				Pricing: []ChannelModelPricing{
-					{ID: 200, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.99), OutputPrice: testPtrFloat64(0.99)},
+					{ID: 200, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.99), OutputPrice: testPtrFloat64(0.99)},
 				},
 			},
 		},
 	}
 	tokens := UsageTokens{InputTokens: 100, OutputTokens: 50}
-	result := tryCustomRules(channel, 999, 1, "", "claude-opus-4", tokens, 1)
+	result := tryCustomRules(channel, 999, 1, "", "gpt-large-4", tokens, 1)
 	require.NotNil(t, result)
 	// 应使用第一条规则的价格：100*0.01 + 50*0.02 = 2.0
 	require.InDelta(t, 2.0, *result, 1e-12)
@@ -459,19 +438,19 @@ func TestTryCustomRules_SkipsNonMatchingRules(t *testing.T) {
 			{
 				AccountIDs: []int64{888}, // 不匹配
 				Pricing: []ChannelModelPricing{
-					{ID: 100, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.99)},
+					{ID: 100, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.99)},
 				},
 			},
 			{
 				GroupIDs: []int64{1}, // 匹配
 				Pricing: []ChannelModelPricing{
-					{ID: 200, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.05)},
+					{ID: 200, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.05)},
 				},
 			},
 		},
 	}
 	tokens := UsageTokens{InputTokens: 100}
-	result := tryCustomRules(channel, 999, 1, "", "claude-opus-4", tokens, 1)
+	result := tryCustomRules(channel, 999, 1, "", "gpt-large-4", tokens, 1)
 	require.NotNil(t, result)
 	// 跳过规则1（账号不匹配），使用规则2：100*0.05 = 5.0
 	require.InDelta(t, 5.0, *result, 1e-12)
@@ -483,13 +462,13 @@ func TestTryCustomRules_NoMatch_ReturnsNil(t *testing.T) {
 			{
 				AccountIDs: []int64{888},
 				Pricing: []ChannelModelPricing{
-					{ID: 100, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.01)},
+					{ID: 100, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.01)},
 				},
 			},
 		},
 	}
 	tokens := UsageTokens{InputTokens: 100}
-	result := tryCustomRules(channel, 999, 2, "", "claude-opus-4", tokens, 1)
+	result := tryCustomRules(channel, 999, 2, "", "gpt-large-4", tokens, 1)
 	require.Nil(t, result) // 账号和分组都不匹配
 }
 
@@ -505,13 +484,13 @@ func TestTryCustomRules_RuleMatchesButModelNot_ContinuesToNext(t *testing.T) {
 			{
 				GroupIDs: []int64{1},
 				Pricing: []ChannelModelPricing{
-					{ID: 200, Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(0.05)}, // 模型匹配
+					{ID: 200, Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(0.05)}, // 模型匹配
 				},
 			},
 		},
 	}
 	tokens := UsageTokens{InputTokens: 100}
-	result := tryCustomRules(channel, 999, 1, "", "claude-opus-4", tokens, 1)
+	result := tryCustomRules(channel, 999, 1, "", "gpt-large-4", tokens, 1)
 	require.NotNil(t, result)
 	require.InDelta(t, 5.0, *result, 1e-12) // 使用规则2
 }
@@ -523,37 +502,25 @@ func TestTryCustomRules_RuleMatchesButModelNot_ContinuesToNext(t *testing.T) {
 // newTestBillingServiceWithPrices creates a BillingService with pre-populated
 // fallback prices for testing. No config or pricing service is needed.
 // The key must match what getFallbackPricing resolves to for a given model name.
-// E.g., model "claude-sonnet-4" resolves to key "claude-sonnet-4".
+// E.g., model "gpt-test-card" resolves to key "gpt-test-card".
 func newTestBillingServiceWithPrices(prices map[string]*ModelPricing) *BillingService {
 	return &BillingService{
-		fallbackPrices: prices,
+		builtinPrices: prices,
 	}
 }
 
 func TestTryModelFilePricing_Success(t *testing.T) {
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {
+		"gpt-test-card": {
 			InputPricePerToken:  0.001,
 			OutputPricePerToken: 0.002,
 		},
 	})
 	tokens := UsageTokens{InputTokens: 100, OutputTokens: 50}
-	result := tryModelFilePricing(bs, "claude-sonnet-4", tokens, "", time.Time{}, true)
+	result := tryModelFilePricing(bs, "gpt-test-card", tokens, "", time.Time{}, true)
 	require.NotNil(t, result)
 	// 100*0.001 + 50*0.002 = 0.1 + 0.1 = 0.2
 	require.InDelta(t, 0.2, *result, 1e-12)
-}
-
-func TestTryModelFilePricing_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
-	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-fable-5-1": {InputPricePerToken: 0.001},
-	})
-	tokens := UsageTokens{InputTokens: 100}
-	standard := tryModelFilePricing(bs, "claude-fable-5-1", tokens, "", time.Time{}, true, "xhigh")
-	max := tryModelFilePricing(bs, "claude-fable-5-1", tokens, "", time.Time{}, true, "max")
-	require.NotNil(t, standard)
-	require.NotNil(t, max)
-	require.Equal(t, *standard, *max)
 }
 
 func TestTryModelFilePricing_AppliesLongContextPricing(t *testing.T) {
@@ -656,28 +623,28 @@ func TestTryModelFilePricing_PricingNotFound(t *testing.T) {
 func TestTryModelFilePricing_NilFallback(t *testing.T) {
 	// getFallbackPricing returns nil when key maps to nil
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": nil,
+		"gpt-test-card": nil,
 	})
 	tokens := UsageTokens{InputTokens: 100}
-	result := tryModelFilePricing(bs, "claude-sonnet-4", tokens, "", time.Time{}, true)
+	result := tryModelFilePricing(bs, "gpt-test-card", tokens, "", time.Time{}, true)
 	require.Nil(t, result)
 }
 
 func TestTryModelFilePricing_ZeroCost(t *testing.T) {
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {
+		"gpt-test-card": {
 			InputPricePerToken:  0.001,
 			OutputPricePerToken: 0.002,
 		},
 	})
 	tokens := UsageTokens{} // all zero tokens → cost = 0 → nil
-	result := tryModelFilePricing(bs, "claude-sonnet-4", tokens, "", time.Time{}, true)
+	result := tryModelFilePricing(bs, "gpt-test-card", tokens, "", time.Time{}, true)
 	require.Nil(t, result)
 }
 
 func TestTryModelFilePricing_WithImageOutput(t *testing.T) {
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {
+		"gpt-test-card": {
 			InputPricePerToken:       0.001,
 			OutputPricePerToken:      0.002,
 			ImageOutputPricePerToken: 0.01,
@@ -688,7 +655,7 @@ func TestTryModelFilePricing_WithImageOutput(t *testing.T) {
 		OutputTokens:      50,
 		ImageOutputTokens: 10,
 	}
-	result := tryModelFilePricing(bs, "claude-sonnet-4", tokens, "", time.Time{}, true)
+	result := tryModelFilePricing(bs, "gpt-test-card", tokens, "", time.Time{}, true)
 	require.NotNil(t, result)
 	// ImageOutputTokens 是 OutputTokens 的子集，先扣除再按图片单价计。
 	// 100*0.001 + (50-10)*0.002 + 10*0.01 = 0.1 + 0.08 + 0.1 = 0.28
@@ -697,7 +664,7 @@ func TestTryModelFilePricing_WithImageOutput(t *testing.T) {
 
 func TestTryModelFilePricing_WithCacheTokens(t *testing.T) {
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {
+		"gpt-test-card": {
 			InputPricePerToken:         0.001,
 			OutputPricePerToken:        0.002,
 			CacheCreationPricePerToken: 0.003,
@@ -710,109 +677,11 @@ func TestTryModelFilePricing_WithCacheTokens(t *testing.T) {
 		CacheCreationTokens: 200,
 		CacheReadTokens:     300,
 	}
-	result := tryModelFilePricing(bs, "claude-sonnet-4", tokens, "", time.Time{}, true)
+	result := tryModelFilePricing(bs, "gpt-test-card", tokens, "", time.Time{}, true)
 	require.NotNil(t, result)
 	// 100*0.001 + 50*0.002 + 200*0.003 + 300*0.0005
 	// = 0.1 + 0.1 + 0.6 + 0.15 = 0.95
 	require.InDelta(t, 0.95, *result, 1e-12)
-}
-
-func TestTryModelFilePricing_DeepSeekPeakPricing(t *testing.T) {
-	weekday := func(hour, minute int) time.Time {
-		return time.Date(2026, time.August, 24, hour, minute, 0, 0, time.UTC)
-	}
-	for _, model := range []struct {
-		name                          string
-		input, output, cacheReadPrice float64
-	}{
-		{"deepseek-v4-flash", 1.5e-7, 6e-7, 3e-9},
-		{"deepseek-v4-pro", 6.6e-7, 1.98e-6, 2.2e-8},
-	} {
-		for _, usage := range []struct {
-			name   string
-			tokens UsageTokens
-		}{
-			{"input", UsageTokens{InputTokens: 1000}},
-			{"output", UsageTokens{OutputTokens: 500}},
-			{"cache_read", UsageTokens{CacheReadTokens: 1000}},
-			{"mixed", UsageTokens{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 1000}},
-		} {
-			t.Run(model.name+"/"+usage.name, func(t *testing.T) {
-				bs := newTestBillingService()
-				tokens := usage.tokens
-				baseCost := float64(tokens.InputTokens)*model.input +
-					float64(tokens.OutputTokens)*model.output + float64(tokens.CacheReadTokens)*model.cacheReadPrice
-				for _, slot := range []struct {
-					name       string
-					at         time.Time
-					multiplier float64
-				}{
-					{"before_morning_peak", weekday(0, 59), 1},
-					{"morning_peak_start", weekday(1, 0), 2},
-					{"morning_peak_last_minute", weekday(3, 59), 2},
-					{"morning_peak_end", weekday(4, 0), 1},
-					{"afternoon_peak_start", weekday(6, 0), 2},
-					{"afternoon_peak_last_minute", weekday(9, 59), 2},
-					{"afternoon_peak_end", weekday(10, 0), 1},
-					{"saturday", time.Date(2026, time.August, 22, 2, 0, 0, 0, time.UTC), 1},
-					{"sunday", time.Date(2026, time.August, 23, 7, 0, 0, 0, time.UTC), 1},
-				} {
-					t.Run(slot.name, func(t *testing.T) {
-						cost := tryModelFilePricing(bs, model.name, tokens, "", slot.at, true)
-						require.NotNil(t, cost)
-						require.InDelta(t, baseCost*slot.multiplier, *cost, 1e-12)
-					})
-				}
-			})
-		}
-	}
-}
-
-func TestResolveAccountStatsCost_DeepSeekPricingPriority(t *testing.T) {
-	peak := time.Date(2026, time.August, 24, 2, 0, 0, 0, time.UTC)
-	for _, tt := range []struct {
-		name         string
-		customRule   bool
-		applyPricing bool
-		noChannel    bool
-		want         float64
-	}{
-		{name: "catalog", want: 1000 * 1.5e-7 * 2},
-		{name: "custom_rule", customRule: true, want: 1},
-		{name: "custom_rule_before_customer_price", customRule: true, applyPricing: true, want: 1},
-		{name: "customer_price", applyPricing: true, want: 0.75},
-		{name: "no_channel", noChannel: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			channel := &Channel{
-				ID: 1, Status: StatusActive, ApplyPricingToAccountStats: tt.applyPricing,
-				ModelPricing: []ChannelModelPricing{{
-					Models: []string{"deepseek-v4-flash"}, InputPrice: testPtrFloat64(0.02),
-				}},
-			}
-			if tt.customRule {
-				channel.AccountStatsPricingRules = []AccountStatsPricingRule{{
-					AccountIDs: []int64{1},
-					Pricing: []ChannelModelPricing{{
-						Models: []string{"deepseek-v4-flash"}, InputPrice: testPtrFloat64(0.001),
-					}},
-				}}
-			}
-			cs := newTestChannelServiceForStats(t, channel, 10, PlatformDeepseek)
-			groupID := int64(10)
-			if tt.noChannel {
-				groupID = 99
-			}
-			cost := resolveAccountStatsCost(context.Background(), cs, newTestBillingService(),
-				1, groupID, "deepseek-v4-flash", UsageTokens{InputTokens: 1000}, 1, 0.75, "", peak, true, 1)
-			if tt.noChannel {
-				require.Nil(t, cost)
-				return
-			}
-			require.NotNil(t, cost)
-			require.InDelta(t, tt.want, *cost, 1e-12)
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -824,7 +693,7 @@ func TestResolveAccountStatsCost_NilChannelService(t *testing.T) {
 		context.Background(),
 		nil, // channelService is nil
 		newTestBillingServiceWithPrices(map[string]*ModelPricing{}),
-		1, 1, "claude-sonnet-4",
+		1, 1, "gpt-test-card",
 		UsageTokens{InputTokens: 100}, 1, 0.5, "", time.Time{}, true, 1,
 	)
 	require.Nil(t, result)
@@ -857,7 +726,7 @@ func TestResolveAccountStatsCost_GetChannelForGroupReturnsNil(t *testing.T) {
 		context.Background(),
 		cs,
 		newTestBillingServiceWithPrices(map[string]*ModelPricing{}),
-		1, 99, "claude-sonnet-4", // groupID 99 has no channel
+		1, 99, "gpt-test-card", // groupID 99 has no channel
 		UsageTokens{InputTokens: 100}, 1, 0.5, "", time.Time{}, true, 1,
 	)
 	require.Nil(t, result)
@@ -873,7 +742,7 @@ func TestResolveAccountStatsCost_HitsCustomRule(t *testing.T) {
 				Pricing: []ChannelModelPricing{
 					{
 						ID:          100,
-						Models:      []string{"claude-sonnet-4"},
+						Models:      []string{"gpt-test-card"},
 						InputPrice:  testPtrFloat64(0.01),
 						OutputPrice: testPtrFloat64(0.02),
 					},
@@ -881,14 +750,14 @@ func TestResolveAccountStatsCost_HitsCustomRule(t *testing.T) {
 			},
 		},
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	tokens := UsageTokens{InputTokens: 100, OutputTokens: 50}
 
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, nil, // billingService not needed when custom rule hits
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		tokens, 1, 999.0, "priority", time.Time{}, true, 1, // 自定义账号价格不叠加服务层级倍率
 	)
 	require.NotNil(t, result)
@@ -903,14 +772,14 @@ func TestResolveAccountStatsCost_ApplyPricingToAccountStats_UsesTotalCost(t *tes
 		ApplyPricingToAccountStats: true,
 		// No custom rules
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	tokens := UsageTokens{InputTokens: 100, OutputTokens: 50}
 
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, nil,
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		tokens, 1, 0.75, "priority", time.Time{}, true, 1, // 已完成用户计费，不再重复应用服务层级倍率
 	)
 	require.NotNil(t, result)
@@ -923,12 +792,12 @@ func TestResolveAccountStatsCost_ApplyPricingToAccountStats_ZeroTotalCost_Return
 		Status:                     StatusActive,
 		ApplyPricingToAccountStats: true,
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, nil,
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		UsageTokens{}, 1, 0.0, "", time.Time{}, true, 1, // totalCost = 0
 	)
 	require.Nil(t, result)
@@ -941,10 +810,10 @@ func TestResolveAccountStatsCost_FallsBackToLiteLLM(t *testing.T) {
 		ApplyPricingToAccountStats: false, // not enabled
 		// No custom rules
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {
+		"gpt-test-card": {
 			InputPricePerToken:  0.001,
 			OutputPricePerToken: 0.002,
 		},
@@ -955,7 +824,7 @@ func TestResolveAccountStatsCost_FallsBackToLiteLLM(t *testing.T) {
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, bs,
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		tokens, 1, 999.0, "", time.Time{}, true, 1, // totalCost ignored
 	)
 	require.NotNil(t, result)
@@ -966,58 +835,19 @@ func TestResolveAccountStatsCost_FallsBackToLiteLLM(t *testing.T) {
 // Scenario: 上游端点价格倍数只放大模型定价文件档，渠道计费档保持原值。
 func TestResolveAccountStatsCost_UpstreamPriceFactorScalesModelFilePricingOnly(t *testing.T) {
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-sonnet-4": {InputPricePerToken: 0.001, OutputPricePerToken: 0.002},
+		"gpt-test-card": {InputPricePerToken: 0.001, OutputPricePerToken: 0.002},
 	})
 	tokens := UsageTokens{InputTokens: 100, OutputTokens: 50}
 
-	modelFile := newTestChannelServiceForStats(t, &Channel{ID: 1, Status: StatusActive}, 10, "anthropic")
-	result := resolveAccountStatsCost(context.Background(), modelFile, bs, 1, 10, "claude-sonnet-4", tokens, 1, 999.0, "", time.Time{}, true, 1.1)
+	modelFile := newTestChannelServiceForStats(t, &Channel{ID: 1, Status: StatusActive}, 10, "openai")
+	result := resolveAccountStatsCost(context.Background(), modelFile, bs, 1, 10, "gpt-test-card", tokens, 1, 999.0, "", time.Time{}, true, 1.1)
 	require.NotNil(t, result)
 	require.InDelta(t, 0.22, *result, 1e-12)
 
-	applyPricing := newTestChannelServiceForStats(t, &Channel{ID: 1, Status: StatusActive, ApplyPricingToAccountStats: true}, 10, "anthropic")
-	result = resolveAccountStatsCost(context.Background(), applyPricing, bs, 1, 10, "claude-sonnet-4", tokens, 1, 0.75, "", time.Time{}, true, 1.1)
+	applyPricing := newTestChannelServiceForStats(t, &Channel{ID: 1, Status: StatusActive, ApplyPricingToAccountStats: true}, 10, "openai")
+	result = resolveAccountStatsCost(context.Background(), applyPricing, bs, 1, 10, "gpt-test-card", tokens, 1, 0.75, "", time.Time{}, true, 1.1)
 	require.NotNil(t, result)
 	require.InDelta(t, 0.75, *result, 1e-12)
-}
-
-func TestResolveAccountStatsCost_FallbackHonorsAnthropicFast(t *testing.T) {
-	channel := &Channel{ID: 1, Status: StatusActive}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
-	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{
-		"claude-opus-5": {
-			InputPricePerToken:  5e-6,
-			OutputPricePerToken: 25e-6,
-		},
-	})
-
-	result := resolveAccountStatsCost(
-		context.Background(), cs, bs,
-		1, 10, "claude-opus-5",
-		UsageTokens{InputTokens: 1_000_000, OutputTokens: 1_000_000},
-		1, 0, "fast", time.Time{}, true, 1,
-	)
-	require.NotNil(t, result)
-	require.InDelta(t, 60, *result, 1e-12)
-}
-
-func TestResolveAccountStatsCost_Gemini36FlashTierUsesFallbackPricing(t *testing.T) {
-	channel := &Channel{
-		ID:                         1,
-		Status:                     StatusActive,
-		ApplyPricingToAccountStats: false,
-	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "antigravity")
-	bs := NewBillingService(&config.Config{}, nil)
-
-	result := resolveAccountStatsCost(
-		context.Background(),
-		cs, bs,
-		1, 10, "gemini-3.6-flash-low",
-		UsageTokens{InputTokens: 1_000_000, OutputTokens: 1_000_000, CacheReadTokens: 1_000_000}, 1, 0, "", time.Time{}, true, 1,
-	)
-	require.NotNil(t, result)
-	require.InDelta(t, 4.575, *result, 1e-12)
 }
 
 func TestResolveAccountStatsCost_AllMiss_ReturnsNil(t *testing.T) {
@@ -1027,7 +857,7 @@ func TestResolveAccountStatsCost_AllMiss_ReturnsNil(t *testing.T) {
 		ApplyPricingToAccountStats: false,
 		// No custom rules
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	// BillingService with no pricing for the model
 	bs := newTestBillingServiceWithPrices(map[string]*ModelPricing{})
@@ -1049,12 +879,12 @@ func TestResolveAccountStatsCost_NilBillingService_SkipsLiteLLM(t *testing.T) {
 		Status:                     StatusActive,
 		ApplyPricingToAccountStats: false,
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, nil, // billingService is nil
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		UsageTokens{InputTokens: 100}, 1, 0.0, "", time.Time{}, true, 1,
 	)
 	require.Nil(t, result)
@@ -1073,21 +903,21 @@ func TestResolveAccountStatsCost_CustomRulePriorityOverApplyPricing(t *testing.T
 				Pricing: []ChannelModelPricing{
 					{
 						ID:         100,
-						Models:     []string{"claude-sonnet-4"},
+						Models:     []string{"gpt-test-card"},
 						InputPrice: testPtrFloat64(0.05),
 					},
 				},
 			},
 		},
 	}
-	cs := newTestChannelServiceForStats(t, channel, 10, "anthropic")
+	cs := newTestChannelServiceForStats(t, channel, 10, "openai")
 
 	tokens := UsageTokens{InputTokens: 100}
 
 	result := resolveAccountStatsCost(
 		context.Background(),
 		cs, nil,
-		1, 10, "claude-sonnet-4",
+		1, 10, "gpt-test-card",
 		tokens, 1, 99.0, "", time.Time{}, true, 1, // totalCost = 99.0 (would be used if ApplyPricing wins)
 	)
 	require.NotNil(t, result)
@@ -1236,4 +1066,31 @@ func newTestChannelServiceForStats(t *testing.T, channel *Channel, groupID int64
 	cache.loadedAt = time.Now()
 	cs.cache.Store(cache)
 	return cs
+}
+
+func TestPerRequestContextBillingMatchesAccountStats(t *testing.T) {
+	card := ChannelModelPricing{
+		Platform: PlatformOpenAI, BillingMode: BillingModePerRequest,
+		Models: []string{"gpt-5.4"}, Intervals: []PricingInterval{
+			{MinTokens: 0, MaxTokens: testPtrInt(100), PerRequestPrice: testPtrFloat64(0)},
+			{MinTokens: 100, PerRequestPrice: testPtrFloat64(0.72)},
+		},
+	}
+	bs := NewBillingService(nil, nil)
+	for _, tc := range []struct {
+		cached int
+		want   float64
+	}{{10, 0}, {11, 0.72}} {
+		tokens := UsageTokens{InputTokens: 90, CacheReadTokens: tc.cached, OutputTokens: 1000}
+		price, err := bs.CalculateCostUnified(CostInput{
+			Model: "gpt-5.4", Tokens: tokens, RateMultiplier: 1, RequestCount: 1,
+			Group: &Group{Platform: PlatformOpenAI, ModelPricing: []ChannelModelPricing{card}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, string(BillingModePerRequest), price.BillingMode)
+		require.InDelta(t, tc.want, price.ActualCost, 1e-12)
+		stats := calculateStatsCost(&card, tokens, 1)
+		require.NotNil(t, stats)
+		require.Equal(t, price.ActualCost, *stats)
+	}
 }

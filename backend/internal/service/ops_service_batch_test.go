@@ -19,7 +19,7 @@ func TestOpsServiceRecordErrorBatch_SanitizesAndBatches(t *testing.T) {
 			return int64(len(inputs)), nil
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil)
 
 	msg := " upstream failed: https://example.com?access_token=secret-value "
 	detail := `{"authorization":"Bearer secret-token"}`
@@ -86,7 +86,7 @@ func TestOpsServiceRecordErrorBatch_DoesNotFallbackToSingleInsertsWhenBatchFails
 			return int64(singleCalls), nil
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil)
 
 	err := svc.RecordErrorBatch(context.Background(), []*OpsInsertErrorLogInput{
 		{ErrorMessage: "first"},
@@ -107,7 +107,7 @@ func TestOpsServiceRecordErrorPersistsExplicitAccountAuthStatusZero(t *testing.T
 			return 1, nil
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil)
 	staleStatus := 403
 	staleMessage := "stale inference message"
 	staleDetail := "stale inference detail"
@@ -124,7 +124,7 @@ func TestOpsServiceRecordErrorPersistsExplicitAccountAuthStatusZero(t *testing.T
 			{Stage: string(GatewayFailureStageInference), UpstreamStatusCode: 403, Message: staleMessage, Detail: staleDetail},
 			{
 				Stage: string(GatewayFailureStageAccountAuth), Scope: string(GatewayFailureScopeAccount),
-				Reason: string(GrokCredentialReasonRevoked), Message: "Grok OAuth credentials require account action",
+				Reason: "reauth_required", Message: "ChatGPT sign-in required",
 			},
 		},
 	})
@@ -137,7 +137,7 @@ func TestOpsServiceRecordErrorPersistsExplicitAccountAuthStatusZero(t *testing.T
 	require.NotNil(t, captured.UpstreamStatusCode)
 	require.Zero(t, *captured.UpstreamStatusCode)
 	require.NotNil(t, captured.UpstreamErrorMessage)
-	require.Equal(t, "Grok OAuth credentials require account action", *captured.UpstreamErrorMessage)
+	require.Equal(t, "ChatGPT sign-in required", *captured.UpstreamErrorMessage)
 	require.Nil(t, captured.UpstreamErrorDetail)
 	require.Nil(t, captured.UpstreamErrors)
 	require.NotNil(t, captured.UpstreamErrorsJSON)

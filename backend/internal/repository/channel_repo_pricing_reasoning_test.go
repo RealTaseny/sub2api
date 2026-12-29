@@ -139,7 +139,7 @@ func TestAccountStatsReasoningEffortMultipliersRoundTrip(t *testing.T) {
 	repo, mock := newChannelModelPricingTimePricingRepo(t)
 	ctx := context.Background()
 	pricing := &service.ChannelModelPricing{
-		Platform: "anthropic", Models: []string{"custom-model"},
+		Platform: "openai", Models: []string{"custom-model"},
 		ReasoningEffortMultipliers: map[string]float64{"medium": 0.5, "high": 2},
 	}
 	stored := &capturedReasoningMultipliersJSON{}
@@ -147,7 +147,7 @@ func TestAccountStatsReasoningEffortMultipliersRoundTrip(t *testing.T) {
 	tx, err := repo.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	mock.ExpectQuery(`INSERT INTO channel_account_stats_model_pricing .*reasoning_effort_multipliers`).
-		WithArgs(int64(9), "anthropic", []byte(`["custom-model"]`), service.BillingModeToken,
+		WithArgs(int64(9), "openai", []byte(`["custom-model"]`), service.BillingModeToken,
 			nil, nil, nil, nil, nil, nil, stored, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).AddRow(int64(11), time.Time{}, time.Time{}))
 	require.NoError(t, createAccountStatsModelPricingTx(ctx, tx, 9, pricing))
@@ -162,7 +162,7 @@ func TestAccountStatsReasoningEffortMultipliersRoundTrip(t *testing.T) {
 	}
 	mock.ExpectQuery(`(?s)SELECT .*reasoning_effort_multipliers.*FROM channel_account_stats_model_pricing`).
 		WithArgs(pq.Array([]int64{9})).WillReturnRows(sqlmock.NewRows(columns).AddRow(
-		int64(11), int64(9), "anthropic", `["custom-model"]`, service.BillingModeToken,
+		int64(11), int64(9), "openai", `["custom-model"]`, service.BillingModeToken,
 		nil, nil, nil, nil, nil, nil, stored.value, nil, nil, time.Time{}, time.Time{},
 	))
 	mock.ExpectQuery(`(?s)SELECT .*FROM channel_account_stats_pricing_intervals`).

@@ -26,7 +26,7 @@ const (
 	// OpsUpstreamEndpointKey 保存最近一次真实出站尝试的端点路径。由各实际
 	// forwarder 在发送前写入；GetUpstreamEndpoint（handler）优先消费它，
 	// 使失败日志报告真实上游路径而不是按 group/platform 推导的入站路径
-	// （例如 composite 组 inbound=/v1/chat/completions 实际打到 /v1/messages）。
+	// （例如入站 /v1/chat/completions 转换到 /v1/responses）。
 	OpsUpstreamEndpointKey = "ops_upstream_endpoint"
 
 	// Optional stage latencies (milliseconds) for troubleshooting and alerting.
@@ -35,12 +35,6 @@ const (
 	OpsUpstreamLatencyMsKey  = "ops_upstream_latency_ms"
 	OpsResponseLatencyMsKey  = "ops_response_latency_ms"
 	OpsTimeToFirstTokenMsKey = "ops_time_to_first_token_ms"
-	// OpenAI WS 关键观测字段
-	OpsOpenAIWSQueueWaitMsKey = "ops_openai_ws_queue_wait_ms"
-	OpsOpenAIWSConnPickMsKey  = "ops_openai_ws_conn_pick_ms"
-	OpsOpenAIWSConnReusedKey  = "ops_openai_ws_conn_reused"
-	OpsOpenAIWSConnIDKey      = "ops_openai_ws_conn_id"
-
 	// OpsSkipPassthroughKey 由 applyErrorPassthroughRule 在命中 skip_monitoring=true 的规则时设置。
 	// ops_error_logger 中间件检查此 key，为 true 时跳过错误记录。
 	OpsSkipPassthroughKey = "ops_skip_passthrough"
@@ -49,9 +43,7 @@ const (
 	// 上就地(in-band)补发错误帧时记录的 OpsStreamError。因为 wire 状态码停留在 200，
 	// ops_error_logger 的 status>=400 采集路径永远不会触发，这类流内失败
 	//（例如等待并发槽位超时后回退的限流、Wait 后二次计费校验失败）本会在错误看板里隐形。
-	OpsStreamErrorKey  = "ops_stream_error"
-	OpsStreamErrorsKey = "ops_stream_errors"
-	OpsStreamTurnKey   = "ops_stream_turn"
+	OpsStreamErrorKey = "ops_stream_error"
 
 	// Client-side configuration denials should remain visible in ops_error_logs,
 	// but should be excluded from SLA/error-rate calculations.
@@ -59,8 +51,7 @@ const (
 	// ensureForwardErrorResponse 检查此 key，为 true 时跳过兜底写入，避免在已完成的 JSON 后追加 SSE。
 	ResponseCommittedKey = "response_committed"
 
-	// OpsLocalErrorTypeKey / OpsLocalErrorCodeKey 记录网关以 Google 错误格式回写的错误类型与错误码：
-	// Google 错误体没有 type 字段，ops_error_logger 据此按与 Claude / OpenAI 格式错误相同的口径分类。
+	// 网关记录的本地错误类型和错误码。
 	OpsLocalErrorTypeKey = "ops_local_error_type"
 	OpsLocalErrorCodeKey = "ops_local_error_code"
 	// OpsRequestScopedErrorKey 标记失败由请求内容决定（如引用的显式缓存不存在）：只按错误类型分类，
@@ -252,8 +243,6 @@ type OpsStreamError struct {
 	// CountTowardsSLA 表示虽然 wire 状态已固化为 200，请求在应用语义上仍然失败，
 	// Ops 应使用 IntendedStatus 计入错误率/SLA。
 	CountTowardsSLA bool
-	// Turn identifies a WebSocket turn. HTTP/SSE requests leave it at zero.
-	Turn int
 	// SkipMonitoring snapshots the rule decision for this visible failure.
 	SkipMonitoring  bool
 	AccountID       int64
@@ -268,22 +257,6 @@ type OpsStreamError struct {
 	RequestScoped bool
 	// NonStream 表示带内信号来自非流式 2xx 响应体，落库 stream=false。
 	NonStream bool
-}
-
-const maxOpsStreamErrorsPerRequest = 64
-
-// BeginOpsStreamTurn scopes first-wins deduplication to one WebSocket turn.
-func BeginOpsStreamTurn(c *gin.Context, turn int) {
-	if c == nil || turn <= 0 {
-		return
-	}
-	c.Set(OpsStreamTurnKey, turn)
-	// Rule and attempt state is turn-scoped on a long-lived WS connection.
-	c.Set(OpsSkipPassthroughKey, false)
-	c.Set(OpsUpstreamErrorsKey, []*OpsUpstreamErrorEvent{})
-	c.Set(OpsUpstreamStatusCodeKey, 0)
-	c.Set(OpsUpstreamErrorMessageKey, "")
-	c.Set(OpsUpstreamErrorDetailKey, "")
 }
 
 // MarkOpsStreamError 记录一次就地 SSE 错误，供 ops 日志采集。
@@ -331,25 +304,7 @@ func markOpsStreamError(c *gin.Context, streamErr OpsStreamError) {
 		streamErr.SkipMonitoring = currentOpsFailureSkipMonitoring(c)
 	}
 	snapshotOpsStreamErrorContext(c, &streamErr)
-	if GetOpenAIClientTransport(c) == OpenAIClientTransportWS {
-		if value, ok := c.Get(OpsStreamTurnKey); ok {
-			streamErr.Turn, _ = value.(int)
-		}
-		var errorsForRequest []OpsStreamError
-		if value, ok := c.Get(OpsStreamErrorsKey); ok {
-			errorsForRequest, _ = value.([]OpsStreamError)
-		}
-		if len(errorsForRequest) > 0 && errorsForRequest[len(errorsForRequest)-1].Turn == streamErr.Turn {
-			return
-		}
-		errorsForRequest = append(errorsForRequest, streamErr)
-		if len(errorsForRequest) > maxOpsStreamErrorsPerRequest {
-			errorsForRequest = append([]OpsStreamError(nil), errorsForRequest[len(errorsForRequest)-maxOpsStreamErrorsPerRequest:]...)
-		}
-		c.Set(OpsStreamErrorsKey, errorsForRequest)
-		c.Set(OpsStreamErrorKey, streamErr)
-		return
-	}
+
 	if _, exists := c.Get(OpsStreamErrorKey); exists {
 		return
 	}
@@ -440,11 +395,6 @@ func GetOpsStreamError(c *gin.Context) (OpsStreamError, bool) {
 func GetOpsStreamErrors(c *gin.Context) []OpsStreamError {
 	if c == nil {
 		return nil
-	}
-	if value, ok := c.Get(OpsStreamErrorsKey); ok {
-		if errorsForRequest, ok := value.([]OpsStreamError); ok && len(errorsForRequest) > 0 {
-			return append([]OpsStreamError(nil), errorsForRequest...)
-		}
 	}
 	if streamErr, ok := GetOpsStreamError(c); ok {
 		return []OpsStreamError{streamErr}
@@ -563,9 +513,6 @@ func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
 	if ev.Message != "" {
 		ev.Message = sanitizeUpstreamErrorMessage(ev.Message)
 	}
-	if ev.ReportedHeaders == nil && c.Request != nil {
-		ev.ReportedHeaders = headerOverrideReportedHeaders(c.Request.Context(), ev.AccountID)
-	}
 
 	var existing []*OpsUpstreamErrorEvent
 	if v, ok := c.Get(OpsUpstreamErrorsKey); ok {
@@ -619,19 +566,6 @@ func opsUpstreamProxyID(account *Account) *int64 {
 func opsUpstreamProxyName(account *Account) string {
 	_, name := opsUpstreamProxyAttribution(account)
 	return name
-}
-
-// opsUpstreamWSProxyAttribution is the OpenAI WebSocket variant. The WS dialer
-// sets an explicit proxy client only when the account has a usable managed
-// proxy; otherwise coder/websocket falls back to http.DefaultClient, which
-// honors HTTP_PROXY/HTTPS_PROXY/NO_PROXY. A missing managed proxy is therefore
-// unknown, not direct.
-func opsUpstreamWSProxyAttribution(account *Account) (*int64, string) {
-	proxyID, name := opsUpstreamProxyAttribution(account)
-	if proxyID == nil {
-		return nil, opsProxyNameUnknown
-	}
-	return proxyID, name
 }
 
 func setUnknownOpsUpstreamProxy(ev *OpsUpstreamErrorEvent) {

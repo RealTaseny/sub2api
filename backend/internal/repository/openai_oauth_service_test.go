@@ -2,360 +2,116 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
-	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
-	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
-	"github.com/stretchr/testify/suite"
 )
 
-type OpenAIOAuthServiceSuite struct {
-	suite.Suite
-	ctx      context.Context
-	srv      *httptest.Server
-	svc      *openaiOAuthService
-	received chan url.Values
+type siwcTransport func(*http.Request) (*http.Response, error)
+
+func (fn siwcTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func siwcHTTPResponse(status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func (s *OpenAIOAuthServiceSuite) SetupTest() {
-	s.ctx = context.Background()
-	s.received = make(chan url.Values, 1)
+func TestSIWCOAuthHTTPContract(t *testing.T) {
+	ctx := context.Background()
+	var requests []url.Values
+	discovery := 0
+	client := &http.Client{Transport: siwcTransport(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, "https", req.URL.Scheme)
+		require.Equal(t, "auth.openai.com", req.URL.Host)
+		if req.Method == http.MethodGet {
+			discovery++
+			require.Equal(t, "/.well-known/openid-configuration", req.URL.Path)
+			return siwcHTTPResponse(200, `{"issuer":"https://auth.openai.com","token_endpoint":"https://auth.openai.com/api/accounts/oauth/token","jwks_uri":"https://auth.openai.com/.well-known/jwks.json","revocation_endpoint":"https://auth.openai.com/api/accounts/oauth/revoke"}`), nil
+		}
+		require.Equal(t, http.MethodPost, req.Method)
+		require.Equal(t, "application/x-www-form-urlencoded", req.Header.Get("Content-Type"))
+		require.Empty(t, req.Header.Get("Authorization"))
+		require.Empty(t, req.URL.RawQuery)
+		require.NoError(t, req.ParseForm())
+		requests = append(requests, req.PostForm)
+		if req.URL.Path == "/api/accounts/oauth/revoke" {
+			return siwcHTTPResponse(200, ""), nil
+		}
+		require.Equal(t, "/api/accounts/oauth/token", req.URL.Path)
+		return siwcHTTPResponse(200, `{"access_token":"access","refresh_token":"rotation","id_token":"id","scope":"openid chatgpt.tokens.use.direct","expires_in":3600,"earliest_refresh_at":123.45}`), nil
+	})}
+	backend := &openaiOAuthService{client: func(proxyURL string) (*http.Client, error) {
+		require.Equal(t, "http://proxy.invalid:3128", proxyURL)
+		return client, nil
+	}}
+	session := &openai.OAuthSession{ClientID: openai.SIWCDynamicClient, CodeVerifier: "verifier", RedirectURI: "http://127.0.0.1:1455/auth/callback", ProxyURL: "http://proxy.invalid:3128"}
+	issued, err := backend.ExchangeCode(ctx, session, "code", "registered")
+	require.NoError(t, err)
+	require.Equal(t, "rotation", issued.RefreshToken)
+	require.True(t, openai.HasDirectScope(*issued.Scope))
+	require.InDelta(t, 123.45, issued.EarliestRefreshAt, 0.0001)
+	_, err = backend.RefreshToken(ctx, "registered", "rotation", session.ProxyURL)
+	require.NoError(t, err)
+	require.NoError(t, backend.RevokeToken(ctx, "registered", "rotation", "refresh_token", session.ProxyURL))
+	require.Equal(t, 1, discovery)
+	require.Equal(t, []url.Values{
+		{"client_id": {"registered"}, "code": {"code"}, "grant_type": {"authorization_code"}, "code_verifier": {"verifier"}, "redirect_uri": {session.RedirectURI}, "resource": {openai.SIWCAPIBaseURL}},
+		{"client_id": {"registered"}, "grant_type": {"refresh_token"}, "refresh_token": {"rotation"}, "resource": {openai.SIWCAPIBaseURL}},
+		{"client_id": {"registered"}, "token": {"rotation"}, "token_type_hint": {"refresh_token"}},
+	}, requests)
+	_, err = backend.ExchangeCode(ctx, session, "code", openai.SIWCDynamicClient)
+	require.Error(t, err)
+	require.Len(t, requests, 3)
 }
 
-func (s *OpenAIOAuthServiceSuite) TearDownTest() {
-	if s.srv != nil {
-		s.srv.Close()
-		s.srv = nil
+func TestSIWCOAuthErrorsAreSanitized(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"error":"invalid_grant","error_description":"secret-value"}`: "invalid_grant",
+		`{"error":{"code":"invalid_client","message":"secret-value"}}`: "invalid_client",
+		`{"error":"secret-value"}`:                                     "oauth_request_failed",
+		"secret-value":                                                 "oauth_request_failed",
+	} {
+		client := &http.Client{Transport: siwcTransport(func(*http.Request) (*http.Response, error) {
+			return siwcHTTPResponse(400, raw), nil
+		})}
+		_, err := postOAuthForm(context.Background(), client, "https://auth.openai.com/api/accounts/oauth/token", url.Values{"client_id": {"client"}})
+		var oauthErr *openai.OAuthError
+		require.True(t, errors.As(err, &oauthErr))
+		require.Equal(t, want, oauthErr.Code)
+		require.NotContains(t, err.Error(), "secret-value")
 	}
 }
 
-func (s *OpenAIOAuthServiceSuite) setupServer(handler http.HandlerFunc) {
-	s.srv = newLocalTestServer(s.T(), handler)
-	s.svc = &openaiOAuthService{tokenURL: s.srv.URL}
-}
-
-func (s *OpenAIOAuthServiceSuite) TestExchangeCode_DefaultRedirectURI() {
-	errCh := make(chan string, 1)
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			errCh <- "method mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if err := r.ParseForm(); err != nil {
-			errCh <- "ParseForm failed"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("grant_type"); got != "authorization_code" {
-			errCh <- "grant_type mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("client_id"); got != openai.ClientID {
-			errCh <- "client_id mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("code"); got != "code" {
-			errCh <- "code mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("redirect_uri"); got != openai.DefaultRedirectURI {
-			errCh <- "redirect_uri mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("code_verifier"); got != "ver" {
-			errCh <- "code_verifier mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		wantUA, wantOriginator := service.CodexCanonicalAuthIdentity()
-		if got := r.Header.Get("User-Agent"); got != wantUA {
-			errCh <- "user-agent mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.Header.Get("originator"); got != wantOriginator {
-			errCh <- "originator mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at","refresh_token":"rt","token_type":"bearer","expires_in":3600}`)
-	}))
-
-	resp, err := s.svc.ExchangeCode(s.ctx, "code", "ver", "", "", "")
-	require.NoError(s.T(), err, "ExchangeCode")
-	select {
-	case msg := <-errCh:
-		require.Fail(s.T(), msg)
-	default:
-	}
-	require.Equal(s.T(), "at", resp.AccessToken)
-	require.Equal(s.T(), "rt", resp.RefreshToken)
-}
-
-func (s *OpenAIOAuthServiceSuite) TestRefreshToken_FormFields() {
-	errCh := make(chan string, 1)
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			errCh <- "ParseForm failed"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("grant_type"); got != "refresh_token" {
-			errCh <- "grant_type mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("refresh_token"); got != "rt" {
-			errCh <- "refresh_token mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("client_id"); got != openai.ClientID {
-			errCh <- "client_id mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.PostForm.Get("scope"); got != openai.RefreshScopes {
-			errCh <- "scope mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		wantUA, wantOriginator := service.CodexCanonicalAuthIdentity()
-		if got := r.Header.Get("User-Agent"); got != wantUA {
-			errCh <- "user-agent mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if got := r.Header.Get("originator"); got != wantOriginator {
-			errCh <- "originator mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at2","refresh_token":"rt2","token_type":"bearer","expires_in":3600}`)
-	}))
-
-	resp, err := s.svc.RefreshToken(s.ctx, "rt", "")
-	require.NoError(s.T(), err, "RefreshToken")
-	select {
-	case msg := <-errCh:
-		require.Fail(s.T(), msg)
-	default:
-	}
-	require.Equal(s.T(), "at2", resp.AccessToken)
-	require.Equal(s.T(), "rt2", resp.RefreshToken)
-}
-
-// TestRefreshToken_DefaultsToOpenAIClientID 验证未指定 client_id 时默认使用 OpenAI ClientID，
-// 且只发送一次请求（不再盲猜多个 client_id）。
-func (s *OpenAIOAuthServiceSuite) TestRefreshToken_DefaultsToOpenAIClientID() {
-	var seenClientIDs []string
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		clientID := r.PostForm.Get("client_id")
-		seenClientIDs = append(seenClientIDs, clientID)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at","refresh_token":"rt","token_type":"bearer","expires_in":3600}`)
-	}))
-
-	resp, err := s.svc.RefreshToken(s.ctx, "rt", "")
-	require.NoError(s.T(), err, "RefreshToken")
-	require.Equal(s.T(), "at", resp.AccessToken)
-	// 只发送了一次请求，使用默认的 OpenAI ClientID
-	require.Equal(s.T(), []string{openai.ClientID}, seenClientIDs)
-}
-
-func (s *OpenAIOAuthServiceSuite) TestRefreshToken_UseProvidedClientID() {
-	const customClientID = "custom-client-id"
-	var seenClientIDs []string
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		clientID := r.PostForm.Get("client_id")
-		seenClientIDs = append(seenClientIDs, clientID)
-		if clientID != customClientID {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at-custom","refresh_token":"rt-custom","token_type":"bearer","expires_in":3600}`)
-	}))
-
-	resp, err := s.svc.RefreshTokenWithClientID(s.ctx, "rt", "", customClientID)
-	require.NoError(s.T(), err, "RefreshTokenWithClientID")
-	require.Equal(s.T(), "at-custom", resp.AccessToken)
-	require.Equal(s.T(), "rt-custom", resp.RefreshToken)
-	require.Equal(s.T(), []string{customClientID}, seenClientIDs)
-}
-
-func (s *OpenAIOAuthServiceSuite) TestNonSuccessStatus_IncludesBody() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, "bad")
-	}))
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-	require.Error(s.T(), err)
-	require.ErrorContains(s.T(), err, "status 400")
-	require.ErrorContains(s.T(), err, "bad")
-}
-
-func (s *OpenAIOAuthServiceSuite) TestRequestError_ClosedServer() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	s.srv.Close()
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-	require.Error(s.T(), err)
-	require.ErrorContains(s.T(), err, "request failed")
-}
-
-func (s *OpenAIOAuthServiceSuite) TestExchangeCode_RequestErrorWithoutProxyReturnsProxyHint() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	s.srv.Close()
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-
-	require.Error(s.T(), err)
-	require.Equal(s.T(), "OPENAI_OAUTH_PROXY_REQUIRED", infraerrors.Reason(err))
-	require.Contains(s.T(), infraerrors.Message(err), "no proxy is configured")
-}
-
-func (s *OpenAIOAuthServiceSuite) TestContextCancel() {
-	started := make(chan struct{})
-	block := make(chan struct{})
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		<-block
-	}))
-
-	ctx, cancel := context.WithCancel(s.ctx)
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.svc.ExchangeCode(ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-		done <- err
-	}()
-
-	<-started
-	cancel()
-	close(block)
-
-	err := <-done
-	require.Error(s.T(), err)
-}
-
-func (s *OpenAIOAuthServiceSuite) TestExchangeCode_UsesProvidedRedirectURI() {
-	want := "http://localhost:9999/cb"
-	errCh := make(chan string, 1)
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		if got := r.PostForm.Get("redirect_uri"); got != want {
-			errCh <- "redirect_uri mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at","token_type":"bearer","expires_in":1}`)
-	}))
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", want, "", "")
-	require.NoError(s.T(), err, "ExchangeCode")
-	select {
-	case msg := <-errCh:
-		require.Fail(s.T(), msg)
-	default:
-	}
-}
-
-func (s *OpenAIOAuthServiceSuite) TestExchangeCode_UseProvidedClientID() {
-	wantClientID := "custom-exchange-client-id"
-	errCh := make(chan string, 1)
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		if got := r.PostForm.Get("client_id"); got != wantClientID {
-			errCh <- "client_id mismatch"
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at","token_type":"bearer","expires_in":1}`)
-	}))
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", wantClientID)
-	require.NoError(s.T(), err, "ExchangeCode")
-	select {
-	case msg := <-errCh:
-		require.Fail(s.T(), msg)
-	default:
-	}
-}
-
-func (s *OpenAIOAuthServiceSuite) TestTokenURL_CanBeOverriddenWithQuery() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		s.received <- r.PostForm
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"access_token":"at","token_type":"bearer","expires_in":1}`)
-	}))
-	s.svc.tokenURL = s.srv.URL + "?x=1"
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-	require.NoError(s.T(), err, "ExchangeCode")
-	select {
-	case <-s.received:
-	default:
-		require.Fail(s.T(), "expected server to receive request")
-	}
-}
-
-func (s *OpenAIOAuthServiceSuite) TestExchangeCode_SuccessButInvalidJSON() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "not-valid-json")
-	}))
-
-	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
-	require.Error(s.T(), err, "expected error for invalid JSON response")
-}
-
-func (s *OpenAIOAuthServiceSuite) TestRefreshToken_NonSuccessStatus() {
-	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = io.WriteString(w, "unauthorized")
-	}))
-
-	_, err := s.svc.RefreshToken(s.ctx, "rt", "")
-	require.Error(s.T(), err, "expected error for non-2xx status")
-	require.ErrorContains(s.T(), err, "status 401")
-}
-
-func TestNewOpenAIOAuthClient_DefaultTokenURL(t *testing.T) {
-	client := NewOpenAIOAuthClient()
-	svc, ok := client.(*openaiOAuthService)
+func TestSIWCOwnerTokenLock(t *testing.T) {
+	ctx := context.Background()
+	instance := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: instance.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	cache := NewOAuthTokenCache(rdb)
+	const key = "openai:account:1"
+	first, ok, err := cache.AcquireRefreshLock(ctx, key, 1500*time.Millisecond)
+	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, openai.TokenURL, svc.tokenURL)
-}
-
-func TestOpenAIOAuthServiceSuite(t *testing.T) {
-	suite.Run(t, new(OpenAIOAuthServiceSuite))
+	require.NotEmpty(t, first)
+	require.Equal(t, 1500*time.Millisecond, instance.TTL(oauthRefreshLockKeyPrefix+key))
+	_, ok, err = cache.AcquireRefreshLock(ctx, key, time.Minute)
+	require.NoError(t, err)
+	require.False(t, ok)
+	instance.FastForward(2 * time.Second)
+	second, ok, err := cache.AcquireRefreshLock(ctx, key, time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NotEqual(t, first, second)
+	require.NoError(t, cache.ReleaseRefreshLock(ctx, key, first))
+	require.Equal(t, second, rdb.Get(ctx, oauthRefreshLockKeyPrefix+key).Val())
+	require.NoError(t, cache.ReleaseRefreshLock(ctx, key, second))
+	require.False(t, instance.Exists(oauthRefreshLockKeyPrefix+key))
 }

@@ -149,7 +149,7 @@ func (c *batchSnapshotAccountIDCache) SetSnapshotAndReturnAccountIDs(ctx context
 	c.reuseMu.Lock()
 	c.fullCalls[bucket]++
 	c.reuseMu.Unlock()
-	if err := c.batchSnapshotCache.SetSnapshot(ctx, bucket, token, accounts); err != nil {
+	if err := c.SetSnapshot(ctx, bucket, token, accounts); err != nil {
 		return nil, err
 	}
 	c.reuseMu.Lock()
@@ -181,7 +181,7 @@ func (c *batchSnapshotAccountIDCache) SetSnapshotByAccountIDs(ctx context.Contex
 	for _, id := range accountIDs {
 		accounts = append(accounts, Account{ID: id})
 	}
-	return c.batchSnapshotCache.SetSnapshot(ctx, bucket, token, accounts)
+	return c.SetSnapshot(ctx, bucket, token, accounts)
 }
 
 func (c *batchSnapshotAccountIDCache) reuseCounts(bucket SchedulerBucket) (full, idOnly int) {
@@ -389,35 +389,6 @@ func TestSchedulerRebuildBatchDoesNotReuseAccountPayloadAfterLockBusy(t *testing
 	require.Len(t, writes, 1)
 }
 
-func TestSchedulerRebuildBatchKeepsMixedAndDifferentQueriesOnFullWrites(t *testing.T) {
-	const groupID int64 = 214
-	openAISingle := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: SchedulerModeSingle}
-	openAIForced := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: SchedulerModeForced}
-	anthropicSingle := SchedulerBucket{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeSingle}
-	anthropicMixed := SchedulerBucket{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeMixed}
-	cache := newBatchSnapshotAccountIDCache()
-	svc := newBatchQueryTestService(cache, newBatchAccountQueryRepo(), config.RunModeStandard)
-
-	require.NoError(t, svc.rebuildBuckets(context.Background(), []SchedulerBucket{openAISingle, openAIForced, anthropicSingle, anthropicMixed}, "scope"))
-	full, idOnly := cache.reuseCounts(openAISingle)
-	require.Equal(t, 1, full)
-	require.Zero(t, idOnly)
-	full, idOnly = cache.reuseCounts(openAIForced)
-	require.Zero(t, full)
-	require.Equal(t, 1, idOnly)
-	full, idOnly = cache.reuseCounts(anthropicSingle)
-	require.Zero(t, full)
-	require.Zero(t, idOnly)
-	_, attempts, _, writes := cache.bucketState(anthropicSingle)
-	require.Equal(t, 1, attempts)
-	require.Len(t, writes, 1)
-	full, idOnly = cache.reuseCounts(anthropicMixed)
-	require.Zero(t, full)
-	require.Zero(t, idOnly)
-	_, attempts, _, _ = cache.bucketState(anthropicMixed)
-	require.Equal(t, 1, attempts, "mixed 桶必须继续走原 SetSnapshot")
-}
-
 func TestSchedulerRebuildBatchPropagatesAccountIDOnlyWriteFailure(t *testing.T) {
 	const groupID int64 = 215
 	single := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: SchedulerModeSingle}
@@ -485,35 +456,6 @@ func TestSchedulerAccountQueryCacheReleasesSnapshotAccountIDs(t *testing.T) {
 	require.Empty(t, queries.accounts)
 }
 
-func TestSchedulerRebuildBatchKeepsMixedAndDifferentKeysIndependent(t *testing.T) {
-	const groupID int64 = 202
-	buckets := []SchedulerBucket{
-		{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeSingle},
-		{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeForced},
-		{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeMixed},
-		{GroupID: groupID + 1, Platform: PlatformAnthropic, Mode: SchedulerModeSingle},
-		{GroupID: groupID, Platform: PlatformGemini, Mode: SchedulerModeForced},
-		{GroupID: 0, Platform: PlatformOpenAI, Mode: SchedulerModeSingle},
-		{GroupID: -1, Platform: PlatformOpenAI, Mode: SchedulerModeForced},
-	}
-	cache := newBatchSnapshotCache()
-	repo := newBatchAccountQueryRepo()
-	svc := newBatchQueryTestService(cache, repo, config.RunModeStandard)
-
-	require.NoError(t, svc.rebuildBuckets(context.Background(), buckets, "test"))
-	require.Equal(t, 1, repo.callCount(batchAccountQueryKey{groupID: groupID, platform: PlatformAnthropic}))
-	require.Equal(t, 1, repo.callCount(batchAccountQueryKey{groupID: groupID, platform: PlatformAnthropic, mixed: true}))
-	require.Equal(t, 1, repo.callCount(batchAccountQueryKey{groupID: groupID + 1, platform: PlatformAnthropic}))
-	require.Equal(t, 1, repo.callCount(batchAccountQueryKey{groupID: groupID, platform: PlatformGemini}))
-	require.Equal(t, 2, repo.callCount(batchAccountQueryKey{platform: PlatformOpenAI}), "group0 and a negative historical group must not share")
-	for _, bucket := range buckets {
-		locks, attempts, version, _ := cache.bucketState(bucket)
-		require.Equal(t, 1, locks, bucket.String())
-		require.Equal(t, 1, attempts, bucket.String())
-		require.Equal(t, 1, version, bucket.String())
-	}
-}
-
 func TestSchedulerRebuildBatchKeepsSimpleModeBucketGroupsIndependent(t *testing.T) {
 	single := SchedulerBucket{GroupID: 204, Platform: PlatformOpenAI, Mode: SchedulerModeSingle}
 	forced := SchedulerBucket{GroupID: 0, Platform: PlatformOpenAI, Mode: SchedulerModeForced}
@@ -523,46 +465,6 @@ func TestSchedulerRebuildBatchKeepsSimpleModeBucketGroupsIndependent(t *testing.
 
 	require.NoError(t, svc.rebuildBuckets(context.Background(), []SchedulerBucket{single, forced}, "test"))
 	require.Equal(t, 2, repo.callCount(batchAccountQueryKey{platform: PlatformOpenAI}))
-}
-
-func TestSchedulerRebuildBatchDoesNotCacheMixedOrHistoricalQueries(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		bucket SchedulerBucket
-		key    batchAccountQueryKey
-	}{
-		{
-			name:   "mixed",
-			bucket: SchedulerBucket{GroupID: 204, Platform: PlatformAnthropic, Mode: SchedulerModeMixed},
-			key:    batchAccountQueryKey{groupID: 204, platform: PlatformAnthropic, mixed: true},
-		},
-		{
-			name:   "historical",
-			bucket: SchedulerBucket{GroupID: 204, Platform: PlatformOpenAI, Mode: "unknown"},
-			key:    batchAccountQueryKey{groupID: 204, platform: PlatformOpenAI},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cache := newBatchSnapshotCache()
-			token, err := cache.CaptureBucketWriteToken(context.Background(), tc.bucket)
-			require.NoError(t, err)
-			repo := newBatchAccountQueryRepo()
-			svc := newBatchQueryTestService(cache, repo, config.RunModeStandard)
-			tasks := []schedulerBucketWriteTask{
-				{bucket: tc.bucket, token: token},
-				{bucket: tc.bucket, token: token},
-			}
-			queries := newSchedulerAccountQueryCache(tasks)
-
-			require.NoError(t, svc.rebuildPreparedBucketTasks(context.Background(), tasks, "test", false, queries))
-			require.Equal(t, 2, repo.callCount(tc.key))
-			require.Empty(t, queries.accounts)
-			locks, attempts, version, _ := cache.bucketState(tc.bucket)
-			require.Equal(t, 2, locks)
-			require.Equal(t, 2, attempts)
-			require.Equal(t, 2, version)
-		})
-	}
 }
 
 func TestSchedulerRebuildBatchRetriesQueryFailureForFollowingBucket(t *testing.T) {

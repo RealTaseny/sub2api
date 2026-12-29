@@ -151,13 +151,13 @@ func TestSchedulerFullRebuildCapturesAllRegistryTokensBeforeDBLoad(t *testing.T)
 	dbStarted := make(chan struct{})
 	releaseDB := make(chan struct{})
 	var firstDB sync.Once
-	repo := &mockAccountRepoForPlatform{
+	repo := &retirementAccountRepo{
 		listPlatformFunc: func(context.Context, string) ([]Account, error) {
 			firstDB.Do(func() {
 				close(dbStarted)
 				<-releaseDB
 			})
-			return []Account{{ID: 6101, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true}}, nil
+			return []Account{{ID: 6101, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true}}, nil
 		},
 	}
 	svc := NewSchedulerSnapshotService(cache, nil, repo, &retirementGroupRepo{groups: []Group{{ID: 61, Status: StatusActive}}}, &config.Config{
@@ -201,10 +201,10 @@ func TestSchedulerRebuildRetireAfterDBLoadFencesPublish(t *testing.T) {
 		close(setEntered)
 		<-releaseSet
 	}
-	repo := &mockAccountRepoForPlatform{
+	repo := &retirementAccountRepo{
 		listPlatformFunc: func(context.Context, string) ([]Account, error) {
 			close(dbReturned)
-			return []Account{{ID: 6201, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true}}, nil
+			return []Account{{ID: 6201, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true}}, nil
 		},
 	}
 	svc := NewSchedulerSnapshotService(cache, nil, repo, nil, &config.Config{
@@ -242,8 +242,8 @@ func TestSchedulerFallbackReturnsDBAccountsWhenBucketRetired(t *testing.T) {
 	bucket := SchedulerBucket{GroupID: 63, Platform: PlatformOpenAI, Mode: SchedulerModeSingle}
 	cache := newRetirementRaceCache()
 	require.NoError(t, cache.RetireBucket(context.Background(), bucket))
-	repo := &mockAccountRepoForPlatform{
-		accounts: []Account{{ID: 6301, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
+	repo := &retirementAccountRepo{
+		accounts: []Account{{ID: 6301, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true,
 			AccountGroups: []AccountGroup{{GroupID: bucket.GroupID}}}},
 	}
 	svc := NewSchedulerSnapshotService(cache, nil, repo, nil, &config.Config{
@@ -261,4 +261,17 @@ func TestSchedulerFallbackReturnsDBAccountsWhenBucketRetired(t *testing.T) {
 	setAttempts, published := cache.counts(bucket)
 	require.Zero(t, setAttempts)
 	require.Zero(t, published)
+}
+
+type retirementAccountRepo struct {
+	AccountRepository
+	accounts         []Account
+	listPlatformFunc func(context.Context, string) ([]Account, error)
+}
+
+func (r *retirementAccountRepo) ListModelAvailabilityCandidates(ctx context.Context, _ *int64, platforms []string, _ bool) ([]Account, error) {
+	if r.listPlatformFunc != nil {
+		return r.listPlatformFunc(ctx, platforms[0])
+	}
+	return r.accounts, nil
 }

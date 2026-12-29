@@ -22,12 +22,12 @@ func TestCreateGroupFromSourceRollsBackWhenOutboxInsertFails(t *testing.T) {
 
 	source, err := client.Group.Create().
 		SetName(fmt.Sprintf("duplicate-rollback-source-%d", suffix)).
-		SetPlatform(service.PlatformAnthropic).
+		SetPlatform(service.PlatformOpenAI).
 		Save(ctx)
 	require.NoError(t, err)
 	account, err := client.Account.Create().
 		SetName(fmt.Sprintf("duplicate-rollback-account-%d", suffix)).
-		SetPlatform(service.PlatformAnthropic).
+		SetPlatform(service.PlatformOpenAI).
 		SetType(service.AccountTypeOAuth).
 		Save(ctx)
 	require.NoError(t, err)

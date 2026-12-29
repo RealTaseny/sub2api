@@ -71,7 +71,7 @@ func TestSchedulerSnapshotRecoversTransientCooldownWithoutIntervalRebuild(t *tes
 			synctest.Test(t, func(t *testing.T) {
 				until := time.Now().Add(30 * time.Second)
 				past := time.Now().Add(-time.Second)
-				ready := Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true}
+				ready := Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"siwc_state": "ready"}}
 				cooling := ready
 				cooling.ID = 2
 				switch field {

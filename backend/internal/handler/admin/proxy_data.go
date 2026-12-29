@@ -140,10 +140,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 		if err := validateDataProxy(item); err != nil {
 			result.ProxyFailed++
 			result.Errors = append(result.Errors, DataImportError{
-				Kind:     "proxy",
-				Name:     item.Name,
-				ProxyKey: key,
-				Message:  err.Error(),
+				Kind:    "proxy",
+				Name:    item.Name,
+				Message: err.Error(),
 			})
 			continue
 		}
@@ -187,10 +186,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 				}
 				if _, err := h.adminService.UpdateProxy(ctx, existing.ID, updateInput); err != nil {
 					result.Errors = append(result.Errors, DataImportError{
-						Kind:     "proxy",
-						Name:     item.Name,
-						ProxyKey: key,
-						Message:  "update status failed: " + err.Error(),
+						Kind:    "proxy",
+						Name:    item.Name,
+						Message: "update status failed: " + err.Error(),
 					})
 				}
 			}
@@ -215,10 +213,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 				// 查不到备用代理：降级 fallback_mode=none，记录 warning
 				fallbackMode = service.FallbackModeNone
 				result.Errors = append(result.Errors, DataImportError{
-					Kind:     "proxy",
-					Name:     item.Name,
-					ProxyKey: key,
-					Message:  fmt.Sprintf("backup_proxy_name %q not found, fallback_mode downgraded to none", item.BackupProxyName),
+					Kind:    "proxy",
+					Name:    item.Name,
+					Message: fmt.Sprintf("backup_proxy_name %q not found, fallback_mode downgraded to none", item.BackupProxyName),
 				})
 			}
 		}
@@ -238,10 +235,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 		if err != nil {
 			result.ProxyFailed++
 			result.Errors = append(result.Errors, DataImportError{
-				Kind:     "proxy",
-				Name:     item.Name,
-				ProxyKey: key,
-				Message:  err.Error(),
+				Kind:    "proxy",
+				Name:    item.Name,
+				Message: err.Error(),
 			})
 			continue
 		}
@@ -270,10 +266,9 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 				Password:       &created.Password,
 			}); err != nil {
 				result.Errors = append(result.Errors, DataImportError{
-					Kind:     "proxy",
-					Name:     item.Name,
-					ProxyKey: key,
-					Message:  "update status failed: " + err.Error(),
+					Kind:    "proxy",
+					Name:    item.Name,
+					Message: "update status failed: " + err.Error(),
 				})
 			}
 		}

@@ -55,14 +55,7 @@ func requireObject(t *testing.T, value any) map[string]any {
 	return object
 }
 
-func requireArray(t *testing.T, value any) []any {
-	t.Helper()
-	array, ok := value.([]any)
-	require.True(t, ok)
-	return array
-}
-
-func TestPromptGuardOpenAIAndClaudeErrorEnvelopesGolden(t *testing.T) {
+func TestPromptGuardOpenAIErrorEnvelopesGolden(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, kind := range []securityaudit.DecisionKind{securityaudit.DecisionBlock, securityaudit.DecisionUnavailable, securityaudit.DecisionInvalid} {
 		decision := promptGuardDecision(kind)
@@ -82,65 +75,7 @@ func TestPromptGuardOpenAIAndClaudeErrorEnvelopesGolden(t *testing.T) {
 			require.NotContains(t, recorder.Body.String(), "guard-one")
 		})
 
-		t.Run("responses_"+string(kind), func(t *testing.T) {
-			c, recorder := securityAuditErrorTestContext(t)
-			(&GatewayHandler{}).responsesSecurityAuditError(c, decision)
-			require.Equal(t, decision.HTTPStatus, recorder.Code)
-			errorObject := requireObject(t, decodeErrorJSON(t, recorder)["error"])
-			require.Equal(t, decision.ErrorCode, errorObject["code"])
-			require.Equal(t, "api_error", errorObject["type"])
-		})
-
-		t.Run("claude_"+string(kind), func(t *testing.T) {
-			c, recorder := securityAuditErrorTestContext(t)
-			(&GatewayHandler{}).anthropicSecurityAuditError(c, decision)
-			require.Equal(t, decision.HTTPStatus, recorder.Code)
-			payload := decodeErrorJSON(t, recorder)
-			require.Equal(t, "error", payload["type"])
-			errorObject := requireObject(t, payload["error"])
-			require.Equal(t, decision.ErrorCode, errorObject["code"])
-			if kind == securityaudit.DecisionBlock {
-				require.Equal(t, "permission_error", errorObject["type"])
-			} else {
-				require.Equal(t, "api_error", errorObject["type"])
-			}
-		})
 	}
-}
-
-func TestPromptGuardGeminiErrorEnvelopeGolden(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	for _, kind := range []securityaudit.DecisionKind{securityaudit.DecisionBlock, securityaudit.DecisionUnavailable, securityaudit.DecisionInvalid} {
-		decision := promptGuardDecision(kind)
-		c, recorder := securityAuditErrorTestContext(t)
-		googleSecurityAuditError(c, decision)
-		require.Equal(t, decision.HTTPStatus, recorder.Code)
-		payload := decodeErrorJSON(t, recorder)
-		errorObject := requireObject(t, payload["error"])
-		require.Equal(t, float64(decision.HTTPStatus), errorObject["code"], "Gemini code must remain numeric")
-		if decision.HTTPStatus == http.StatusForbidden {
-			require.Equal(t, "PERMISSION_DENIED", errorObject["status"])
-		} else {
-			require.Equal(t, "UNAVAILABLE", errorObject["status"])
-		}
-		details := requireArray(t, errorObject["details"])
-		require.Len(t, details, 1)
-		errorInfo := requireObject(t, details[0])
-		require.Equal(t, "type.googleapis.com/google.rpc.ErrorInfo", errorInfo["@type"])
-		require.Equal(t, decision.ErrorCode, errorInfo["reason"])
-		require.Equal(t, "sub2api.securityaudit", errorInfo["domain"])
-		metadata := requireObject(t, errorInfo["metadata"])
-		require.Equal(t, map[string]any{"request_id": "request-error-golden"}, metadata)
-	}
-}
-
-func TestPromptGuardWebSocketCloseMappingGolden(t *testing.T) {
-	require.Equal(t, int64(4403), int64(securityAuditWSCloseStatus(promptGuardDecision(securityaudit.DecisionBlock))))
-	require.Equal(t, securityaudit.ErrorCodeBlocked, securityAuditWSCloseReason(promptGuardDecision(securityaudit.DecisionBlock)))
-	require.Equal(t, int64(1013), int64(securityAuditWSCloseStatus(promptGuardDecision(securityaudit.DecisionUnavailable))))
-	require.Equal(t, securityaudit.ErrorCodeUnavailable, securityAuditWSCloseReason(promptGuardDecision(securityaudit.DecisionUnavailable)))
-	require.Equal(t, int64(1013), int64(securityAuditWSCloseStatus(promptGuardDecision(securityaudit.DecisionInvalid))))
-	require.Equal(t, securityaudit.ErrorCodeInvalidResponse, securityAuditWSCloseReason(promptGuardDecision(securityaudit.DecisionInvalid)))
 }
 
 func TestLegacyModerationErrorKeepsExistingClientPriority(t *testing.T) {
@@ -151,7 +86,7 @@ func TestLegacyModerationErrorKeepsExistingClientPriority(t *testing.T) {
 		Prompt: &securityaudit.PromptDecision{Kind: securityaudit.DecisionBlock, ErrorCode: securityaudit.ErrorCodeBlocked},
 	}
 	c, recorder := securityAuditErrorTestContext(t)
-	(&GatewayHandler{}).openAISecurityAuditError(c, legacy)
+	(&OpenAIGatewayHandler{}).openAISecurityAuditError(c, legacy)
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 	require.Contains(t, recorder.Body.String(), "legacy exact message")
 	require.Contains(t, recorder.Body.String(), "content_policy_violation")

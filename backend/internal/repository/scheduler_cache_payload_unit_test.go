@@ -45,6 +45,9 @@ func TestSchedulerCacheAccountOmitsExpandedGroups(t *testing.T) {
 				})
 			}
 			account := expected
+			expected.Credentials = map[string]any{"model_mapping": expected.Credentials["model_mapping"]}
+			expected.Extra = nil
+			expected.Proxy = nil
 			account.AccountGroups = append([]service.AccountGroup(nil), expected.AccountGroups...)
 			for i := range account.AccountGroups {
 				group := &service.Group{

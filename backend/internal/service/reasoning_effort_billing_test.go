@@ -33,7 +33,7 @@ func TestReasoningEffortBillingMultiplier(t *testing.T) {
 }
 
 func TestReasoningEffortBillingSupportsAllModelsAndLevels(t *testing.T) {
-	for _, model := range []string{"claude-fable-5-1", "gpt-5.4", "gemini-2.5-pro", "custom-model"} {
+	for _, model := range []string{"gpt-5.4", "gpt-5.4-mini", "gpt-5.5", "custom-model"} {
 		t.Run(model, func(t *testing.T) {
 			bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
 				Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeToken,
@@ -107,7 +107,7 @@ func TestReasoningEffortBillingStacksWithContextTierServiceTierAndTimePricing(t 
 }
 
 func TestReasoningEffortBillingGroupOverrideAndUnitBilling(t *testing.T) {
-	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo} {
+	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest} {
 		t.Run(string(mode), func(t *testing.T) {
 			bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
 				Platform: PlatformOpenAI, Models: []string{"custom-model"}, BillingMode: mode,
@@ -139,17 +139,17 @@ func TestReasoningEffortBillingGroupOverrideAndUnitBilling(t *testing.T) {
 }
 
 func TestAccountStatsCustomRulesUseOwnReasoningEffortMultipliers(t *testing.T) {
-	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo} {
+	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest} {
 		t.Run(string(mode), func(t *testing.T) {
 			channel := &Channel{AccountStatsPricingRules: []AccountStatsPricingRule{{
 				AccountIDs: []int64{1}, Pricing: []ChannelModelPricing{{
-					Models: []string{"claude-fable-5-1"}, BillingMode: mode,
+					Models: []string{"gpt-5.4"}, BillingMode: mode,
 					InputPrice: testPtrFloat64(0.001), PerRequestPrice: testPtrFloat64(0.1),
 					ReasoningEffortMultipliers: map[string]float64{"high": 1.5},
 				}},
 			}}}
 			for effort, multiplier := range map[string]float64{"high": 1.5, "max": 1} {
-				cost := tryCustomRules(channel, 1, 100, PlatformAnthropic, "claude-fable-5-1", UsageTokens{InputTokens: 100}, 2, effort)
+				cost := tryCustomRules(channel, 1, 100, PlatformOpenAI, "gpt-5.4", UsageTokens{InputTokens: 100}, 2, effort)
 				require.NotNil(t, cost)
 				base := 0.2
 				if mode == BillingModeToken {
@@ -163,9 +163,9 @@ func TestAccountStatsCustomRulesUseOwnReasoningEffortMultipliers(t *testing.T) {
 
 func TestDisplayPricingPreservesConfiguredReasoningEffortMultipliers(t *testing.T) {
 	raw := &ChannelModelPricing{ReasoningEffortMultipliers: map[string]float64{"high": 1.5, "max": 3}}
-	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest, BillingModeImage} {
+	for _, mode := range []BillingMode{BillingModeToken, BillingModePerRequest} {
 		raw.BillingMode = mode
-		display := synthesizePricingFromLiteLLM(&LiteLLMModelPricing{InputCostPerToken: 1e-6, OutputCostPerImage: 0.1}, raw)
+		display := synthesizePricingFromLiteLLM(&LiteLLMModelPricing{InputCostPerToken: 1e-6}, raw)
 		require.Equal(t, raw.ReasoningEffortMultipliers, display.ReasoningEffortMultipliers)
 		display.ReasoningEffortMultipliers["high"] = 9
 		require.Equal(t, 1.5, raw.ReasoningEffortMultipliers["high"])
@@ -207,39 +207,4 @@ func TestReasoningEffortBillingNoResolverPreservesCatalogPolicies(t *testing.T) 
 			}
 		}
 	}
-}
-
-func TestReasoningEffortBillingPreservesForwardedNoneAndMinimal(t *testing.T) {
-	for _, effort := range []string{"none", "minimal"} {
-		t.Run(effort, func(t *testing.T) {
-			for _, body := range [][]byte{
-				[]byte(`{"model":"gpt-5.4","reasoning":{"effort":"` + effort + `"}}`),
-				[]byte(`{"model":"gpt-5.4","reasoning_effort":"` + effort + `"}`),
-			} {
-				got := extractOpenAIReasoningEffortFromBody(body, "gpt-5.4")
-				require.NotNil(t, got)
-				require.Equal(t, effort, *got)
-				require.Equal(t, 0.5, reasoningEffortBillingMultiplier(*got, map[string]float64{effort: 0.5}))
-				require.Equal(t, got, extractCCReasoningEffortFromBody(body, "gpt-5.4"))
-			}
-			for _, body := range []map[string]any{
-				{"reasoning": map[string]any{"effort": effort}},
-				{"reasoning_effort": effort},
-			} {
-				got := extractOpenAIReasoningEffort(body, "gpt-5.4")
-				require.NotNil(t, got)
-				require.Equal(t, effort, *got)
-			}
-			body := []byte(`{"model":"gpt-5.4","reasoning":{"effort":"` + effort + `"}}`)
-			got := ExtractResponsesReasoningEffortFromBody(body, "gpt-5.4")
-			require.NotNil(t, got)
-			require.Equal(t, effort, *got)
-		})
-	}
-
-	// A compatibility endpoint that strips none must not bill the removed request preference.
-	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://compat.example/v1"}}
-	filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, []byte(`{"model":"custom-model","reasoning":{"effort":"none"}}`))
-	require.NoError(t, err)
-	require.Nil(t, extractOpenAIReasoningEffortFromBody(filtered, "custom-model"))
 }

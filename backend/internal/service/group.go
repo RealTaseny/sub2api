@@ -11,8 +11,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
-type OpenAIMessagesDispatchModelConfig = domain.OpenAIMessagesDispatchModelConfig
-type GroupCodexModelsManifestConfig = domain.GroupCodexModelsManifestConfig
 type ReasoningEffortMapping = domain.ReasoningEffortMapping
 
 type Group struct {
@@ -41,85 +39,33 @@ type Group struct {
 	MonthlyLimitUSD     *float64
 	DefaultValidityDays int
 
-	// 图片生成计费配置（antigravity 和 gemini 平台使用）
-	AllowImageGeneration         bool
-	AllowBatchImageGeneration    bool
-	ImageCountBilling            bool
-	ImageRateIndependent         bool
-	ImageRateMultiplier          float64
-	ImagePrice1K                 *float64
-	ImagePrice2K                 *float64
-	ImagePrice4K                 *float64
-	ImagePrice8K                 *float64
-	BatchImageDiscountMultiplier float64
-	BatchImageHoldMultiplier     float64
-	VideoRateIndependent         bool
-	VideoRateMultiplier          float64
-	VideoPrice480P               *float64
-	VideoPrice720P               *float64
-	VideoPrice1080P              *float64
-	// VideoModelPrices is optional per-model-family per-second pricing
-	// (groups.video_model_prices JSONB). Shape: family → resolution → USD/s.
-	// When set for a model, overrides VideoPrice* for that model only.
-	VideoModelPrices map[string]map[string]float64
-	// Codex alpha/search 网页搜索单次价格（USD/次，仅 openai 平台使用）；
-	// nil 表示使用默认价 defaultWebSearchPricePerCall（官方 $10/1000 次）。
-	WebSearchPricePerCall *float64
-
-	// 搜索工具显式定价（per 1k calls）。
-	SearchPricePer1k *float64
-	// Grok Voice 显式定价（分组级，不按文本 RateMultiplier）。
-	AudioRealtimePricePerMin     *float64
-	AudioTTSPricePerMillionChars *float64
-	AudioSTTPricePerHour         *float64
-
 	// ModelPricing overrides channel and built-in prices for matching models.
 	// Token intervals are selected only when LongContextPricingEnabled is true.
 	LongContextPricingEnabled bool
 	ModelPricing              []ChannelModelPricing
 
-	// Claude Code 客户端限制
-	ClaudeCodeOnly  bool
-	FallbackGroupID *int64
-	// 无效请求兜底分组（仅 anthropic 平台使用）
-	FallbackGroupIDOnInvalidRequest *int64
-
 	// 模型路由配置
-	// key: 模型匹配模式（支持 * 通配符，如 "claude-opus-*"）
+	// key: 模型匹配模式（支持 * 通配符，如 "gpt-5.4-*"）
 	// value: 优先账号 ID 列表
 	ModelRouting        map[string][]int64
 	ModelRoutingEnabled bool
 
-	// MCP XML 协议注入开关（仅 antigravity 平台使用）
-	MCPXMLInject bool
-
-	// 支持的模型系列（仅 antigravity 平台使用）
-	// 可选值: claude, gemini_text, gemini_image
+	// Reserved in persisted group snapshots.
 	SupportedModelScopes []string
 
 	// 分组排序
 	SortOrder int
 
-	// OpenAI Messages 调度配置（仅 openai 平台使用）
-	AllowMessagesDispatch       bool
-	AllowLive                   bool
-	ForceOpenAIFast             bool // 强制 OpenAI 网关请求使用 service_tier=priority
-	ForceOpenAIUltrafast        bool // 对支持 Ultrafast 的模型强制 service_tier=ultrafast，优先于 ForceOpenAIFast
-	FreeOpenAIFast              bool // OpenAI Fast 请求按 Standard 价格向用户计费
-	RequireOAuthOnly            bool // 仅允许非 apikey 类型账号关联（OpenAI/Antigravity/Anthropic/Gemini）
-	RequirePrivacySet           bool // 调度时仅允许 privacy 已成功设置的账号（OpenAI/Antigravity/Anthropic/Gemini）
-	DefaultMappedModel          string
-	MessagesDispatchModelConfig OpenAIMessagesDispatchModelConfig
-	ModelAllowlist              GroupModelAllowlist
-	// CodexModelsManifestConfig 开启后，普通模型列表与 Codex manifest 优先使用
-	// 固定账号列表拉取并合并，不经过调度器（仅 openai 平台）。
-	CodexModelsManifestConfig GroupCodexModelsManifestConfig
+	ForceOpenAIFast      bool // 强制 OpenAI 网关请求使用 service_tier=priority
+	ForceOpenAIUltrafast bool // 对支持 Ultrafast 的模型强制 service_tier=ultrafast，优先于 ForceOpenAIFast
+	FreeOpenAIFast       bool // OpenAI Fast 请求按 Standard 价格向用户计费
+	ModelAllowlist       GroupModelAllowlist
 
 	// RPMLimit 分组级每分钟请求数上限（0 = 不限制）。
 	// 一旦设置即接管该分组用户的限流（覆盖用户级 rpm_limit），可被 user-group rpm_override 进一步覆盖。
 	RPMLimit int
 
-	// MaxReasoningEffort limits the effective Anthropic/OpenAI reasoning effort.
+	// MaxReasoningEffort limits the effective OpenAI reasoning effort.
 	// Empty means unlimited; supported values are minimal/low/medium/high/xhigh/max.
 	MaxReasoningEffort string
 	// MaxReasoningEffortOverLimit is the access control when an explicit effort
@@ -148,7 +94,7 @@ type Group struct {
 // IsGroupBindableInSimpleMode is the shared policy for groups that may be
 // surfaced and bound to accounts while running in simple mode.
 func IsGroupBindableInSimpleMode(group *Group) bool {
-	return group != nil && group.Platform != PlatformComposite
+	return group != nil && group.Platform == PlatformOpenAI
 }
 
 func (g *Group) IsActive() bool {
@@ -171,63 +117,6 @@ func (g *Group) HasMonthlyLimit() bool {
 	return g.MonthlyLimitUSD != nil && *g.MonthlyLimitUSD > 0
 }
 
-// GetImagePrice 根据 image_size 返回对应的图片生成价格
-// 如果分组未配置价格，返回 nil（调用方应使用默认值）
-func (g *Group) GetImagePrice(imageSize string) *float64 {
-	switch imageSize {
-	case "1K":
-		return g.ImagePrice1K
-	case "2K":
-		return g.ImagePrice2K
-	case "4K":
-		return g.ImagePrice4K
-	case "8K":
-		return g.ImagePrice8K
-	default:
-		// 未知尺寸默认按 2K 计费
-		return g.ImagePrice2K
-	}
-}
-
-// GetVideoPrice 根据 resolution 返回对应的视频生成价格。
-// 如果分组未配置价格，返回 nil（调用方应使用默认值）。
-func (g *Group) GetVideoPrice(resolution string) *float64 {
-	switch NormalizeVideoBillingResolutionOrDefault(resolution) {
-	case VideoBillingResolution480P:
-		return g.VideoPrice480P
-	case VideoBillingResolution720P:
-		return g.VideoPrice720P
-	case VideoBillingResolution1080P:
-		return g.VideoPrice1080P
-	default:
-		return g.VideoPrice480P
-	}
-}
-
-// GetVideoPriceForModel prefers VideoModelPrices for the model family, then flat columns.
-func (g *Group) GetVideoPriceForModel(model, resolution string) *float64 {
-	if g == nil {
-		return nil
-	}
-	if price := LookupVideoModelPrice(g.VideoModelPrices, model, resolution); price != nil {
-		return price
-	}
-	return g.GetVideoPrice(resolution)
-}
-
-// VideoPriceConfig builds billing config including optional per-model map.
-func (g *Group) VideoPriceConfig() *VideoPriceConfig {
-	if g == nil {
-		return nil
-	}
-	return &VideoPriceConfig{
-		Price480P:   g.VideoPrice480P,
-		Price720P:   g.VideoPrice720P,
-		Price1080P:  g.VideoPrice1080P,
-		ModelPrices: NormalizeVideoModelPrices(g.VideoModelPrices),
-	}
-}
-
 // IsGroupContextValid reports whether a group from context has the fields required for routing decisions.
 func IsGroupContextValid(group *Group) bool {
 	if group == nil {
@@ -248,7 +137,7 @@ func IsGroupContextValid(group *Group) bool {
 // GetRoutingAccountIDs 根据请求模型获取路由账号 ID 列表
 // 返回匹配的优先账号 ID 列表，如果没有匹配规则则返回 nil
 func (g *Group) GetRoutingAccountIDs(requestedModel string) []int64 {
-	if !g.ModelRoutingEnabled || len(g.ModelRouting) == 0 || requestedModel == "" {
+	if g == nil || !g.ModelRoutingEnabled || len(g.ModelRouting) == 0 || requestedModel == "" {
 		return nil
 	}
 
@@ -257,18 +146,20 @@ func (g *Group) GetRoutingAccountIDs(requestedModel string) []int64 {
 		return accountIDs
 	}
 
-	// 2. 通配符匹配（前缀匹配）
+	// A map has no iteration order. The longest matching prefix is the
+	// most specific route, e.g. gpt-5.4-* before gpt-*.
+	var best []int64
+	longest := 0
 	for pattern, accountIDs := range g.ModelRouting {
-		if matchModelPattern(pattern, requestedModel) && len(accountIDs) > 0 {
-			return accountIDs
+		if len(pattern) > longest && len(accountIDs) > 0 && matchModelPattern(pattern, requestedModel) {
+			longest, best = len(pattern), accountIDs
 		}
 	}
-
-	return nil
+	return best
 }
 
 // matchModelPattern 检查模型是否匹配模式
-// 支持 * 通配符，如 "claude-opus-*" 匹配 "claude-opus-4-20250514"
+// 支持 * 通配符，如 "gpt-5.4-*" 匹配 "gpt-5.4-mini"
 func matchModelPattern(pattern, model string) bool {
 	if pattern == model {
 		return true
@@ -392,18 +283,11 @@ func NormalizePeakRateConfig(subscriptionType string, enabled bool, start, end s
 	return enabled, start, end, multiplier
 }
 
-// computePeakAwareMultipliers 把"基础 token 倍率 base"（已含系统/分组/用户级倍率，但不含高峰）
-// 拆分为最终 token 倍率与图片倍率。按张计费和开启独立倍率的生图 token 不叠加高峰因子。
-// gateway_service.recordUsageCore 与 openai_gateway_service.RecordUsage 共用此函数，
-// 未开启独立倍率的图片 token 沿用含高峰因子的 token 倍率。
-func computePeakAwareMultipliers(apiKey *APIKey, base float64, now time.Time) (text, image float64) {
-	image = resolveImageRateMultiplier(apiKey, base)
-	peak := 1.0
-	if apiKey != nil && apiKey.Group != nil {
-		peak = apiKey.Group.PeakMultiplierAt(now)
+func computePeakAwareMultiplier(key *APIKey, base float64, now time.Time) float64 {
+	if key == nil || key.Group == nil {
+		return base
 	}
-	text = base * peak
-	return
+	return base * key.Group.PeakMultiplierAt(now)
 }
 
 // validProfitControlRatio 判定 margin/buffer 是否为可落库的合法小数：[0,1) 且非 NaN/Inf。
@@ -411,19 +295,16 @@ func validProfitControlRatio(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v < 1
 }
 
-// NormalizeGroupPlatform 把创建分组时省略的 platform 归一化为默认平台。
-// handler 的入参预校验必须与 CreateGroup 落库时用同一个归一化结果，否则
-// 「省略 platform + 启用利润控制」会被 handler 以「平台不支持」400 掉，
-// 而该分组本会被建成受支持的 anthropic 分组。
+// An omitted platform in group creation denotes OpenAI, the sole platform.
 func NormalizeGroupPlatform(platform string) string {
 	if platform == "" {
-		return PlatformAnthropic
+		return PlatformOpenAI
 	}
 	return platform
 }
 
 // ValidateProfitControlConfig 是分组利润控制配置的唯一校验来源，handler 与 service 层共用。
-// enabled=true 时仅允许五个可计费平台分组；margin/buffer 各自 ∈ [0,1)，且 margin+buffer < 1
+// enabled=true 时仅允许 OpenAI 分组；margin/buffer 各自 ∈ [0,1)，且 margin+buffer < 1
 // （相加 >=1 时阈值 <=0，所有可核价账号都会被排除，视为配置错误而不是静默全黑）。
 // enabled=false 时放行（不关心平台），由 Normalize 兜底清洗数值。
 func ValidateProfitControlConfig(platform string, enabled bool, minMargin, safetyBuffer float64) error {
@@ -431,7 +312,7 @@ func ValidateProfitControlConfig(platform string, enabled bool, minMargin, safet
 		return nil
 	}
 	if !profitControlPlatformSupported(platform) {
-		return errors.New("利润控制仅支持 openai、anthropic、gemini、grok、antigravity 平台分组")
+		return errors.New("利润控制仅支持 OpenAI 分组")
 	}
 	if !validProfitControlRatio(minMargin) {
 		return fmt.Errorf("profit_min_margin 应为 [0,1) 的小数，got %v", minMargin)
@@ -466,19 +347,4 @@ func NormalizeProfitControlConfig(platform string, enabled bool, minMargin, safe
 	return enabled, minMargin, safetyBuffer
 }
 
-func profitControlPlatformSupported(platform string) bool {
-	switch platform {
-	case PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformGrok, PlatformAntigravity:
-		return true
-	default:
-		return false
-	}
-}
-
-// GetSearchPricePer1k returns explicit search/tool price per 1k calls if configured.
-func (g *Group) GetSearchPricePer1k() *float64 {
-	if g == nil {
-		return nil
-	}
-	return g.SearchPricePer1k
-}
+func profitControlPlatformSupported(platform string) bool { return platform == PlatformOpenAI }

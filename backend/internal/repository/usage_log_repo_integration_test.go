@@ -1352,7 +1352,7 @@ func (s *UsageLogRepoSuite) TestActiveFiveHourResetExcludesPreviousWindowCost() 
 	oldStart := start.Add(-5 * time.Hour)
 	end := start.Add(5 * time.Hour)
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name: "window-reset", Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth,
+		Name: "window-reset", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
 		SessionWindowStart: &oldStart, SessionWindowEnd: &start, SessionWindowStatus: "allowed",
 		Extra: map[string]any{"window_cost_limit": 10.0, "window_cost_sticky_reserve": 1.0},
 	})

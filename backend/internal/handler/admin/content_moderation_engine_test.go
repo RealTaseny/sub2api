@@ -33,13 +33,13 @@ func TestContentModerationEngineHandlerRoundTrip(t *testing.T) {
 	router := gin.New()
 	router.PUT("/config", h.UpdateConfig)
 	router.GET("/config", h.GetConfig)
-	body := `{"engine":"typesafe","engine_configs":{"typesafe":{"base_url":"https://api.typesafe.ai","model":"jev-latest","api_keys":["new-secret"],"thresholds":{"sexual":0.91}}}}`
+	body := `{"engine":"openai","engine_configs":{"openai":{"base_url":"https://api.openai.com","model":"omni-moderation-latest","api_keys":["new-secret"],"api_keys_mode":"replace","thresholds":{"sexual":0.91}}}}`
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/config", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
-	require.Contains(t, w.Body.String(), `"engine":"typesafe"`)
+	require.Contains(t, w.Body.String(), `"engine":"openai"`)
 	require.Contains(t, w.Body.String(), `"sexual":0.91`)
 	require.NotContains(t, w.Body.String(), "new-secret")
 	require.NotContains(t, w.Body.String(), "legacy-secret")
@@ -47,7 +47,7 @@ func TestContentModerationEngineHandlerRoundTrip(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/config", nil))
 	require.Equal(t, 200, w.Code)
 	require.Contains(t, w.Body.String(), `"engine_configs"`)
-	require.Contains(t, w.Body.String(), `"model":"jev-latest"`)
-	require.Contains(t, settings.value, "legacy-secret")
+	require.Contains(t, w.Body.String(), `"model":"omni-moderation-latest"`)
+	require.NotContains(t, settings.value, "legacy-secret")
 	require.Contains(t, settings.value, "new-secret")
 }

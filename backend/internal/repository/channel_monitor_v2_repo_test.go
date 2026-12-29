@@ -291,17 +291,16 @@ func TestChannelMonitorV2ErrorAggregationCountsFinalUserErrorsOnly(t *testing.T)
 	require.Contains(t, query, "current_error.created_at >= $1 - interval '90 minutes'")
 }
 
-func TestChannelMonitorV2ErrorAggregationResolvesCompositePlatform(t *testing.T) {
-	query := strings.ToLower(channelMonitorV2ErrorAggregationSQL)
-	// Composite groups are a routing layer: error facts must resolve the concrete
-	// account platform (joining groups/accounts) so they aggregate under the same
-	// platform key as usage facts instead of the never-enabled 'composite' platform.
-	require.Contains(t, query, "g.platform = 'composite'")
-	require.Contains(t, query, "left join groups g on g.id = current_error.group_id")
-	require.Contains(t, query, "left join accounts a on a.id = current_error.account_id")
-	require.Contains(t, query, "a.platform")
-	require.Contains(t, query, "nullif(trim(a.platform), '')")
-	require.NotContains(t, query, "nullif(trim(a.platform))")
+func TestChannelMonitorV2OpenAIScope(t *testing.T) {
+	cfg := service.ChannelMonitorV2Config{Platforms: []service.ChannelMonitorV2PlatformConfig{
+		{Platform: "retired", Enabled: true},
+		{Platform: service.PlatformOpenAI, Enabled: true},
+	}}
+	require.Equal(t, []string{service.PlatformOpenAI}, channelMonitorV2EnabledPlatforms(cfg))
+	where, _ := channelMonitorV2Where(service.ChannelMonitorV2Filter{Platforms: []string{"retired"}}, cfg, "m")
+	require.Contains(t, where, "FALSE")
+	cfg.Platforms[1].Enabled = false
+	require.Empty(t, channelMonitorV2EnabledPlatforms(cfg))
 }
 
 func TestChannelMonitorV2UsageSuccessExcludesCyberBillingRows(t *testing.T) {

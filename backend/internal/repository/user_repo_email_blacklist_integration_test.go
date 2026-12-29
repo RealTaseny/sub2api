@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -132,7 +134,7 @@ VALUES ($1, $2, 'racing client', $3, 1, $4, 'user', TRUE, $5, $6)`,
 		racingGrantID, f.input.ClientID, f.userID, mcpIntegrationResource, now, now.Add(time.Hour))
 	require.NoError(t, err)
 
-	users := NewUserRepository(integrationEntClient, integrationDB).(service.UserEmailBlacklistRepository)
+	users := assertions.As[service.UserEmailBlacklistRepository](t, NewUserRepository(integrationEntClient, integrationDB))
 	type batchResult struct {
 		disabled []int64
 		err      error

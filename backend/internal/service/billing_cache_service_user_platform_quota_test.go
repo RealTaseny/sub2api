@@ -44,13 +44,13 @@ func TestIncrementUserPlatformQuotaUsage_SyncCallsCache(t *testing.T) {
 		cfg:   cfg,
 	}
 
-	s.IncrementUserPlatformQuotaUsage(101, "anthropic", 0.25)
+	s.IncrementUserPlatformQuotaUsage(101, "openai", 0.25)
 	s.IncrementUserPlatformQuotaUsage(101, "openai", 0.50)
 
 	if len(fake.calls) != 2 {
 		t.Fatalf("expected 2 incr calls, got %d", len(fake.calls))
 	}
-	if fake.calls[0] != (incrCall{userID: 101, platform: "anthropic", cost: 0.25, ttl: 120 * time.Second, markDirty: false}) {
+	if fake.calls[0] != (incrCall{userID: 101, platform: "openai", cost: 0.25, ttl: 120 * time.Second, markDirty: false}) {
 		t.Errorf("call[0] = %+v", fake.calls[0])
 	}
 	if fake.calls[1] != (incrCall{userID: 101, platform: "openai", cost: 0.50, ttl: 120 * time.Second, markDirty: false}) {
@@ -106,13 +106,6 @@ type fakeFullCache struct {
 	setErr      error         // 非 nil 时 Set 返回该 err(setCalls 仍+1)
 	// dirty 模拟脏集，供 flusher 测试使用。
 	dirty map[UserPlatformQuotaKey]struct{}
-}
-
-// getDeleteCalls 线程安全地读取 deleteCalls。
-func (f *fakeFullCache) getDeleteCalls() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.deleteCalls
 }
 
 // getEntry 线程安全地读取 entry。
@@ -230,7 +223,7 @@ func currentDayStart() *time.Time {
 func TestCheckUserPlatformQuotaEligibility_AllowsWhenUnderLimit(t *testing.T) {
 	daily := 10.0
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &daily,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &daily,
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    4.5,
@@ -239,7 +232,7 @@ func TestCheckUserPlatformQuotaEligibility_AllowsWhenUnderLimit(t *testing.T) {
 		SchemaVersion:    UserPlatformQuotaCacheSchemaV1,
 	}}
 	s := newServiceForPreflight(t, repo, cache)
-	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Errorf("expected nil, got %v", err)
 	}
 }
@@ -247,7 +240,7 @@ func TestCheckUserPlatformQuotaEligibility_AllowsWhenUnderLimit(t *testing.T) {
 func TestCheckUserPlatformQuotaEligibility_DailyExhausted(t *testing.T) {
 	daily := 5.0
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &daily,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &daily,
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    5.0,
@@ -256,7 +249,7 @@ func TestCheckUserPlatformQuotaEligibility_DailyExhausted(t *testing.T) {
 		SchemaVersion:    UserPlatformQuotaCacheSchemaV1,
 	}}
 	s := newServiceForPreflight(t, repo, cache)
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if !errors.Is(err, ErrUserPlatformDailyQuotaExhausted) {
 		t.Errorf("expected ErrUserPlatformDailyQuotaExhausted, got %v", err)
 	}
@@ -264,7 +257,7 @@ func TestCheckUserPlatformQuotaEligibility_DailyExhausted(t *testing.T) {
 
 func TestCheckUserPlatformQuotaEligibility_NilLimitMeansUnlimited(t *testing.T) {
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic",
+		UserID: 1, Platform: "openai",
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    999,
@@ -273,7 +266,7 @@ func TestCheckUserPlatformQuotaEligibility_NilLimitMeansUnlimited(t *testing.T) 
 		// DailyLimitUSD nil → 无限额
 	}}
 	s := newServiceForPreflight(t, repo, cache)
-	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Errorf("nil limits should be unlimited, got %v", err)
 	}
 }
@@ -281,7 +274,7 @@ func TestCheckUserPlatformQuotaEligibility_NilLimitMeansUnlimited(t *testing.T) 
 func TestCheckUserPlatformQuotaEligibility_ZeroLimitImmediateBlock(t *testing.T) {
 	zero := 0.0
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &zero,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &zero,
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    0,
@@ -290,7 +283,7 @@ func TestCheckUserPlatformQuotaEligibility_ZeroLimitImmediateBlock(t *testing.T)
 		SchemaVersion:    UserPlatformQuotaCacheSchemaV1,
 	}}
 	s := newServiceForPreflight(t, repo, cache)
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if !errors.Is(err, ErrUserPlatformDailyQuotaExhausted) {
 		t.Errorf("expected daily exhausted for limit=0, got %v", err)
 	}
@@ -300,7 +293,7 @@ func TestCheckUserPlatformQuotaEligibility_NoRecordMeansUnlimited(t *testing.T) 
 	repo := &fakeQuotaRepo{rec: nil}
 	cache := &fakeFullCache{}
 	s := newServiceForPreflight(t, repo, cache)
-	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Errorf("no record = unlimited, got %v", err)
 	}
 }
@@ -312,13 +305,13 @@ func TestCheckUserPlatformQuotaEligibility_OldSchemaCacheMissTriggersDB(t *testi
 	daily := 5.0
 	dayStart := currentDayStart()
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &daily, DailyUsageUSD: 6.0,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &daily, DailyUsageUSD: 6.0,
 		DailyWindowStart: dayStart,
 	}}
 	// SchemaVersion=0（旧 entry），应走 DB 路径
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{DailyUsageUSD: 1.0}}
 	s := newServiceForPreflight(t, repo, cache)
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if !errors.Is(err, ErrUserPlatformDailyQuotaExhausted) {
 		t.Errorf("旧版 entry 应走 DB 路径并报 daily exhausted, got %v", err)
 	}
@@ -329,7 +322,7 @@ func TestCheckUserPlatformQuotaEligibility_WindowExpiredInCache(t *testing.T) {
 	daily := 5.0
 	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC) // 远古窗口起始，肯定已过期
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &daily,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &daily,
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    10.0, // 超限，但窗口已过期
@@ -338,7 +331,7 @@ func TestCheckUserPlatformQuotaEligibility_WindowExpiredInCache(t *testing.T) {
 		SchemaVersion:    UserPlatformQuotaCacheSchemaV1,
 	}}
 	s := newServiceForPreflight(t, repo, cache)
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if err != nil {
 		t.Errorf("过期窗口应归零放行, got %v", err)
 	}
@@ -354,7 +347,7 @@ func TestCheckUserPlatformQuotaEligibility_WindowExpiredRefreshesCache(t *testin
 	// 远古窗口起始,确保 quotaWindowExpired 返回 true
 	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	repo := &fakeQuotaRepo{rec: &UserPlatformQuotaRecord{
-		UserID: 1, Platform: "anthropic", DailyLimitUSD: &daily,
+		UserID: 1, Platform: "openai", DailyLimitUSD: &daily,
 	}}
 	cache := &fakeFullCache{entry: &UserPlatformQuotaCacheEntry{
 		DailyUsageUSD:    10.0, // 超限,但窗口已过期 → 应被本地清零后放行
@@ -365,7 +358,7 @@ func TestCheckUserPlatformQuotaEligibility_WindowExpiredRefreshesCache(t *testin
 	s := newServiceForPreflight(t, repo, cache)
 
 	// 本次 check 应放行(本地清零后 usage=0 < limit=5)
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if err != nil {
 		t.Errorf("过期窗口应归零放行, got %v", err)
 	}
@@ -551,7 +544,7 @@ func TestCheckUserPlatformQuotaEligibility_StandardMode_BlocksWhenLimitZero(t *t
 		cfg:                   cfg,
 		userPlatformQuotaRepo: &fakeQuotaRepo{},
 	}
-	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic")
+	err := s.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai")
 	if !errors.Is(err, ErrUserPlatformDailyQuotaExhausted) {
 		t.Errorf("standard mode with limit=0 should return ErrUserPlatformDailyQuotaExhausted, got: %v", err)
 	}
@@ -581,7 +574,7 @@ func TestCheckBillingEligibility_SubscriptionMode_BypassesPlatformQuota(t *testi
 	sub := &UserSubscription{Status: "active"}
 	user := &User{ID: 42}
 
-	err := s.CheckBillingEligibility(context.Background(), user, nil, subGroup, sub, "anthropic")
+	err := s.CheckBillingEligibility(context.Background(), user, nil, subGroup, sub, "openai")
 	// 订阅模式下不应收到任何 user×platform quota 错误
 	if errors.Is(err, ErrUserPlatformDailyQuotaExhausted) ||
 		errors.Is(err, ErrUserPlatformWeeklyQuotaExhausted) ||
@@ -678,7 +671,7 @@ func TestCheckUserPlatformQuotaEligibility_NoRow_WritesSentinel(t *testing.T) {
 	svc := newServiceForPreflight(t, repo, cache)
 	svc.cfg.Billing.UserPlatformQuotaSentinelTTLSeconds = 3600
 
-	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Fatalf("expected nil (fail-open), got %v", err)
 	}
 	if cache.getSetCalls() != 1 {
@@ -710,7 +703,7 @@ func TestCheckUserPlatformQuotaEligibility_RedisGetError_NoSentinelBackfill(t *t
 	svc := newServiceForPreflight(t, repo, cache)
 	svc.cfg.Billing.UserPlatformQuotaSentinelTTLSeconds = 3600
 
-	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Fatalf("redis 故障应 fail-open, got %v", err)
 	}
 	if cache.getSetCalls() != 0 {
@@ -727,7 +720,7 @@ func TestCheckUserPlatformQuotaEligibility_NoRow_SentinelSetFailsFailOpen(t *tes
 	svc := newServiceForPreflight(t, repo, cache)
 	svc.cfg.Billing.UserPlatformQuotaSentinelTTLSeconds = 3600
 
-	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Fatalf("sentinel set 失败应 fail-open, got %v", err)
 	}
 	if cache.getSetCalls() != 1 {
@@ -755,7 +748,7 @@ func TestCheckUserPlatformQuotaEligibility_SentinelCrossDay_NoRefresh(t *testing
 	cache := &fakeFullCache{entry: sentinel} // entry 非 nil → Get HIT
 	svc := newServiceForPreflight(t, &fakeQuotaRepo{}, cache)
 
-	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "anthropic"); err != nil {
+	if err := svc.checkUserPlatformQuotaEligibility(context.Background(), 1, "openai"); err != nil {
 		t.Fatalf("sentinel = no limit, expected nil, got %v", err)
 	}
 	if cache.getSetCalls() != 0 {
@@ -823,7 +816,7 @@ func TestHasUserPlatformQuotaLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := tt.setup()
-			got := svc.HasUserPlatformQuotaLimit(context.Background(), 1, "anthropic")
+			got := svc.HasUserPlatformQuotaLimit(context.Background(), 1, "openai")
 			if got != tt.want {
 				t.Errorf("HasUserPlatformQuotaLimit() = %v, want %v", got, tt.want)
 			}

@@ -7,7 +7,6 @@ import (
 	"testing/iotest"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,43 +37,9 @@ func TestReadUpstreamResponseBodyLimited(t *testing.T) {
 	})
 }
 
-func TestReadUpstreamResponseBody(t *testing.T) {
-	t.Run("within limit", func(t *testing.T) {
-		body, err := ReadUpstreamResponseBody(bytes.NewReader([]byte("ok")), nil, nil, nil)
-		require.NoError(t, err)
-		require.Equal(t, []byte("ok"), body)
-	})
-
-	t.Run("exceeds limit calls onTooLarge", func(t *testing.T) {
-		cfg := &config.Config{}
-		cfg.Gateway.UpstreamResponseReadMaxBytes = 3
-
-		called := false
-		onTooLarge := func(_ *gin.Context) { called = true }
-
-		body, err := ReadUpstreamResponseBody(bytes.NewReader([]byte("toolong")), cfg, nil, onTooLarge)
-		require.Nil(t, body)
-		require.True(t, errors.Is(err, ErrUpstreamResponseBodyTooLarge))
-		require.True(t, called)
-	})
-
-	t.Run("nil onTooLarge does not panic", func(t *testing.T) {
-		cfg := &config.Config{}
-		cfg.Gateway.UpstreamResponseReadMaxBytes = 3
-
-		body, err := ReadUpstreamResponseBody(bytes.NewReader([]byte("toolong")), cfg, nil, nil)
-		require.Nil(t, body)
-		require.True(t, errors.Is(err, ErrUpstreamResponseBodyTooLarge))
-	})
-
-	t.Run("io error does not call onTooLarge", func(t *testing.T) {
-		called := false
-		onTooLarge := func(_ *gin.Context) { called = true }
-
-		body, err := ReadUpstreamResponseBody(iotest.ErrReader(errors.New("disk failure")), nil, nil, onTooLarge)
-		require.Nil(t, body)
-		require.Error(t, err)
-		require.False(t, errors.Is(err, ErrUpstreamResponseBodyTooLarge))
-		require.False(t, called)
-	})
+func TestReadUpstreamResponseBodyReadError(t *testing.T) {
+	cause := errors.New("transport interrupted")
+	body, err := readUpstreamResponseBodyLimited(iotest.ErrReader(cause), 4)
+	require.Nil(t, body)
+	require.ErrorIs(t, err, cause)
 }

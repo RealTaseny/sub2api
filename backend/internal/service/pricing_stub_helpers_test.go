@@ -1,7 +1,11 @@
 package service
 
 import (
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 
 	"github.com/stretchr/testify/require"
 )
@@ -30,4 +34,44 @@ func newStubPricingServiceFromJSON(t *testing.T, body string) *PricingService {
 	require.NoError(t, err)
 	s.pricingData = data
 	return s
+}
+
+type priceLogSink struct {
+	mu     sync.Mutex
+	events []struct{ level, message string }
+}
+
+func (s *priceLogSink) WriteLogEvent(event *logger.LogEvent) {
+	if event == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.events = append(s.events, struct{ level, message string }{event.Level, event.Message})
+}
+
+func (s *priceLogSink) ContainsMessage(message string) bool {
+	return s.ContainsMessageAtLevel(message, "")
+}
+
+func (s *priceLogSink) ContainsMessageAtLevel(message, level string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, event := range s.events {
+		if (level == "" || strings.EqualFold(event.level, level)) && strings.Contains(event.message, message) {
+			return true
+		}
+	}
+	return false
+}
+
+func captureStructuredLog(t *testing.T) (*priceLogSink, func()) {
+	t.Helper()
+	require.NoError(t, logger.Init(logger.InitOptions{
+		Level: "debug", Format: "json", ServiceName: "sub2api", Environment: "test",
+		Output: logger.OutputOptions{ToStdout: true},
+	}))
+	sink := &priceLogSink{}
+	logger.SetSink(sink)
+	return sink, func() { logger.SetSink(nil) }
 }

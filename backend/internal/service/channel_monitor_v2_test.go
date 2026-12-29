@@ -164,13 +164,16 @@ func TestChannelMonitorV2ConfigValidation(t *testing.T) {
 	cfg := ChannelMonitorV2Config{
 		Platforms: []ChannelMonitorV2PlatformConfig{
 			{Platform: " OpenAI ", Enabled: true, Models: []string{"gpt-5", "gpt-5", ""}},
-			{Platform: "anthropic", Enabled: true},
 		},
 		GroupIDs: []int64{3, 1, 3},
 	}
 	require.NoError(t, normalizeChannelMonitorV2Config(&cfg))
 	require.Equal(t, 300, cfg.RefreshIntervalSeconds)
-	require.Equal(t, "anthropic", cfg.Platforms[0].Platform)
+	require.Equal(t, PlatformOpenAI, cfg.Platforms[0].Platform)
+	require.Equal(t, []string{"gpt-5"}, cfg.Platforms[0].Models)
+	cfg.Platforms[0].Platform = "retired"
+	require.ErrorIs(t, normalizeChannelMonitorV2Config(&cfg), ErrChannelMonitorV2InvalidConfig)
+	cfg.Platforms[0].Platform = PlatformOpenAI
 	require.Equal(t, []int64{1, 3}, cfg.GroupIDs)
 
 	cfg.RefreshIntervalSeconds = 120

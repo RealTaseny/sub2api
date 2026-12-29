@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,10 +59,6 @@ type cachedPassthroughRule struct {
 
 const maxBodyMatchLen = 8 << 10 // 8KB，错误信息不会在 8KB 之后才出现
 
-// This reserved keyword opts a rule into local Composite account selection errors.
-const compositeNoAvailableAccountsKeyword = "composite_no_available_accounts"
-
-// NewErrorPassthroughService 创建错误透传规则服务
 func NewErrorPassthroughService(
 	repo ErrorPassthroughRepository,
 	cache ErrorPassthroughCache,
@@ -159,10 +154,7 @@ func (s *ErrorPassthroughService) Delete(ctx context.Context, id int64) error {
 // MatchRule 匹配透传规则
 // 返回第一个匹配的规则，如果没有匹配则返回 nil
 func (s *ErrorPassthroughService) MatchRule(platform string, statusCode int, body []byte) *model.ErrorPassthroughRule {
-	return s.matchRule([]string{strings.ToLower(platform)}, statusCode, body, false)
-}
-
-func (s *ErrorPassthroughService) matchRule(platforms []string, statusCode int, body []byte, localComposite bool) *model.ErrorPassthroughRule {
+	platform = strings.ToLower(platform)
 	rules := s.getCachedRules()
 	if len(rules) == 0 {
 		return nil
@@ -172,12 +164,10 @@ func (s *ErrorPassthroughService) matchRule(platforms []string, statusCode int, 
 	var bodyLowerDone bool
 
 	for _, rule := range rules {
-		if !rule.Enabled || slices.Contains(rule.lowerKeywords, compositeNoAvailableAccountsKeyword) != localComposite {
+		if !rule.Enabled {
 			continue
 		}
-		if len(rule.lowerPlatforms) > 0 && !slices.ContainsFunc(platforms, func(platform string) bool {
-			return s.platformMatchesCached(rule, platform)
-		}) {
+		if !s.platformMatchesCached(rule, platform) {
 			continue
 		}
 		if s.ruleMatchesOptimized(rule, statusCode, body, &bodyLower, &bodyLowerDone) {

@@ -38,7 +38,7 @@ func newBatchBillingFixture(t *testing.T, client *dbent.Client, balance float64)
 	})
 	group := mustCreateGroup(t, client, &service.Group{
 		Name:             "usage-billing-batch-group-" + suffix,
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		SubscriptionType: service.SubscriptionTypeSubscription,
 	})
 	keyA := mustCreateApiKey(t, client, &service.APIKey{
@@ -48,14 +48,12 @@ func newBatchBillingFixture(t *testing.T, client *dbent.Client, balance float64)
 		UserID: user.ID, Key: "sk-usage-billing-batch-b-" + suffix, Name: "batch-b",
 	})
 	accountP := mustCreateAccount(t, client, &service.Account{
-		Name:  "usage-billing-batch-p-" + suffix,
-		Type:  service.AccountTypeAPIKey,
-		Extra: map[string]any{"quota_limit": 6.0, "quota_daily_limit": 4.0},
+		Name: "usage-billing-batch-p-" + suffix,
+		Type: service.AccountTypeOAuth,
 	})
 	accountQ := mustCreateAccount(t, client, &service.Account{
-		Name:  "usage-billing-batch-q-" + suffix,
-		Type:  service.AccountTypeAPIKey,
-		Extra: map[string]any{"quota_weekly_limit": 3.0},
+		Name: "usage-billing-batch-q-" + suffix,
+		Type: service.AccountTypeOAuth,
 	})
 	subscription := mustCreateSubscription(t, client, &service.UserSubscription{UserID: user.ID, GroupID: group.ID})
 	return batchBillingFixture{
@@ -72,7 +70,6 @@ type batchBillingStep struct {
 	subscription float64
 	keyQuota     float64
 	keyRate      float64
-	accountQuota float64
 }
 
 func (f batchBillingFixture) commands(prefix string, steps []batchBillingStep) []*service.UsageBillingCommand {
@@ -81,11 +78,10 @@ func (f batchBillingFixture) commands(prefix string, steps []batchBillingStep) [
 		cmd := &service.UsageBillingCommand{
 			RequestID:           fmt.Sprintf("%s-%d", prefix, i),
 			UserID:              f.userID,
-			AccountType:         service.AccountTypeAPIKey,
+			AccountType:         service.AccountTypeOAuth,
 			BalanceCost:         s.balance,
 			APIKeyQuotaCost:     s.keyQuota,
 			APIKeyRateLimitCost: s.keyRate,
-			AccountQuotaCost:    s.accountQuota,
 		}
 		cmd.APIKeyID = f.keyA
 		if s.key == 'B' {
@@ -106,15 +102,12 @@ func (f batchBillingFixture) commands(prefix string, steps []batchBillingStep) [
 }
 
 type batchBillingState struct {
-	balance                        string
-	keyAUsed, keyAStatus           string
-	keyAUsage5h, keyAUsage1d       string
-	keyBUsage5h, keyBUsage7d       string
-	pUsed, pDailyUsed, pWeeklyUsed string
-	qUsed, qDailyUsed, qWeeklyUsed string
-	subDaily, subWeekly, subMonth  string
-	dedupRows                      int
-	pOutbox, qOutbox               int
+	balance                       string
+	keyAUsed, keyAStatus          string
+	keyAUsage5h, keyAUsage1d      string
+	keyBUsage5h, keyBUsage7d      string
+	subDaily, subWeekly, subMonth string
+	dedupRows                     int
 }
 
 func readBatchBillingState(t *testing.T, ctx context.Context, f batchBillingFixture) batchBillingState {
@@ -130,19 +123,10 @@ func readBatchBillingState(t *testing.T, ctx context.Context, f batchBillingFixt
 	q(&s.keyAUsage1d, "SELECT usage_1d::text FROM api_keys WHERE id = $1", f.keyA)
 	q(&s.keyBUsage5h, "SELECT usage_5h::text FROM api_keys WHERE id = $1", f.keyB)
 	q(&s.keyBUsage7d, "SELECT usage_7d::text FROM api_keys WHERE id = $1", f.keyB)
-	accountUsed := func(id int64, field string) string {
-		var v string
-		q(&v, "SELECT COALESCE((extra->>$2)::numeric, 0)::text FROM accounts WHERE id = $1", id, field)
-		return v
-	}
-	s.pUsed, s.pDailyUsed, s.pWeeklyUsed = accountUsed(f.accountP, "quota_used"), accountUsed(f.accountP, "quota_daily_used"), accountUsed(f.accountP, "quota_weekly_used")
-	s.qUsed, s.qDailyUsed, s.qWeeklyUsed = accountUsed(f.accountQ, "quota_used"), accountUsed(f.accountQ, "quota_daily_used"), accountUsed(f.accountQ, "quota_weekly_used")
 	q(&s.subDaily, "SELECT daily_usage_usd::text FROM user_subscriptions WHERE id = $1", f.subscriptionID)
 	q(&s.subWeekly, "SELECT weekly_usage_usd::text FROM user_subscriptions WHERE id = $1", f.subscriptionID)
 	q(&s.subMonth, "SELECT monthly_usage_usd::text FROM user_subscriptions WHERE id = $1", f.subscriptionID)
 	q(&s.dedupRows, "SELECT COUNT(*) FROM usage_billing_dedup WHERE api_key_id IN ($1, $2)", f.keyA, f.keyB)
-	q(&s.pOutbox, "SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2", service.SchedulerOutboxEventAccountChanged, f.accountP)
-	q(&s.qOutbox, "SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2", service.SchedulerOutboxEventAccountChanged, f.accountQ)
 	return s
 }
 
@@ -151,16 +135,15 @@ func TestUsageBillingRepositoryApplyBatch_MatchesSequentialApply(t *testing.T) {
 	client := testEntClient(t)
 	repo := NewUsageBillingRepository(client, integrationDB)
 
-	// 余额 10：第 6 条起透支；Key A 额度 5 在第 5 条耗尽；账号 P 日额度 4 在第 5 条、总额度 6 在第 6 条越线；
-	// 账号 Q 周额度 3 在第 3 条恰好达到；第 4 条走订阅。
+	// Initial balance of 10, key A quota of 5. The fourth request charges a subscription.
 	steps := []batchBillingStep{
-		{key: 'A', account: 'P', balance: 1.5, keyQuota: 1.5, keyRate: 1.5, accountQuota: 1.5},
-		{key: 'A', account: 'P', balance: 2.25, keyQuota: 2.25, keyRate: 2.25, accountQuota: 2.25},
-		{key: 'B', account: 'Q', balance: 3, keyRate: 3, accountQuota: 3},
+		{key: 'A', account: 'P', balance: 1.5, keyQuota: 1.5, keyRate: 1.5},
+		{key: 'A', account: 'P', balance: 2.25, keyQuota: 2.25, keyRate: 2.25},
+		{key: 'B', account: 'Q', balance: 3, keyRate: 3},
 		{key: 'A', account: 'P', subscription: 1, keyQuota: 1},
-		{key: 'A', account: 'P', balance: 4, keyQuota: 0.5, accountQuota: 0.5},
-		{key: 'B', account: 'P', balance: 0.75, keyRate: 0.12345678, accountQuota: 2},
-		{key: 'A', account: 'Q', balance: 0.1, keyQuota: 0.3, accountQuota: 0.00000001},
+		{key: 'A', account: 'P', balance: 4, keyQuota: 0.5},
+		{key: 'B', account: 'P', balance: 0.75, keyRate: 0.12345678},
+		{key: 'A', account: 'Q', balance: 0.1, keyQuota: 0.3},
 		{key: 'B', account: 'Q', balance: 0.00000003, keyRate: 0.1},
 	}
 
@@ -186,14 +169,6 @@ func TestUsageBillingRepositoryApplyBatch_MatchesSequentialApply(t *testing.T) {
 
 	seqState := readBatchBillingState(t, ctx, sequential)
 	batchState := readBatchBillingState(t, ctx, batched)
-	// 逐条结算时每次越线各写一条 outbox，合并结算每个账号至多一条；两边都必须至少写一条。
-	require.Positive(t, seqState.pOutbox)
-	require.Positive(t, batchState.pOutbox)
-	require.Positive(t, seqState.qOutbox)
-	require.Positive(t, batchState.qOutbox)
-	require.Equal(t, 1, batchState.pOutbox)
-	require.Equal(t, 1, batchState.qOutbox)
-	seqState.pOutbox, seqState.qOutbox, batchState.pOutbox, batchState.qOutbox = 0, 0, 0, 0
 	require.Equal(t, seqState, batchState)
 	require.Equal(t, len(steps), batchState.dedupRows)
 	require.Equal(t, service.StatusAPIKeyQuotaExhausted, batchState.keyAStatus)
@@ -276,13 +251,12 @@ func TestUsageBillingRepositoryApplyBatch_RollsBackWholeBatchOnError(t *testing.
 		require.NoError(t, err)
 
 		_, err = repo.ApplyBatch(ctx, f.commands("deleted-user-"+uuid.NewString(), []batchBillingStep{
-			{key: 'A', account: 'P', balance: 1, keyQuota: 1, accountQuota: 1},
+			{key: 'A', account: 'P', balance: 1, keyQuota: 1},
 			{key: 'B', balance: 1},
 		}))
 		require.ErrorIs(t, err, service.ErrUserNotFound)
 		state := readBatchBillingState(t, ctx, f)
 		require.Zero(t, state.dedupRows)
-		require.Equal(t, "0", state.pUsed)
 	})
 
 	t.Run("missing subscription", func(t *testing.T) {
@@ -332,7 +306,7 @@ func TestUsageBillingLaneCombiner_ConcurrentRequestsOfOneUser(t *testing.T) {
 	cmds := f.commands("lane-"+uuid.NewString(), func() []batchBillingStep {
 		steps := make([]batchBillingStep, n)
 		for i := range steps {
-			steps[i] = batchBillingStep{key: 'B', account: 'P', balance: float64(i%7+1) * 0.01, keyRate: 0.01, accountQuota: 0.001}
+			steps[i] = batchBillingStep{key: 'B', account: 'P', balance: float64(i%7+1) * 0.01, keyRate: 0.01}
 		}
 		return steps
 	}())
@@ -372,7 +346,6 @@ func TestUsageBillingLaneCombiner_ConcurrentRequestsOfOneUser(t *testing.T) {
 	require.InDelta(t, 1000-total, balance, 1e-6)
 	state := readBatchBillingState(t, ctx, f)
 	require.Equal(t, n, state.dedupRows)
-	require.Equal(t, "0.300", state.pUsed)
 
 	stats := lanes.Stats()
 	t.Logf("lane stats: %+v", stats)
@@ -389,9 +362,9 @@ func TestUsageBillingRepositoryApplyBatch_RejectsNonFiniteAmounts(t *testing.T) 
 
 	cmds := f.commands("nonfinite-"+uuid.NewString(), []batchBillingStep{
 		{key: 'B', balance: 1},
-		{key: 'B', account: 'P', balance: 1, accountQuota: 1},
+		{key: 'B', account: 'P', balance: 1},
 	})
-	cmds[1].AccountQuotaCost = math.NaN()
+	cmds[1].APIKeyQuotaCost = math.NaN()
 
 	require.NotPanics(t, func() {
 		_, err := repo.ApplyBatch(ctx, cmds)
@@ -406,8 +379,8 @@ func TestAccountRepositoryBatchUpdateLastUsed_LocksRowsInIDOrder(t *testing.T) {
 	client := testEntClient(t)
 	accounts := newAccountRepositoryWithSQL(client, integrationDB, nil)
 
-	low := mustCreateAccount(t, client, &service.Account{Name: "last-used-order-low-" + uuid.NewString(), Type: service.AccountTypeAPIKey})
-	high := mustCreateAccount(t, client, &service.Account{Name: "last-used-order-high-" + uuid.NewString(), Type: service.AccountTypeAPIKey})
+	low := mustCreateAccount(t, client, &service.Account{Name: "last-used-order-low-" + uuid.NewString(), Type: service.AccountTypeOAuth})
+	high := mustCreateAccount(t, client, &service.Account{Name: "last-used-order-high-" + uuid.NewString(), Type: service.AccountTypeOAuth})
 	require.Less(t, low.ID, high.ID)
 	_, err := integrationDB.ExecContext(ctx, "UPDATE accounts SET temp_unschedulable_until = NOW() + INTERVAL '1 hour' WHERE id = $1", high.ID)
 	require.NoError(t, err)
@@ -447,7 +420,7 @@ func TestAccountRepositoryBatchUpdateLastUsed_DoesNotBlockForeignKeyShareLocks(t
 	client := testEntClient(t)
 	accounts := newAccountRepositoryWithSQL(client, integrationDB, nil)
 
-	acc := mustCreateAccount(t, client, &service.Account{Name: "last-used-fk-" + uuid.NewString(), Type: service.AccountTypeAPIKey})
+	acc := mustCreateAccount(t, client, &service.Account{Name: "last-used-fk-" + uuid.NewString(), Type: service.AccountTypeOAuth})
 
 	// 外键检查对被引用行加 FOR KEY SHARE。
 	tx, err := integrationDB.BeginTx(ctx, nil)

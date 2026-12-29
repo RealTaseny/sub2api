@@ -3,14 +3,12 @@ package service
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -145,7 +143,7 @@ var openAISafetyRefusalMessageMarkers = []string{
 // a structured model refusal item/part so callers can invoke safety detection
 // without scanning ordinary token delta frames.
 func IsOpenAIRefusalStreamEvent(eventType string, payload []byte) bool {
-	if len(payload) == 0 || !bytes.Contains(payload, claudeRefusalMarkerBytes) {
+	if len(payload) == 0 || !bytes.Contains(payload, openAIRefusalField) {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(eventType)) {
@@ -166,12 +164,12 @@ func IsOpenAIRefusalStreamEvent(eventType string, payload []byte) bool {
 func payloadHasNonEmptyOpenAIRefusal(payload []byte) bool {
 	offset := 0
 	for offset < len(payload) {
-		idx := bytes.Index(payload[offset:], claudeRefusalMarkerBytes)
+		idx := bytes.Index(payload[offset:], openAIRefusalField)
 		if idx < 0 {
 			return false
 		}
 		pos := offset + idx
-		after := pos + len(claudeRefusalMarkerBytes)
+		after := pos + len(openAIRefusalField)
 		// Check whether this occurrence is the JSON key `"refusal": null` or `"refusal": ""`.
 		if pos > 0 && payload[pos-1] == '"' && after < len(payload) && payload[after] == '"' {
 			p := after + 1
@@ -243,7 +241,7 @@ func extractResponsesMessageItemRefusal(item gjson.Result) (string, bool) {
 }
 
 func detectOpenAIResponsesStructuredRefusal(eventType string, payload []byte) (string, bool) {
-	if !bytes.Contains(payload, claudeRefusalMarkerBytes) {
+	if !bytes.Contains(payload, openAIRefusalField) {
 		return "", false
 	}
 	switch eventType {
@@ -291,15 +289,6 @@ func detectOpenAIResponsesStructuredRefusal(eventType string, payload []byte) (s
 		}
 	}
 	return "", false
-}
-
-func isImageSafetyFinishReason(finishReason string) bool {
-	switch strings.ToUpper(strings.TrimSpace(finishReason)) {
-	case "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION":
-		return true
-	default:
-		return false
-	}
 }
 
 func isCompatSafetyFinishReason(finishReason string) bool {
@@ -385,14 +374,7 @@ func DetectOpenAIUpstreamSafetyRefusal(statusCode int, payload []byte) (hit bool
 				matchedMsg = txt
 				return false
 			}
-			if isImageSafetyFinishReason(fr) {
-				norm := strings.ToLower(fr)
-				matchedType = ContentModerationActionImageSafety
-				matchedCode = norm
-				matchedCat = ContentModerationActionImageSafety
-				matchedMsg = "Image generation filtered by upstream " + norm
-				return false
-			}
+
 			if isCompatSafetyFinishReason(fr) {
 				matchedType = "content_filter"
 				matchedCode = "content_filter"
@@ -469,7 +451,7 @@ func DetectOpenAIUpstreamSafetyRefusal(statusCode int, payload []byte) (hit bool
 	if statusCode != http.StatusBadRequest && eventType != "response.failed" && eventType != "error" {
 		return false, "", "", "", ""
 	}
-	for _, marker := range imageSafetyParameterErrorMarkers {
+	for _, marker := range []string{"unrecognized request argument", "unknown parameter", "unsupported parameter", "unexpected parameter", "invalid parameter", "invalid value", "unrecognized parameter"} {
 		if strings.Contains(lowerMsg, marker) {
 			return false, "", "", "", ""
 		}
@@ -500,7 +482,7 @@ func isNonContentPolicyUpstreamError(lowerMsg string) bool {
 	if lowerMsg == "" {
 		return false
 	}
-	for _, marker := range claudeSafeguardExclusionMarkers {
+	for _, marker := range []string{"organization has been disabled", "credit balance", "identity verification is required", "updated consumer terms", "billing details"} {
 		if strings.Contains(lowerMsg, marker) {
 			return true
 		}
@@ -546,14 +528,6 @@ func isPolicyErrorContentSafetyMessage(lowerMsg string) bool {
 	return false
 }
 
-// isOpenAIUpstreamSafetyRefusal reports whether an OpenAI/compatible HTTP error
-// payload is a deterministic request-scoped content safety rejection that must
-// neither punish the upstream account nor trigger cross-account failover.
-func isOpenAIUpstreamSafetyRefusal(statusCode int, payload []byte) bool {
-	hit, _, _, _, _ := DetectOpenAIUpstreamSafetyRefusal(statusCode, payload)
-	return hit
-}
-
 // MarkOpenAIUpstreamSafetyEvent detects and marks a non-cyber OpenAI upstream
 // safety rejection or structured LLM refusal on c. Returns true when marked.
 func MarkOpenAIUpstreamSafetyEvent(c *gin.Context, statusCode int, payload []byte, upstreamRequestID string) bool {
@@ -571,40 +545,6 @@ func MarkOpenAIUpstreamSafetyEvent(c *gin.Context, statusCode int, payload []byt
 		UpstreamRequestID: upstreamRequestID,
 	})
 	return true
-}
-
-// MarkOpenAIResponsesStructRefusal inspects an assembled apicompat.ResponsesResponse
-// (used by non-stream Responses->ChatCompletions and Responses->Anthropic bridges)
-// for output content parts of type=="refusal" and marks OpenAISafety on c.
-func MarkOpenAIResponsesStructRefusal(c *gin.Context, resp *apicompat.ResponsesResponse, upstreamRequestID string) bool {
-	if c == nil || resp == nil {
-		return false
-	}
-	for _, item := range resp.Output {
-		for _, part := range item.Content {
-			if strings.EqualFold(strings.TrimSpace(part.Type), "refusal") {
-				msg := strings.TrimSpace(part.Refusal)
-				if msg == "" {
-					msg = strings.TrimSpace(part.Text)
-				}
-				if msg == "" {
-					msg = "Model declined request (type=refusal)"
-				}
-				bodyBytes, _ := json.Marshal(part)
-				MarkOpsOpenAISafety(c, OpenAISafetyMark{
-					UpstreamStatus:    http.StatusOK,
-					ErrorType:         "refusal",
-					Code:              "refusal",
-					Category:          ContentModerationActionOpenAISafety + ":refusal",
-					Message:           msg,
-					Body:              truncateString(string(bodyBytes), 4096),
-					UpstreamRequestID: upstreamRequestID,
-				})
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // OpenAISafetyRecordInput carries fields for recording a non-cyber OpenAI model
@@ -633,41 +573,6 @@ type OpenAISafetyRecordInput struct {
 	UpstreamRequestID string
 }
 
-// IsImageGenerationSafetyModel identifies dedicated image-generation model IDs
-// across OpenAI, Grok, Gemini, and compatible providers so image safety 400s
-// never feed the text/chat auto-ban violation counter.
-func IsImageGenerationSafetyModel(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	if m == "" {
-		return false
-	}
-	if isOpenAIImageGenerationModel(m) || isGeminiCompatibleImageModel(m) {
-		return true
-	}
-	return strings.HasPrefix(m, "dall-e-") ||
-		strings.HasPrefix(m, "chatgpt-image-") ||
-		strings.HasPrefix(m, "imagen-") ||
-		m == "grok-imagine" ||
-		m == "grok-imagine-1" ||
-		m == "grok-imagine-edit" ||
-		strings.HasPrefix(m, "grok-imagine-image") ||
-		(strings.HasPrefix(m, "grok-") && strings.Contains(m, "-image"))
-}
-
-func isImageSafetyOpenAIRecord(in OpenAISafetyRecordInput) bool {
-	if strings.EqualFold(strings.TrimSpace(in.Category), ContentModerationActionImageSafety) ||
-		strings.EqualFold(strings.TrimSpace(in.UpstreamType), ContentModerationActionImageSafety) ||
-		strings.EqualFold(strings.TrimSpace(in.UpstreamType), "image_generation_user_error") ||
-		strings.EqualFold(strings.TrimSpace(in.UpstreamCode), "image_generation_user_error") {
-		return true
-	}
-	if IsImageGenerationEndpoint(in.Endpoint) || IsImageGenerationSafetyModel(in.Model) || in.IsImageModel {
-		return true
-	}
-	return in.IsImageGeneration &&
-		(in.UpstreamStatus == http.StatusBadRequest || !strings.EqualFold(strings.TrimSpace(in.UpstreamCode), "refusal"))
-}
-
 // RecordOpenAISafetyEvent writes a non-cyber OpenAI model upstream safety
 // rejection or LLM refusal to content_moderation_logs, applies violation
 // counting / auto-ban policy (unless allowlisted or excluded by config), and
@@ -679,27 +584,7 @@ func (s *ContentModerationService) RecordOpenAISafetyEvent(ctx context.Context, 
 	if s == nil || s.repo == nil {
 		return
 	}
-	if isImageSafetyOpenAIRecord(in) {
-		s.RecordImageSafetyEvent(ctx, ImageSafetyRecordInput{
-			RequestID:         in.RequestID,
-			UserID:            in.UserID,
-			UserEmail:         in.UserEmail,
-			APIKeyID:          in.APIKeyID,
-			APIKeyName:        in.APIKeyName,
-			GroupID:           in.GroupID,
-			GroupName:         in.GroupName,
-			Endpoint:          in.Endpoint,
-			Provider:          in.Provider,
-			Model:             in.Model,
-			Prompt:            in.Prompt,
-			UpstreamStatus:    in.UpstreamStatus,
-			UpstreamType:      in.UpstreamType,
-			UpstreamCode:      in.UpstreamCode,
-			UpstreamMessage:   in.UpstreamMessage,
-			UpstreamRequestID: in.UpstreamRequestID,
-		})
-		return
-	}
+
 	runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
 	if err != nil {
 		slog.Warn("content_moderation.openai_safety_runtime_snapshot_load_failed", "error", err)
@@ -816,3 +701,5 @@ func formatOpenAISafetyUpstreamDetail(in OpenAISafetyRecordInput) string {
 	}
 	return detail
 }
+
+var openAIRefusalField = []byte("refusal")

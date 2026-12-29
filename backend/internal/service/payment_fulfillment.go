@@ -205,6 +205,7 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	c, err := s.entClient.PaymentOrder.Update().Where(
 		paymentorder.IDEQ(o.ID),
 		paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
+		paymentorder.RefundRequestedAtIsNil(), paymentorder.RefundAtIsNil(),
 	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
@@ -227,7 +228,7 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 		})
 	}
 	s.writeAuditLog(ctx, o.ID, "ORDER_PAID", pk, map[string]any{"tradeNo": tradeNo, "paidAmount": paid})
-	return s.executeFulfillment(ctx, o.ID)
+	return s.fulfillPaymentNotification(ctx, o)
 }
 
 func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentOrder) error {
@@ -239,10 +240,28 @@ func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentO
 	case OrderStatusCompleted, OrderStatusRefunded:
 		return nil
 	case OrderStatusFailed, OrderStatusPaid, OrderStatusRecharging:
-		return s.executeFulfillment(ctx, o.ID)
+		return s.fulfillPaymentNotification(ctx, o)
 	default:
 		return nil
 	}
+}
+
+// Concurrent success callbacks can race between the PAID transition and the
+// fulfillment lease. Acknowledge duplicates only after confirming a live lease
+// or a durable outcome. Keep ordinary fulfillment errors retryable.
+func (s *PaymentService) fulfillPaymentNotification(ctx context.Context, order *dbent.PaymentOrder) error {
+	err := s.executeFulfillment(ctx, order.ID)
+	if err == nil || order.OrderType != payment.OrderTypeSubscription {
+		return err
+	}
+	if reason := infraerrors.Reason(err); reason == "CONFLICT" || reason == "INVALID_STATUS" {
+		current, lookupErr := s.entClient.PaymentOrder.Get(ctx, order.ID)
+		if lookupErr == nil && (current.Status == OrderStatusCompleted || psIsRefundStatus(current.Status) ||
+			(current.Status == OrderStatusRecharging && time.Since(current.UpdatedAt) < paymentFulfillmentLeaseDuration)) {
+			return nil
+		}
+	}
+	return err
 }
 
 func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) error {
@@ -321,17 +340,16 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	}
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	staleBefore := now.Add(-paymentFulfillmentLeaseDuration)
+	// Compare instants in Go and claim the exact observed version. A new
+	// owner changing the row between read and update cannot lose its lease.
+	eligible := paymentorder.StatusIn(OrderStatusPaid, OrderStatusFailed)
+	if o.Status == OrderStatusRecharging && !o.UpdatedAt.After(now.Add(-paymentFulfillmentLeaseDuration)) {
+		eligible = paymentorder.And(paymentorder.StatusEQ(OrderStatusRecharging), paymentorder.UpdatedAtEQ(o.UpdatedAt))
+	}
 	updated, err := s.entClient.PaymentOrder.Update().
 		Where(
-			paymentorder.IDEQ(o.ID),
-			paymentorder.Or(
-				paymentorder.StatusIn(OrderStatusPaid, OrderStatusFailed),
-				paymentorder.And(
-					paymentorder.StatusEQ(OrderStatusRecharging),
-					paymentorder.UpdatedAtLTE(staleBefore),
-				),
-			),
+			paymentorder.IDEQ(o.ID), eligible,
+			paymentorder.RefundRequestedAtIsNil(), paymentorder.RefundAtIsNil(),
 		).
 		SetStatus(OrderStatusRecharging).
 		SetUpdatedAt(now).
@@ -360,7 +378,7 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	if err != nil {
 		return nil, fmt.Errorf("reload acquired fulfillment lease: %w", err)
 	}
-	if claimed.Status != OrderStatusRecharging {
+	if claimed.Status != OrderStatusRecharging || !claimed.UpdatedAt.Equal(now) {
 		return nil, infraerrors.Conflict("CONFLICT", "fulfillment lease was lost")
 	}
 	return &paymentFulfillmentLease{version: claimed.UpdatedAt}, nil
@@ -583,8 +601,8 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	if o.Status != OrderStatusPaid && o.Status != OrderStatusFailed && o.Status != OrderStatusRecharging {
 		return infraerrors.BadRequest("INVALID_STATUS", "order cannot fulfill in status "+o.Status)
 	}
-	if o.SubscriptionGroupID == nil || o.SubscriptionDays == nil {
-		return infraerrors.BadRequest("INVALID_STATUS", "missing subscription info")
+	if o.OrderType != payment.OrderTypeSubscription {
+		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "order is not a subscription order")
 	}
 	lease, err := s.acquirePaymentFulfillmentLease(ctx, o)
 	if err != nil {
@@ -601,13 +619,17 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 }
 
 func (s *PaymentService) doSub(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
-	gid := *o.SubscriptionGroupID
-	days := *o.SubscriptionDays
-	g, err := s.groupRepo.GetByID(ctx, gid)
-	if err != nil || g.Status != payment.EntityStatusActive {
-		return fmt.Errorf("group %d no longer exists or inactive", gid)
+	g, err := s.subscriptionTarget(ctx, o)
+	if err != nil {
+		return fmt.Errorf("resolve subscription group: %w", err)
 	}
-	if err := s.ensurePaymentSubscriptionAssigned(ctx, o, gid, days); err != nil {
+	if !isActiveOpenAIGroup(g) {
+		return s.settleRetiredGroup(ctx, o, lease)
+	}
+	if o.SubscriptionDays == nil {
+		return infraerrors.BadRequest("INVALID_STATUS", "missing subscription validity")
+	}
+	if err := s.ensurePaymentSubscriptionAssigned(ctx, o, lease, g.ID, *o.SubscriptionDays); err != nil {
 		return err
 	}
 	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
@@ -616,7 +638,7 @@ func (s *PaymentService) doSub(ctx context.Context, o *dbent.PaymentOrder, lease
 	return s.markCompleted(ctx, o, lease, "SUBSCRIPTION_SUCCESS")
 }
 
-func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, o *dbent.PaymentOrder, groupID int64, days int) error {
+func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease, groupID int64, days int) error {
 	if s.subscriptionSvc == nil {
 		return errors.New("subscription service is unavailable")
 	}
@@ -629,6 +651,18 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 
 	txCtx := dbent.NewTxContext(ctx, tx)
 	txClient := tx.Client()
+	// A worker whose lease expired must not grant an entitlement while its
+	// successor is settling a retired-group payment.
+	locked := txClient.PaymentOrder.Query().Where(
+		paymentorder.IDEQ(o.ID), paymentorder.UpdatedAtEQ(lease.version),
+		paymentorder.StatusEQ(OrderStatusRecharging), paymentorder.RefundAtIsNil(), paymentorder.RefundRequestedAtIsNil(),
+	)
+	if paymentAuditDialect(txClient) == dialect.Postgres {
+		locked.ForUpdate()
+	}
+	if _, err := locked.OnlyID(txCtx); err != nil {
+		return fmt.Errorf("lock subscription fulfillment lease: %w", err)
+	}
 	alreadyAssigned, err := hasPaymentSubscriptionAssignmentAudit(txCtx, txClient, o.ID)
 	if err != nil {
 		return fmt.Errorf("check subscription assignment audit: %w", err)

@@ -129,11 +129,11 @@ type UsageLog struct {
 	// BillingMode 计费模式：token/image
 	BillingMode *string
 	// ServiceTier records the billable request tier, e.g. OpenAI "priority" / "flex"
-	// or Anthropic "fast".
+
 	ServiceTier *string
 	// ReasoningEffort is the effective effort recorded for this request after
 	// group policy rewriting and model-family remapping (e.g. max -> xhigh).
-	// OpenAI: "low" / "medium" / "high" / "xhigh"; Claude: "low" / "medium" / "high" / "max".
+	// OpenAI: "low" / "medium" / "high" / "xhigh".
 	// Nil means not provided / not applicable.
 	ReasoningEffort *string
 	// RequestedReasoningEffort is the client-requested effort before mapping.
@@ -205,7 +205,7 @@ type UsageLog struct {
 	ImageSizeBreakdown map[string]int
 	MediaType          *string
 
-	// 视频生成字段（Grok 视频按秒计费；video_count>0 的行不要求 image_size）
+	// 保留历史视频账单字段
 	VideoCount           int
 	VideoResolution      *string
 	VideoDurationSeconds *int

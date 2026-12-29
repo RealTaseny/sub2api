@@ -8,10 +8,8 @@ import (
 )
 
 func concurrentMappingReaderAccount() *Account {
-	return &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{
-		"model_mapping":              map[string]any{"public": "physical"},
-		credKeyHeaderOverrideEnabled: true,
-		credKeyHeaderOverrides:       map[string]any{"X-Lab": "test"},
+	return &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{
+		"model_mapping": map[string]any{"public": "physical"},
 	}}
 }
 
@@ -33,10 +31,6 @@ func TestConcurrentAccountMappingReaders(t *testing.T) {
 					for range 64 {
 						if got, ok := account.ResolveMappedModel("public"); !ok || got != "physical" {
 							t.Errorf("bad model mapping: %q", got)
-							return
-						}
-						if account.GetHeaderOverrides()["x-lab"] != "test" {
-							t.Error("lost header mapping")
 							return
 						}
 					}

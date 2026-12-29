@@ -6,10 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -53,6 +56,30 @@ func (w *lifecycleDisconnectedWriter) Write([]byte) (int, error) {
 	return 0, errors.New("client disconnected")
 }
 
+type lifecycleSIWCAccount struct {
+	service.AccountRepository
+	account *service.Account
+}
+
+func (r lifecycleSIWCAccount) GetByID(ctx context.Context, id int64) (*service.Account, error) {
+	return r.account, nil
+}
+
+type lifecycleTestEndpoint struct {
+	upstream service.HTTPUpstream
+	url      *url.URL
+}
+
+func (u lifecycleTestEndpoint) Do(req *http.Request, proxyURL string, accountID int64, concurrency int) (*http.Response, error) {
+	if req.URL.String() != "https://api.openai.com/v1/responses" || req.Header.Get("Authorization") != "Bearer test-token" {
+		return nil, errors.New("unexpected SIWC request")
+	}
+	req.URL.Host = u.url.Host
+	req.URL.Scheme = u.url.Scheme
+	req.Host = u.url.Host
+	return u.upstream.Do(req, proxyURL, accountID, concurrency)
+}
+
 // Exercise the real forwarding and RecordUsage services with the real HTTP
 // upstream. Only the persistence boundary is replaced: closing an attempt must
 // not cancel the detached stream before its final usage reaches billing.
@@ -88,28 +115,35 @@ func TestHTTPUpstreamForwardDrainsUsageAfterClientDisconnect(t *testing.T) {
 	upstream := NewHTTPUpstream(cfg)
 	usageRepo := &lifecycleUsageLogRepo{}
 	billingRepo := &lifecycleBillingRepo{}
-	svc := service.NewOpenAIGatewayService(
-		nil, usageRepo, billingRepo, nil, nil, nil, nil, cfg, nil, nil,
-		service.NewBillingService(cfg, nil), nil, nil, upstream,
-		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil,
-	)
+
+	endpoint, err := url.Parse(srv.URL)
+	require.NoError(t, err)
 	account := &service.Account{
-		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
-		Concurrency: 1,
-		Credentials: map[string]any{"base_url": srv.URL, "api_key": "test-key"},
+		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 1,
+		Credentials: map[string]any{"siwc_state": "ready", "_token_version": 1, "scope": openai.SIWCDirectScope,
+			"client_id": "issued", "subject": "user", "ext_agent_host_id": "host", "access_token": "test-token", "refresh_token": "refresh-token", "expires_at": time.Now().Add(time.Hour).Unix()},
 	}
-	body := []byte(`{"model":"gpt-5.1","stream":true,"input":"hello"}`)
+	accounts := lifecycleSIWCAccount{account: account}
+	svc := service.NewOpenAIGatewayService(
+		accounts, usageRepo, billingRepo, nil, nil, nil, nil, cfg, nil, nil,
+		service.NewBillingService(cfg, nil), nil, nil, lifecycleTestEndpoint{upstream, endpoint},
+		&service.DeferredService{}, service.NewOpenAITokenProvider(accounts, nil, nil), nil, nil, nil, nil, nil, nil,
+	)
+	body := []byte(`{"model":"gpt-5.4","stream":true,"input":"hello"}`)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(body))).WithContext(clientCtx)
 	c.Writer = &lifecycleDisconnectedWriter{ResponseWriter: c.Writer, disconnect: disconnect}
 
+	normalized, err := openai.NormalizeSIWCResponses(body, false)
+	require.NoError(t, err)
+	inference := &service.SIWCInference{SIWCRequest: normalized, Model: "gpt-5.4", MappedModel: "gpt-5.4", SessionID: "billing"}
 	type forwardResult struct {
 		result *service.OpenAIForwardResult
-		err    error
+		err    *openai.SIWCError
 	}
 	done := make(chan forwardResult, 1)
 	go func() {
-		result, err := svc.Forward(clientCtx, c, account, body)
+		result, err := svc.ForwardSIWC(c, account, inference)
 		done <- forwardResult{result, err}
 	}()
 	select {
@@ -122,7 +156,7 @@ func TestHTTPUpstreamForwardDrainsUsageAfterClientDisconnect(t *testing.T) {
 	release()
 	select {
 	case got := <-done:
-		require.NoError(t, got.err)
+		require.Nil(t, got.err)
 		require.NotNil(t, got.result)
 		require.Equal(t, 17, got.result.Usage.InputTokens)
 		require.Equal(t, 8, got.result.Usage.OutputTokens)

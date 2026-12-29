@@ -2,17 +2,16 @@ package service
 
 import (
 	"context"
-	"log/slog"
 	"maps"
 	"strings"
 )
 
 // PricingSource 定价来源标识
 const (
-	PricingSourceGroup    = "group"
-	PricingSourceChannel  = "channel"
-	PricingSourceLiteLLM  = "litellm"
-	PricingSourceFallback = "fallback"
+	PricingSourceGroup   = "group"
+	PricingSourceChannel = "channel"
+	PricingSourceLiteLLM = "litellm"
+	PricingSourceMissing = "missing"
 )
 
 // ResolvedPricing 统一定价解析结果
@@ -20,20 +19,20 @@ type ResolvedPricing struct {
 	// Mode 计费模式
 	Mode BillingMode
 
-	// Token 模式：基础定价（来自 LiteLLM 或 fallback）
+	// Token 模式：基础定价（模型价目表）
 	BasePricing *ModelPricing
 
 	// Token 模式：区间定价列表（如有，覆盖 BasePricing 中的对应字段）
 	Intervals []PricingInterval
 
-	// 按次/图片模式：分层定价
+	// 按次模式：分层定价
 	RequestTiers []PricingInterval
 
-	// 按次/图片模式：默认价格（未命中层级时使用）
+	// 按次模式：默认价格（未命中层级时使用）
 	DefaultPerRequestPrice float64
 
 	// 来源标识
-	Source string // "channel", "litellm", "fallback"
+	Source string // "group", "channel", "litellm", "missing"
 
 	// 是否支持缓存细分
 	SupportsCacheBreakdown bool
@@ -45,7 +44,7 @@ type ResolvedPricing struct {
 }
 
 // ModelPricingResolver 统一模型定价解析器。
-// 解析链：Group → Channel → LiteLLM → Fallback。
+// 解析链：分组 → 渠道 → 模型价目表。
 type ModelPricingResolver struct {
 	channelService *ChannelService
 	billingService *BillingService
@@ -66,66 +65,32 @@ type PricingInput struct {
 	Group   *Group
 }
 
-// Resolve 解析模型定价。
-// 1. 获取基础定价（LiteLLM → Fallback）
-// 2. 如果指定了 GroupID，查找渠道定价并覆盖
+// Resolve keeps configured group prices ahead of channel and catalog prices.
 func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) *ResolvedPricing {
-	longContextPricingEnabled := input.Group == nil || input.Group.LongContextPricingEnabled
-	if groupPricing := matchGroupModelPricing(input.Group, input.Model); groupPricing != nil {
-		// Group token cards only override the first-tier / flat rates.
-		// Long-context ladders come from official presets, gated by the checkbox.
-		if groupPricing.BillingMode == "" || groupPricing.BillingMode == BillingModeToken {
-			stripped := groupPricing.Clone()
-			stripped.Intervals = nil
-			groupPricing = &stripped
+	longContext := input.Group == nil || input.Group.LongContextPricingEnabled
+	if card := matchGroupModelPricing(input.Group, input.Model); card != nil {
+		// Group token cards override flat rates. Use the model's own context
+		// ladder when the group enables long-context pricing.
+		if card.BillingMode == "" || card.BillingMode == BillingModeToken {
+			card.Intervals = nil
 		}
-		resolved := r.resolveConfiguredPricing(groupPricing, input.Model, PricingSourceGroup)
-		resolved.longContextPricingEnabled = longContextPricingEnabled
+		resolved := r.resolveConfiguredPricing(card, input.Model, PricingSourceGroup)
+		resolved.longContextPricingEnabled = longContext
 		return resolved
 	}
-
-	var chPricing *ChannelModelPricing
-	if input.GroupID != nil && r.channelService != nil {
-		chPricing = r.lookupChannelPricingNormalized(ctx, *input.GroupID, input.Model)
-		if chPricing != nil {
-			mode := chPricing.BillingMode
-			if mode == "" {
-				mode = BillingModeToken
-			}
-			if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
-				resolved := &ResolvedPricing{
-					Mode:           mode,
-					Source:         PricingSourceChannel,
-					channelPricing: chPricing,
-				}
-				resolved.longContextPricingEnabled = longContextPricingEnabled
-				r.applyRequestTierOverrides(chPricing, resolved)
-				return resolved
-			}
+	if input.GroupID != nil {
+		if card := r.lookupChannelPricingNormalized(ctx, *input.GroupID, input.Model); card != nil {
+			resolved := r.resolveConfiguredPricing(card, input.Model, PricingSourceChannel)
+			resolved.longContextPricingEnabled = longContext
+			return resolved
 		}
 	}
-
-	// 1. 获取基础定价
-	basePricing, source := r.resolveBasePricing(input.Model)
-
-	resolved := &ResolvedPricing{
-		Mode:                   BillingModeToken,
-		BasePricing:            basePricing,
-		Source:                 source,
-		SupportsCacheBreakdown: basePricing != nil && basePricing.SupportsCacheBreakdown,
+	base, source := r.resolveBasePricing(input.Model)
+	return &ResolvedPricing{
+		Mode: BillingModeToken, BasePricing: base, Source: source,
+		SupportsCacheBreakdown:    base != nil && base.SupportsCacheBreakdown,
+		longContextPricingEnabled: longContext,
 	}
-	resolved.longContextPricingEnabled = longContextPricingEnabled
-
-	// 2. 如果有 GroupID，尝试渠道覆盖
-	if chPricing != nil {
-		resolved.Source = PricingSourceChannel
-		resolved.channelPricing = chPricing
-		r.applyTokenOverrides(chPricing, resolved)
-	} else if input.GroupID != nil && r.channelService != nil {
-		r.applyChannelOverrides(ctx, *input.GroupID, input.Model, resolved)
-	}
-
-	return resolved
 }
 
 func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPricing, model, source string) *ResolvedPricing {
@@ -134,7 +99,7 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		mode = BillingModeToken
 	}
 	resolved := &ResolvedPricing{Mode: mode, Source: source, channelPricing: config}
-	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+	if mode == BillingModePerRequest {
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
 	}
@@ -144,35 +109,14 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 	return resolved
 }
 
-// normalizePricingModelNameForLookup 返回模型名的第二级查价备选：剥掉最后一个
-// ":tag" 后缀（如 "deepseek-v4-flash:0731" → "deepseek-v4-flash"）。ok=false 表示
-// 没有可用备选（不含 ":"、":" 在首/末位或剥后为空）。
-//
-// 只作字面名 miss 后的第二级 fallback，调用方必须先完成字面查找；严禁把本函数
-// 接入 normalizeChannelPricingModelName 之类的 cache key 归一化——bedrock 的
-// canonical key（如 us.anthropic.claude-sonnet-4-5-20250929-v1:0）本身含 ":0"，
-// 字面名与剥 tag 名塌缩成同一 cache key 会静默互覆渠道定价。
-func normalizePricingModelNameForLookup(model string) (string, bool) {
-	trimmed := strings.TrimSpace(model)
-	idx := strings.LastIndex(trimmed, ":")
-	if idx <= 0 || idx == len(trimmed)-1 {
-		return "", false
-	}
-	return trimmed[:idx], true
-}
-
 func matchGroupModelPricing(group *Group, model string) *ChannelModelPricing {
-	if group == nil {
+	if group == nil || len(group.ModelPricing) == 0 {
 		return nil
 	}
-	if cp := matchGroupModelPricingOnce(group, model); cp != nil {
-		return cp
-	}
-	// 字面名（含 ":tag"）未命中时按剥 tag 名再跑一轮。通配 "prefix*" 本就能
-	// 前缀命中带 tag 名，仅 exact 需要补；字面优先，配置名本身带 tag（如
-	// bedrock 的 "-v1:0"）时字面即命中，不会走到这里。
-	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		return matchGroupModelPricingOnce(group, stripped)
+	for _, name := range pricingModelNames(model) {
+		if card := matchGroupModelPricingOnce(group, name); card != nil {
+			return card
+		}
 	}
 	return nil
 }
@@ -182,6 +126,9 @@ func matchGroupModelPricingOnce(group *Group, model string) *ChannelModelPricing
 	var wildcard *ChannelModelPricing
 	for i := range group.ModelPricing {
 		entry := &group.ModelPricing[i]
+		if (entry.Platform != "" && entry.Platform != PlatformOpenAI) || !entry.BillingMode.IsValid() {
+			continue
+		}
 		for _, pattern := range entry.Models {
 			normalized := normalizeChannelPricingModelName(pattern)
 			if normalized == model {
@@ -197,73 +144,25 @@ func matchGroupModelPricingOnce(group *Group, model string) *ChannelModelPricing
 	return wildcard
 }
 
-// resolveBasePricing 从 LiteLLM 或 Fallback 获取基础定价
 func (r *ModelPricingResolver) resolveBasePricing(model string) (*ModelPricing, string) {
 	pricing, err := r.billingService.GetModelPricing(model)
 	if err != nil {
-		slog.Debug("failed to get model pricing from LiteLLM, using fallback",
-			"model", model, "error", err)
-		return nil, PricingSourceFallback
+		return nil, PricingSourceMissing
 	}
 	return pricing, PricingSourceLiteLLM
 }
 
-// lookupChannelPricingNormalized 查找渠道定价：先用字面模型名做精确/通配匹配，
-// 未命中时用与官方兜底价一致的归一化模型名再查一次。
-//
-// 官方兜底价对 OpenAI/Codex 族会把 gpt-5.6-luna-high 这类变体名归一化到基名
-// （billing_service.go 的 normalizeKnownOpenAICodexModel 分支），而渠道定价此前
-// 只认字面名。两者不对称导致：管理员只配基名、请求模型带 effort 后缀时，渠道定价
-// 未命中而官方兜底命中，计费候选循环首个成功即返回，渠道定价永远轮不到（issue #5256）。
-//
-// 字面名优先，保证管理员对具体变体的显式配价不被基名覆盖；非 OpenAI 模型
-// normalizeKnownOpenAICodexModel 返回空串，此处天然 no-op。
-//
-// 重试顺序钉死为：字面 → Codex 归一 → 剥 ":tag"。Codex 归一是官方兜底价已
-// 承认的变体名形状，优先级高于剥 tag；剥 tag 只作最后一级（ollama 的
-// /v1/models 返回名可带 tag，如 deepseek-v4-flash:0731）。字面命中时绝不剥：
-// bedrock canonical key（us.anthropic.…-v1:0）本身含 ":0"，字面第一步即返回。
+// A price for a specific spelling takes precedence over an OpenAI alias.
 func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Context, groupID int64, model string) *ChannelModelPricing {
 	if r.channelService == nil {
 		return nil
 	}
-	if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, model); pricing != nil {
-		return pricing
-	}
-	// 第二级：OpenAI/Codex 归一重试（issue #5256，行为不变）。
-	normalized := normalizeKnownOpenAICodexModel(model)
-	if normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, normalized); pricing != nil {
+	for _, name := range pricingModelNames(model) {
+		if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, name); pricing != nil {
 			return pricing
 		}
 	}
-	// 第三级：剥 ":tag" 重试（剥后名必与字面名不同，无需再去重）。
-	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		return r.channelService.GetChannelModelPricing(ctx, groupID, stripped)
-	}
 	return nil
-}
-
-// applyChannelOverrides 应用渠道定价覆盖
-func (r *ModelPricingResolver) applyChannelOverrides(ctx context.Context, groupID int64, model string, resolved *ResolvedPricing) {
-	chPricing := r.lookupChannelPricingNormalized(ctx, groupID, model)
-	if chPricing == nil {
-		return
-	}
-
-	resolved.Source = PricingSourceChannel
-	resolved.channelPricing = chPricing
-	resolved.Mode = chPricing.BillingMode
-	if resolved.Mode == "" {
-		resolved.Mode = BillingModeToken
-	}
-
-	switch resolved.Mode {
-	case BillingModeToken:
-		r.applyTokenOverrides(chPricing, resolved)
-	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
-		r.applyRequestTierOverrides(chPricing, resolved)
-	}
 }
 
 func channelModelPricingHasTopLevelTokenRate(chPricing *ChannelModelPricing) bool {
@@ -313,7 +212,7 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 		}
 		resolved.BasePricing = &ModelPricing{}
 	} else {
-		// 防止修改 fallbackPrices 中的共享指针
+		// 保留基础价卡，渠道覆写只作用于当前请求。
 		cloned := *resolved.BasePricing
 		resolved.BasePricing = &cloned
 	}
@@ -350,7 +249,7 @@ func applyChannelImagePriceOverrides(chPricing *ChannelModelPricing, pricing *Mo
 	}
 }
 
-// applyRequestTierOverrides 应用按次/图片模式的渠道覆盖
+// applyRequestTierOverrides 应用按次模式的渠道覆盖
 func (r *ModelPricingResolver) applyRequestTierOverrides(chPricing *ChannelModelPricing, resolved *ResolvedPricing) {
 	resolved.RequestTiers = filterValidIntervals(chPricing.Intervals)
 	if chPricing.PerRequestPrice != nil {
@@ -465,16 +364,6 @@ func intervalToModelPricing(iv *PricingInterval, base *ModelPricing, chPricing *
 	// 区间不携带图片价，沿用渠道级配置；渠道留空时保留基础价里的目录图片价。
 	applyChannelImagePriceOverrides(chPricing, pricing)
 	return pricing
-}
-
-// GetRequestTierPrice 根据层级标签获取按次价格
-func (r *ModelPricingResolver) GetRequestTierPrice(resolved *ResolvedPricing, tierLabel string) float64 {
-	for _, tier := range resolved.RequestTiers {
-		if tier.TierLabel == tierLabel && tier.PerRequestPrice != nil {
-			return *tier.PerRequestPrice
-		}
-	}
-	return 0
 }
 
 // GetRequestTierPriceByContext 根据 context token 数获取按次价格

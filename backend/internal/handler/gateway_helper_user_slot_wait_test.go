@@ -12,7 +12,7 @@ import (
 
 func TestAcquireUserSlotForAPIKeyWithWait_ImmediateAcquireSkipsWaitQueue(t *testing.T) {
 	cache := &helperConcurrencyCacheStub{userSeq: []bool{true}}
-	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second)
+	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache))
 
 	release, err := helper.AcquireUserSlotForAPIKeyWithWait(context.Background(), 7, 3, 42, time.Second)
 	require.NoError(t, err)
@@ -32,7 +32,7 @@ func TestAcquireUserSlotForAPIKeyWithWait_WaitsForFreedSlot(t *testing.T) {
 		userSeq:     []bool{false, false, true},
 		waitAllowed: true,
 	}
-	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second)
+	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache))
 
 	release, err := helper.AcquireUserSlotForAPIKeyWithWait(context.Background(), 7, 3, 42, 2*time.Second)
 	require.NoError(t, err)
@@ -51,7 +51,7 @@ func TestAcquireUserSlotForAPIKeyWithWait_WaitsForFreedSlot(t *testing.T) {
 
 func TestAcquireUserSlotForAPIKeyWithWait_TimesOut(t *testing.T) {
 	cache := &helperConcurrencyCacheStub{waitAllowed: true}
-	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second)
+	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache))
 
 	start := time.Now()
 	release, err := helper.AcquireUserSlotForAPIKeyWithWait(context.Background(), 7, 3, 42, 250*time.Millisecond)
@@ -70,7 +70,7 @@ func TestAcquireUserSlotForAPIKeyWithWait_TimesOut(t *testing.T) {
 
 func TestAcquireUserSlotForAPIKeyWithWait_QueueFull(t *testing.T) {
 	cache := &helperConcurrencyCacheStub{waitAllowed: false}
-	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second)
+	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache))
 
 	release, err := helper.AcquireUserSlotForAPIKeyWithWait(context.Background(), 7, 3, 42, time.Second)
 	require.Nil(t, release)
@@ -85,7 +85,7 @@ func TestAcquireUserSlotForAPIKeyWithWait_QueueFull(t *testing.T) {
 
 func TestAcquireUserSlotForAPIKeyWithWait_StopsWhenContextEnds(t *testing.T) {
 	cache := &helperConcurrencyCacheStub{waitAllowed: true}
-	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second)
+	helper := NewConcurrencyHelper(service.NewConcurrencyService(cache))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(150*time.Millisecond, cancel)

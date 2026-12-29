@@ -5,21 +5,9 @@ import (
 	"maps"
 	"strings"
 	"time"
-
-	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
 
-const (
-	modelRateLimitsKey                 = "model_rate_limits"
-	antigravityGeminiModelRateLimitKey = "antigravity:gemini"
-	antigravityArgonModelRateLimitKey  = "antigravity:gemini:argon"
-	openAIImageGenerationRateLimitKey  = "openai:image_generation"
-	openAICodexSparkRateLimitReason    = "openai_codex_spark_rate_limit"
-	// anthropicFableRateLimitKey 是 Anthropic 7d_oi（Fable 专属 7d 窗口）限流的
-	// 家族级 scope：命中后所有 Fable 变体（含 [1m] 等后缀）都不再调度到该账号。
-	anthropicFableRateLimitKey = "claude-fable-5"
-)
+const modelRateLimitsKey = "model_rate_limits"
 
 // isRateLimitActiveForKey 检查指定 key 的限流是否生效
 func (a *Account) isRateLimitActiveForKey(key string) bool {
@@ -72,8 +60,6 @@ const (
 	// modelRateLimitDiagnosticTempUnschedReason 是模型级临时停调规则写入的结构化
 	// reason；规则匹配到的上游文案不进入诊断。
 	modelRateLimitDiagnosticTempUnschedReason = "temp_unschedulable"
-	// modelRateLimitDiagnosticThresholdReason 是账号调度阈值自动暂停写入的 JSON reason。
-	modelRateLimitDiagnosticThresholdReason = "account_scheduling_threshold"
 )
 
 // modelRateLimitDiagnostic 描述当前生效的模型级冷却来源，仅用于选号失败诊断，
@@ -110,27 +96,7 @@ func (a *Account) activeModelRateLimitDiagnostic(ctx context.Context, requestedM
 	return best, found
 }
 
-// modelRateLimitDiagnosticReasonPrefixes 列出会写入模型级冷却的既有 reason。
-// 诊断只透传这些受控值（必要时截掉后缀），避免把上游响应文案带进日志。
-var modelRateLimitDiagnosticReasonPrefixes = []string{
-	upstreamModelNotFoundReason,
-	upstreamModelNotFound401Reason,
-	upstreamCodexPlanGatedModelReason,
-	openAICodexSparkRateLimitReason,
-	openAIImageRateLimitReason,
-	openAIImageCapabilityLossReason,
-	openAIImagesBalanceRateLimitReason,
-	anthropicFableWindowReason,
-	anthropicFableCreditsRequiredReason,
-	clinePassLimitReason,
-	clinePassUnavailableReason,
-	clineSpendLimitReason,
-	clineInferenceCapReason,
-	clineFreeModelLimitReason,
-	clineCreditsReason,
-	commandCodeSpendLimitReason,
-	bedrockThrottlingReason,
-}
+var modelRateLimitDiagnosticReasonPrefixes = []string{"openai_rate_limited", "model_not_found"}
 
 // normalizeModelRateLimitDiagnosticReason 把持久化 reason 收敛到受控集合：
 // 已知 reason 原样保留，结构化规则原因归类，其余（含历史空值）归为 other。
@@ -145,140 +111,20 @@ func normalizeModelRateLimitDiagnosticReason(raw string) string {
 		}
 	}
 	if strings.HasPrefix(raw, "{") {
-		if IsAccountSchedulingThresholdReason(raw) {
-			return modelRateLimitDiagnosticThresholdReason
-		}
 		return modelRateLimitDiagnosticTempUnschedReason
 	}
 	return modelRateLimitDiagnosticOtherReason
 }
 
 func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedModel string) []string {
-	if a == nil {
+	if a == nil || strings.TrimSpace(requestedModel) == "" {
 		return nil
 	}
-
-	modelKey := a.GetMappedModel(requestedModel)
-	if a.Platform == PlatformAntigravity {
-		modelKey = resolveFinalAntigravityModelKey(ctx, a, requestedModel)
-	}
-	modelKey = strings.TrimSpace(modelKey)
-	if modelKey == "" {
-		return nil
-	}
-
-	keys := []string{modelKey}
-	switch a.Platform {
-	case PlatformAntigravity:
-		return antigravityModelRateLimitKeys(a, modelKey)
-	case PlatformOpenAI:
-		// Cooldowns written by Responses forwarding use the model sent upstream.
-		// Keep the mapped key for cooldowns already stored under that name.
-		if limits, _ := a.Extra[modelRateLimitsKey].(map[string]any); len(limits) > 0 {
-			upstreamModel := canonicalOpenAIAccountSchedulingModel(a, requestedModel)
-			if upstreamModel != "" && upstreamModel != modelKey {
-				keys = append(keys, upstreamModel)
-			}
-		}
-		if openAIImageGenerationRateLimitApplies(ctx, requestedModel, modelKey) && modelKey != openAIImageGenerationRateLimitKey {
-			keys = append(keys, openAIImageGenerationRateLimitKey)
-		}
-	case PlatformAnthropic:
-		if isAnthropicFableModel(modelKey) && modelKey != anthropicFableRateLimitKey {
-			keys = append(keys, anthropicFableRateLimitKey)
-		}
-	case PlatformCline:
-		if walletKey := clineWalletRateLimitKey(modelKey); walletKey != "" {
-			keys = append(keys, walletKey)
-		}
-	}
-	return keys
-}
-
-// isAnthropicFableModel 判断是否为 Fable 模型家族（claude-fable-5、claude-fable-5[1m] 等变体）
-func isAnthropicFableModel(model string) bool {
-	return strings.Contains(strings.ToLower(model), "fable")
-}
-
-func openAIImageGenerationRateLimitApplies(ctx context.Context, requestedModel, modelKey string) bool {
-	if isOpenAIImageGenerationModel(requestedModel) || isOpenAIImageGenerationModel(modelKey) {
-		return true
-	}
-	return OpenAIImageGenerationIntentFromContext(ctx)
-}
-
-func WithOpenAIImageGenerationIntent(ctx context.Context) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return context.WithValue(ctx, ctxkey.OpenAIImageGenerationIntent, true)
-}
-
-func OpenAIImageGenerationIntentFromContext(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	enabled, ok := ctx.Value(ctxkey.OpenAIImageGenerationIntent).(bool)
-	return ok && enabled
-}
-
-// WithOpenAIImagesEndpoint 标记请求从 /v1/images/* 专用生图端点入站。
-func WithOpenAIImagesEndpoint(ctx context.Context) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return context.WithValue(ctx, ctxkey.OpenAIImagesEndpoint, true)
-}
-
-// OpenAIImagesEndpointFromContext 报告请求是否来自 /v1/images/*。
-func OpenAIImagesEndpointFromContext(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	enabled, ok := ctx.Value(ctxkey.OpenAIImagesEndpoint).(bool)
-	return ok && enabled
-}
-
-func resolveFinalAntigravityModelKey(ctx context.Context, account *Account, requestedModel string) string {
-	modelKey := mapAntigravityModel(account, requestedModel)
-	if modelKey == "" {
-		return ""
-	}
-	// thinking 会影响 Antigravity 最终模型名（例如 claude-sonnet-4-5 -> claude-sonnet-4-5-thinking）
-	if enabled, ok := ThinkingEnabledFromContext(ctx); ok {
-		modelKey = applyThinkingModelSuffix(modelKey, enabled)
-	}
-	return modelKey
-}
-
-func isAntigravityGeminiModel(model string) bool {
-	return strings.HasPrefix(normalizeAntigravityModelName(model), "gemini-")
-}
-
-func antigravityModelRateLimitKeys(account *Account, model string) []string {
-	model = strings.TrimSpace(model)
+	model := strings.TrimSpace(a.GetMappedModel(requestedModel))
 	if model == "" {
 		return nil
 	}
-	keys := []string{model}
-	if isAntigravityGeminiModel(model) && !isAntigravityGeminiImageModel(model) && model != antigravityGeminiModelRateLimitKey {
-		familyKey := antigravityGeminiModelRateLimitKey
-		// Pro has a separate Argon quota pool. Ultra and unknown plans retain
-		// the shared Gemini scope; Argon variants still cool down together.
-		if account != nil && strings.EqualFold(strings.TrimSpace(antigravity.TierIDToPlanType(account.GetCredential("plan_type"))), "Pro") {
-			normalized := normalizeAntigravityModelName(model)
-			if normalized == "gemini-4-argon" || strings.HasPrefix(normalized, "gemini-4-argon-") {
-				familyKey = antigravityArgonModelRateLimitKey
-			}
-		}
-		keys = append(keys, familyKey)
-	}
-	return keys
-}
-
-func isAntigravityGeminiImageModel(model string) bool {
-	normalized := normalizeAntigravityModelName(model)
-	return strings.HasPrefix(normalized, "gemini-") && strings.Contains(normalized, "-image")
+	return []string{model}
 }
 
 func (a *Account) modelRateLimitResetAt(scope string) *time.Time {

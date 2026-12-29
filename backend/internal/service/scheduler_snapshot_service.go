@@ -220,7 +220,10 @@ func (s *SchedulerSnapshotService) Stop() {
 }
 
 func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
-	useMixed := (platform == PlatformAnthropic || platform == PlatformGemini) && !hasForcePlatform
+	if platform != PlatformOpenAI {
+		return nil, false, fmt.Errorf("unsupported platform %q", platform)
+	}
+	useMixed := false
 	mode := s.resolveMode(platform, hasForcePlatform)
 	bucket := s.bucketFor(groupID, platform, mode)
 	if err := ctx.Err(); err != nil {
@@ -403,9 +406,6 @@ func (s *SchedulerSnapshotService) GetGroupByID(ctx context.Context, groupID int
 }
 
 // GetGroupByIDLite 获取分组配置但不加载账号计数聚合。
-// 利润门只需要平台、倍率、利润与高峰字段，GetByID 附带的那条账号计数聚合
-// 查询纯属浪费——composite / 模型路由 / fallback 每次装门都要付一次，WS 更是
-// 每个 turn 一次，且发生在「是否启用利润控制」判定之前。
 func (s *SchedulerSnapshotService) GetGroupByIDLite(ctx context.Context, groupID int64) (*Group, error) {
 	if s.groupRepo == nil {
 		return nil, nil
@@ -704,17 +704,7 @@ func (s *SchedulerSnapshotService) handleBulkAccountEvent(ctx context.Context, p
 			continue
 		}
 		accountGroupIDs := s.normalizeGroupIDs(account.GroupIDs)
-		switch {
-		case account.Platform != PlatformAntigravity && isConcreteRequestPlatform(account.Platform):
-			addPlatformGroups(account.Platform, accountGroupIDs)
-		case account.Platform == PlatformAntigravity:
-			// 批量更新可能刚关闭 mixed_scheduling，仍需清理两个兼容平台的旧快照。
-			addPlatformGroups(PlatformAntigravity, accountGroupIDs)
-			addPlatformGroups(PlatformAnthropic, accountGroupIDs)
-			addPlatformGroups(PlatformGemini, accountGroupIDs)
-		default:
-			return s.rebuildByGroupIDs(ctx, rebuildGroupIDs, "account_bulk_change", seen)
-		}
+		addPlatformGroups(PlatformOpenAI, accountGroupIDs)
 	}
 
 	// payload 携带更新前的组；只扩散到本事件实际涉及的平台，避免平台间交叉重建。
@@ -913,16 +903,13 @@ func (s *SchedulerSnapshotService) rebuildByAccount(ctx context.Context, account
 	}
 
 	buckets := s.bucketsForPlatform(account.Platform, groupIDs, seen)
-	if account.Platform == PlatformAntigravity && account.IsMixedSchedulingEnabled() {
-		buckets = append(buckets, s.bucketsForPlatform(PlatformAnthropic, groupIDs, seen)...)
-		buckets = append(buckets, s.bucketsForPlatform(PlatformGemini, groupIDs, seen)...)
-	}
+
 	return s.rebuildBuckets(ctx, buckets, reason)
 }
 
 // schedulerSnapshotPlatforms 返回需要维护调度快照的全部具体平台（平台清单）。
 func schedulerSnapshotPlatforms() []string {
-	return domain.CompositePrecedencePlatformIDs()
+	return domain.ConcretePlatformIDs()
 }
 
 // 生命周期辅助函数有意排除 group0；full rebuild 构造 group0 canonical 集时必须显式调用 canonical helper。
@@ -933,16 +920,7 @@ func schedulerBucketsForGroup(groupID int64) []SchedulerBucket {
 	return schedulerCanonicalBuckets(groupID)
 }
 
-func schedulerCanonicalBucketCount() int {
-	count := 0
-	for _, platform := range schedulerSnapshotPlatforms() {
-		count += 2
-		if platform == PlatformAnthropic || platform == PlatformGemini {
-			count++
-		}
-	}
-	return count
-}
+func schedulerCanonicalBucketCount() int { return 2 }
 
 func schedulerCanonicalBuckets(groupID int64) []SchedulerBucket {
 	platforms := schedulerSnapshotPlatforms()
@@ -952,9 +930,7 @@ func schedulerCanonicalBuckets(groupID int64) []SchedulerBucket {
 			SchedulerBucket{GroupID: groupID, Platform: platform, Mode: SchedulerModeSingle},
 			SchedulerBucket{GroupID: groupID, Platform: platform, Mode: SchedulerModeForced},
 		)
-		if platform == PlatformAnthropic || platform == PlatformGemini {
-			buckets = append(buckets, SchedulerBucket{GroupID: groupID, Platform: platform, Mode: SchedulerModeMixed})
-		}
+
 	}
 	return buckets
 }
@@ -990,9 +966,7 @@ func (s *SchedulerSnapshotService) bucketsForPlatform(platform string, groupIDs 
 		}
 		buckets = append(buckets, SchedulerBucket{GroupID: gid, Platform: platform, Mode: SchedulerModeSingle})
 		buckets = append(buckets, SchedulerBucket{GroupID: gid, Platform: platform, Mode: SchedulerModeForced})
-		if platform == PlatformAnthropic || platform == PlatformGemini {
-			buckets = append(buckets, SchedulerBucket{GroupID: gid, Platform: platform, Mode: SchedulerModeMixed})
-		}
+
 	}
 	return buckets
 }
@@ -1562,32 +1536,18 @@ func (s *SchedulerSnapshotService) shouldLogOutboxLagWarning(active bool) bool {
 	return shouldLog
 }
 
-func (s *SchedulerSnapshotService) loadAccountsFromDB(ctx context.Context, bucket SchedulerBucket, useMixed bool) ([]Account, error) {
+func (s *SchedulerSnapshotService) loadAccountsFromDB(ctx context.Context, bucket SchedulerBucket, _ bool) ([]Account, error) {
 	if s.accountRepo == nil {
 		return nil, ErrSchedulerCacheNotReady
+	}
+	if bucket.Platform != PlatformOpenAI {
+		return nil, fmt.Errorf("unsupported account platform")
 	}
 	var groupID *int64
 	if !s.cfg.UsesSharedSimpleModePool() && bucket.GroupID > 0 {
 		groupID = &bucket.GroupID
 	}
-	platforms := []string{bucket.Platform}
-	if useMixed {
-		platforms = append(platforms, PlatformAntigravity)
-	}
-	// Cache the configured pool, as model availability does. Time-based blocks
-	// must be checked on each read so expiry needs no write or outbox event.
-	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, groupID, platforms, s.cfg.UsesSharedSimpleModePool())
-	if err != nil || !useMixed {
-		return accounts, err
-	}
-	filtered := make([]Account, 0, len(accounts))
-	for _, acc := range accounts {
-		if acc.Platform == PlatformAntigravity && !acc.IsMixedSchedulingEnabled() {
-			continue
-		}
-		filtered = append(filtered, acc)
-	}
-	return filtered, nil
+	return s.accountRepo.ListModelAvailabilityCandidates(ctx, groupID, []string{PlatformOpenAI}, s.cfg.UsesSharedSimpleModePool())
 }
 
 func (s *SchedulerSnapshotService) loadAccountsForRebuild(
@@ -1661,9 +1621,7 @@ func (s *SchedulerSnapshotService) resolveMode(platform string, hasForcePlatform
 	if hasForcePlatform {
 		return SchedulerModeForced
 	}
-	if platform == PlatformAnthropic || platform == PlatformGemini {
-		return SchedulerModeMixed
-	}
+
 	return SchedulerModeSingle
 }
 

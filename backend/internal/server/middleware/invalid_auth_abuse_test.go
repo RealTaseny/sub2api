@@ -37,12 +37,12 @@ func TestAPIKeyAuthInvalidAbuseReturns429BeforeRepository(t *testing.T) {
 	var reason IngressRejectReason
 	r.Use(func(c *gin.Context) { c.Next(); reason, _ = GetIngressRejectReason(c) })
 	r.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(svc, nil, cfg)))
-	r.POST("/v1/messages", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.POST("/v1/responses", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	requests := []*http.Request{
-		httpRequest(t, "/v1/messages", "", ""),
-		httpRequest(t, "/v1/messages", "Basic malformed", ""),
-		httpRequest(t, "/v1/messages", "", "random-invalid-key"),
+		httpRequest(t, "/v1/responses", "", ""),
+		httpRequest(t, "/v1/responses", "Basic malformed", ""),
+		httpRequest(t, "/v1/responses", "", "random-invalid-key"),
 	}
 	for _, req := range requests {
 		w := httptest.NewRecorder()
@@ -51,46 +51,12 @@ func TestAPIKeyAuthInvalidAbuseReturns429BeforeRepository(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httpRequest(t, "/v1/messages", "", "another-random-key"))
+	r.ServeHTTP(w, httpRequest(t, "/v1/responses", "", "another-random-key"))
 	require.Equal(t, http.StatusTooManyRequests, w.Code)
 	require.Equal(t, "60", w.Header().Get("Retry-After"))
-	require.Contains(t, w.Body.String(), "INVALID_AUTH_RATE_LIMITED")
+	require.Contains(t, w.Body.String(), "invalid_auth_rate_limited")
 	require.Equal(t, IngressRejectInvalidAuthRateLimited, reason)
 	require.Equal(t, 1, repoCalls, "rate-limited request must not reach the repository")
-}
-
-func TestGoogleAPIKeyAuthInvalidAbuseReturnsProtocol429(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	repoCalls := 0
-	repo := fakeAPIKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) {
-		repoCalls++
-		return nil, service.ErrAPIKeyNotFound
-	}}
-	cfg := invalidAuthAbuseTestConfig(2)
-	svc := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
-	r := gin.New()
-	var reason IngressRejectReason
-	r.Use(func(c *gin.Context) { c.Next(); reason, _ = GetIngressRejectReason(c) })
-	r.Use(APIKeyAuthGoogle(svc, cfg))
-	r.POST("/v1beta/models/test:generateContent", func(c *gin.Context) { c.Status(http.StatusOK) })
-	for _, key := range []string{"random-1", "random-2"} {
-		w := httptest.NewRecorder()
-		req := httpRequest(t, "/v1beta/models/test:generateContent", "", key)
-		req.Header.Del("x-api-key")
-		req.Header.Set("x-goog-api-key", key)
-		r.ServeHTTP(w, req)
-		require.Equal(t, http.StatusUnauthorized, w.Code)
-	}
-	w := httptest.NewRecorder()
-	req := httpRequest(t, "/v1beta/models/test:generateContent", "", "random-3")
-	req.Header.Del("x-api-key")
-	req.Header.Set("x-goog-api-key", "random-3")
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusTooManyRequests, w.Code)
-	require.Equal(t, "60", w.Header().Get("Retry-After"))
-	require.Contains(t, w.Body.String(), "RESOURCE_EXHAUSTED")
-	require.Equal(t, IngressRejectInvalidAuthRateLimited, reason)
-	require.Equal(t, 2, repoCalls)
 }
 
 func TestInvalidAuthAbuseDoesNotCountValidOrOperationalFailures(t *testing.T) {
@@ -122,7 +88,7 @@ func TestInvalidAuthAbuseDoesNotCountValidOrOperationalFailures(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	req := httpRequest(t, "/t", "", "")
-	req.Header.Set("x-goog-api-key", "valid-key")
+	req.Header.Set("Authorization", "Bearer valid-key")
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, uint64(1), svc.InvalidAuthAbuseHealth().Recorded)

@@ -174,3 +174,18 @@ func openAICyberTranscriptItemIsModelGenerated(item gjson.Result) bool {
 		return false
 	}
 }
+
+func normalizeCompatSeedJSON(v json.RawMessage) string {
+	if len(v) == 0 {
+		return ""
+	}
+	var tmp any
+	if err := decodeOpenAIJSONUseNumber(v, &tmp); err != nil {
+		return string(v)
+	}
+	out, err := json.Marshal(tmp)
+	if err != nil {
+		return string(v)
+	}
+	return string(out)
+}

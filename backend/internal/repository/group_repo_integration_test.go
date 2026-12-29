@@ -56,7 +56,7 @@ func TestModerationConfigWriteRejectsGroupDeletedAfterValidation(t *testing.T) {
 	client := testEntClient(t)
 	repo := newGroupRepositoryWithSQL(client, integrationDB)
 	settings := &settingRepository{client: client}
-	group := &service.Group{Name: "moderation-concurrent-delete", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	group := &service.Group{Name: "moderation-concurrent-delete", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 	require.NoError(t, repo.Create(ctx, group))
 	t.Cleanup(func() { _, _ = integrationDB.ExecContext(ctx, "DELETE FROM groups WHERE id=$1", group.ID) })
 	key := service.SettingKeyContentModerationConfig
@@ -105,7 +105,7 @@ func TestModerationConfigWriteRejectsGroupDeletedAfterValidation(t *testing.T) {
 func (s *GroupRepoSuite) TestCreate() {
 	group := &service.Group{
 		Name:             "test-create",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -128,7 +128,6 @@ func (s *GroupRepoSuite) TestCreateFromSourcePreservesPriorityAndFiltersIneligib
 		RateMultiplier:   1,
 		Status:           service.StatusActive,
 		SubscriptionType: service.SubscriptionTypeStandard,
-		RequireOAuthOnly: true,
 	}
 	s.Require().NoError(s.repo.Create(s.ctx, source))
 
@@ -148,7 +147,7 @@ func (s *GroupRepoSuite) TestCreateFromSourcePreservesPriorityAndFiltersIneligib
 		return id
 	}
 	oauthID := insertAccount("duplicate-oauth", service.AccountTypeOAuth, false)
-	apiKeyID := insertAccount("duplicate-apikey", service.AccountTypeAPIKey, false)
+	apiKeyID := insertAccount("duplicate-apikey", "apikey", false)
 	deletedID := insertAccount("duplicate-deleted", service.AccountTypeOAuth, true)
 	for _, binding := range []struct {
 		accountID int64
@@ -170,7 +169,6 @@ func (s *GroupRepoSuite) TestCreateFromSourcePreservesPriorityAndFiltersIneligib
 		RateMultiplier:       source.RateMultiplier,
 		Status:               "inactive",
 		SubscriptionType:     source.SubscriptionType,
-		RequireOAuthOnly:     true,
 		DuplicateOperationID: strings.Repeat("a", 64),
 	}
 	s.Require().NoError(s.repo.CreateFromSource(s.ctx, duplicate, source.ID))
@@ -215,7 +213,7 @@ func (s *GroupRepoSuite) TestGetByID_NotFound() {
 func (s *GroupRepoSuite) TestGetByIDLite_DoesNotUseAccountCount() {
 	group := &service.Group{
 		Name:             "lite-group",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -235,7 +233,7 @@ func (s *GroupRepoSuite) TestGetByIDLite_DoesNotUseAccountCount() {
 func (s *GroupRepoSuite) TestUpdate() {
 	group := &service.Group{
 		Name:             "original",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -255,7 +253,7 @@ func (s *GroupRepoSuite) TestUpdate() {
 func (s *GroupRepoSuite) TestI18n_RoundTrip() {
 	group := &service.Group{
 		Name:             "i18n-roundtrip",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		Status:           service.StatusActive,
 		SubscriptionType: service.SubscriptionTypeStandard,
@@ -284,7 +282,7 @@ func (s *GroupRepoSuite) TestI18n_RoundTrip() {
 
 	plain := &service.Group{
 		Name:             "i18n-default",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		Status:           service.StatusActive,
 		SubscriptionType: service.SubscriptionTypeStandard,
@@ -294,37 +292,10 @@ func (s *GroupRepoSuite) TestI18n_RoundTrip() {
 	s.Require().Equal("{}", stored)
 }
 
-func (s *GroupRepoSuite) TestGetByID_PreservesMessagesDispatchModelConfig() {
-	group := &service.Group{
-		Name:                  "openai-dispatch",
-		Platform:              service.PlatformOpenAI,
-		RateMultiplier:        1.0,
-		IsExclusive:           false,
-		Status:                service.StatusActive,
-		SubscriptionType:      service.SubscriptionTypeStandard,
-		AllowMessagesDispatch: true,
-		DefaultMappedModel:    "gpt-5.4",
-		MessagesDispatchModelConfig: service.OpenAIMessagesDispatchModelConfig{
-			OpusMappedModel:   "gpt-5.4",
-			SonnetMappedModel: "gpt-5.3-codex",
-			HaikuMappedModel:  "gpt-5.4-mini",
-			ExactModelMappings: map[string]string{
-				"claude-sonnet-4.5": "gpt-5.4-nano",
-			},
-		},
-	}
-
-	s.Require().NoError(s.repo.Create(s.ctx, group))
-
-	got, err := s.repo.GetByID(s.ctx, group.ID)
-	s.Require().NoError(err)
-	s.Require().Equal(group.MessagesDispatchModelConfig, got.MessagesDispatchModelConfig)
-}
-
 func (s *GroupRepoSuite) TestDelete() {
 	group := &service.Group{
 		Name:             "to-delete",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -341,12 +312,12 @@ func (s *GroupRepoSuite) TestDelete() {
 }
 
 func (s *GroupRepoSuite) TestDeleteCascadeIfEmptyRejectsGroupWithNonDeletedAccount() {
-	group := &service.Group{Name: "guarded-non-empty", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	group := &service.Group{Name: "guarded-non-empty", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 	s.Require().NoError(s.repo.Create(s.ctx, group))
 	var accountID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"guarded-account", service.PlatformAnthropic, service.AccountTypeOAuth}, &accountID))
+		[]any{"guarded-account", service.PlatformOpenAI, service.AccountTypeOAuth}, &accountID))
 	_, err := s.tx.ExecContext(s.ctx, "INSERT INTO account_groups (account_id, group_id, priority, created_at) VALUES ($1, $2, 1, NOW())", accountID, group.ID)
 	s.Require().NoError(err)
 
@@ -366,7 +337,7 @@ func (s *GroupRepoSuite) TestDeleteCascadeIfEmptyRejectsGroupWithNonDeletedAccou
 }
 
 func (s *GroupRepoSuite) TestDeleteCascadeIfEmptyDeletesEmptyGroup() {
-	group := &service.Group{Name: "guarded-empty", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	group := &service.Group{Name: "guarded-empty", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 	s.Require().NoError(s.repo.Create(s.ctx, group))
 
 	_, err := s.repo.DeleteCascadeIfEmpty(s.ctx, group.ID)
@@ -379,8 +350,8 @@ func (s *GroupRepoSuite) TestDeleteCascadeRemovesOnlySelectedModerationGroup() {
 	for _, guarded := range []bool{false, true} {
 		name := map[bool]string{false: "normal", true: "guarded"}[guarded]
 		s.Run(name, func() {
-			deleted := &service.Group{Name: "moderation-deleted-" + name, Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
-			kept := &service.Group{Name: "moderation-kept-" + name, Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+			deleted := &service.Group{Name: "moderation-deleted-" + name, Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+			kept := &service.Group{Name: "moderation-kept-" + name, Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 			s.Require().NoError(s.repo.Create(s.ctx, deleted))
 			s.Require().NoError(s.repo.Create(s.ctx, kept))
 			config := map[string]any{"group_ids": []int64{kept.ID, deleted.ID}, "all_groups": false, "mode": "observe"}
@@ -427,7 +398,7 @@ func (s *GroupRepoSuite) TestDeleteCascadePreservesMalformedModerationConfig() {
 	for _, guarded := range []bool{false, true} {
 		name := map[bool]string{false: "normal", true: "guarded"}[guarded]
 		s.Run(name, func() {
-			group := &service.Group{Name: "malformed-moderation-" + name, Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+			group := &service.Group{Name: "malformed-moderation-" + name, Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 			s.Require().NoError(s.repo.Create(s.ctx, group))
 			const malformed = `{"group_ids":[oops]}`
 			s.Require().NoError(NewSettingRepository(s.tx.Client()).Set(s.ctx, service.SettingKeyContentModerationConfig, malformed))
@@ -446,12 +417,12 @@ func (s *GroupRepoSuite) TestDeleteCascadePreservesMalformedModerationConfig() {
 }
 
 func (s *GroupRepoSuite) TestDeleteCascadeIfEmptyIgnoresBindingsToSoftDeletedAccounts() {
-	group := &service.Group{Name: "guarded-soft-deleted-account", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	group := &service.Group{Name: "guarded-soft-deleted-account", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 	s.Require().NoError(s.repo.Create(s.ctx, group))
 	var accountID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type, deleted_at) VALUES ($1, $2, $3, NOW()) RETURNING id",
-		[]any{"guarded-deleted-account", service.PlatformAnthropic, service.AccountTypeOAuth}, &accountID))
+		[]any{"guarded-deleted-account", service.PlatformOpenAI, service.AccountTypeOAuth}, &accountID))
 	_, err := s.tx.ExecContext(s.ctx, "INSERT INTO account_groups (account_id, group_id, priority, created_at) VALUES ($1, $2, 1, NOW())", accountID, group.ID)
 	s.Require().NoError(err)
 
@@ -468,10 +439,10 @@ func TestBindAccountsToGroupWaitingBehindGuardedDeleteCannotCommit(t *testing.T)
 	var groupID, accountID int64
 	require.NoError(t, scanSingleRow(ctx, integrationDB,
 		"INSERT INTO groups (name, platform, rate_multiplier, status, subscription_type) VALUES ($1, $2, 1, $3, $4) RETURNING id",
-		[]any{"guarded-delete-bind-race", service.PlatformAnthropic, service.StatusActive, service.SubscriptionTypeStandard}, &groupID))
+		[]any{"guarded-delete-bind-race", service.PlatformOpenAI, service.StatusActive, service.SubscriptionTypeStandard}, &groupID))
 	require.NoError(t, scanSingleRow(ctx, integrationDB,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"guarded-delete-bind-race-account", service.PlatformAnthropic, service.AccountTypeOAuth}, &accountID))
+		[]any{"guarded-delete-bind-race-account", service.PlatformOpenAI, service.AccountTypeOAuth}, &accountID))
 	t.Cleanup(func() {
 		_, _ = integrationDB.ExecContext(context.Background(), "DELETE FROM account_groups WHERE group_id = $1 OR account_id = $2", groupID, accountID)
 		_, _ = integrationDB.ExecContext(context.Background(), "DELETE FROM accounts WHERE id = $1", accountID)
@@ -521,7 +492,7 @@ func (s *GroupRepoSuite) TestList() {
 
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -529,7 +500,7 @@ func (s *GroupRepoSuite) TestList() {
 	}))
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g2",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -555,7 +526,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Platform() {
 
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         "retired",
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -582,7 +553,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Platform() {
 func (s *GroupRepoSuite) TestListWithFilters_Status() {
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -590,7 +561,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Status() {
 	}))
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g2",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusDisabled,
@@ -606,7 +577,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Status() {
 func (s *GroupRepoSuite) TestListWithFilters_IsExclusive() {
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -614,7 +585,7 @@ func (s *GroupRepoSuite) TestListWithFilters_IsExclusive() {
 	}))
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g2",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      true,
 		Status:           service.StatusActive,
@@ -652,7 +623,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Search() {
 	newGroup := func(name string) *service.Group {
 		return &service.Group{
 			Name:             name,
-			Platform:         service.PlatformAnthropic,
+			Platform:         service.PlatformOpenAI,
 			RateMultiplier:   1.0,
 			IsExclusive:      false,
 			Status:           service.StatusActive,
@@ -736,7 +707,7 @@ func (s *GroupRepoSuite) TestListWithFilters_Search() {
 func (s *GroupRepoSuite) TestUpdateSortOrders_BatchCaseWhen() {
 	g1 := &service.Group{
 		Name:             "sort-g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -744,7 +715,7 @@ func (s *GroupRepoSuite) TestUpdateSortOrders_BatchCaseWhen() {
 	}
 	g2 := &service.Group{
 		Name:             "sort-g2",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -752,7 +723,7 @@ func (s *GroupRepoSuite) TestUpdateSortOrders_BatchCaseWhen() {
 	}
 	g3 := &service.Group{
 		Name:             "sort-g3",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -784,7 +755,7 @@ func (s *GroupRepoSuite) TestUpdateSortOrders_BatchCaseWhen() {
 func (s *GroupRepoSuite) TestUpdateSortOrders_MissingGroupNoPartialUpdate() {
 	g1 := &service.Group{
 		Name:             "sort-no-partial",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -811,7 +782,7 @@ func (s *GroupRepoSuite) TestUpdateSortOrders_MissingGroupNoPartialUpdate() {
 func (s *GroupRepoSuite) TestListWithFilters_AccountCount() {
 	g1 := &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -819,7 +790,7 @@ func (s *GroupRepoSuite) TestListWithFilters_AccountCount() {
 	}
 	g2 := &service.Group{
 		Name:             "g2",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      true,
 		Status:           service.StatusActive,
@@ -833,7 +804,7 @@ func (s *GroupRepoSuite) TestListWithFilters_AccountCount() {
 		s.ctx,
 		s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"acc1", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc1", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&accountID,
 	))
 	_, err := s.tx.ExecContext(s.ctx, "INSERT INTO account_groups (account_id, group_id, priority, created_at) VALUES ($1, $2, $3, NOW())", accountID, g1.ID, 1)
@@ -842,7 +813,7 @@ func (s *GroupRepoSuite) TestListWithFilters_AccountCount() {
 	s.Require().NoError(err)
 
 	isExclusive := true
-	groups, page, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.PlatformAnthropic, service.StatusActive, "", &isExclusive)
+	groups, page, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.PlatformOpenAI, service.StatusActive, "", &isExclusive)
 	s.Require().NoError(err, "ListWithFilters")
 	s.Require().Equal(int64(1), page.Total)
 	s.Require().Len(groups, 1)
@@ -858,7 +829,7 @@ func (s *GroupRepoSuite) TestListActive() {
 
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "active1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -866,7 +837,7 @@ func (s *GroupRepoSuite) TestListActive() {
 	}))
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "inactive1",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusDisabled,
@@ -889,8 +860,8 @@ func (s *GroupRepoSuite) TestListActive() {
 
 func (s *GroupRepoSuite) TestListBindableWithFiltersAppliesFilterBeforePagination() {
 	for _, g := range []*service.Group{
-		{Name: "bindable-a", Platform: service.PlatformAnthropic, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
-		{Name: "composite-hidden", Platform: service.PlatformComposite, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
+		{Name: "bindable-a", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
+		{Name: "bindable-retired", Platform: "retired", RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
 		{Name: "bindable-b", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard},
 	} {
 		s.Require().NoError(s.repo.Create(s.ctx, g))
@@ -900,20 +871,12 @@ func (s *GroupRepoSuite) TestListBindableWithFiltersAppliesFilterBeforePaginatio
 	s.Require().NoError(err)
 	s.Require().Equal(int64(2), page.Total)
 	s.Require().Len(groups, 1)
-	s.Require().NotEqual(service.PlatformComposite, groups[0].Platform)
+	s.Require().NotEqual("retired", groups[0].Platform)
 }
 
 func (s *GroupRepoSuite) TestListActiveByPlatform() {
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g1",
-		Platform:         service.PlatformAnthropic,
-		RateMultiplier:   1.0,
-		IsExclusive:      false,
-		Status:           service.StatusActive,
-		SubscriptionType: service.SubscriptionTypeStandard,
-	}))
-	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
-		Name:             "g2",
 		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
@@ -921,17 +884,28 @@ func (s *GroupRepoSuite) TestListActiveByPlatform() {
 		SubscriptionType: service.SubscriptionTypeStandard,
 	}))
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
+		Name:             "g2",
+		Platform:         "retired",
+		RateMultiplier:   1.0,
+		IsExclusive:      false,
+		Status:           service.StatusActive,
+		SubscriptionType: service.SubscriptionTypeStandard,
+	}))
+	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "g3",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusDisabled,
 		SubscriptionType: service.SubscriptionTypeStandard,
 	}))
 
-	groups, err := s.repo.ListActiveByPlatform(s.ctx, service.PlatformAnthropic)
+	groups, err := s.repo.ListActiveByPlatform(s.ctx, service.PlatformOpenAI)
 	s.Require().NoError(err, "ListActiveByPlatform")
-	// 1 default anthropic group + 1 test active anthropic group = 2 total
+	unsupported, err := s.repo.ListActiveByPlatform(s.ctx, "retired")
+	s.Require().NoError(err)
+	s.Require().Empty(unsupported)
+	// 1 default openai group + 1 test active openai group = 2 total
 	s.Require().Len(groups, 2)
 	// Verify our test group is in the results
 	var found bool
@@ -949,7 +923,7 @@ func (s *GroupRepoSuite) TestListActiveByPlatform() {
 func (s *GroupRepoSuite) TestExistsByName() {
 	s.Require().NoError(s.repo.Create(s.ctx, &service.Group{
 		Name:             "existing-group",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -970,7 +944,7 @@ func (s *GroupRepoSuite) TestExistsByName() {
 func (s *GroupRepoSuite) TestGetAccountCount() {
 	group := &service.Group{
 		Name:             "g-count",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -983,7 +957,7 @@ func (s *GroupRepoSuite) TestGetAccountCount() {
 		s.ctx,
 		s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"a1", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"a1", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&a1,
 	))
 	var a2 int64
@@ -991,7 +965,7 @@ func (s *GroupRepoSuite) TestGetAccountCount() {
 		s.ctx,
 		s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"a2", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"a2", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&a2,
 	))
 
@@ -1008,7 +982,7 @@ func (s *GroupRepoSuite) TestGetAccountCount() {
 func (s *GroupRepoSuite) TestGetAccountCount_Empty() {
 	group := &service.Group{
 		Name:             "g-empty",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1027,7 +1001,7 @@ func (s *GroupRepoSuite) TestGetAccountCount_Empty() {
 func (s *GroupRepoSuite) TestListWithFilters_ActiveAccountCount_LessThanTotal() {
 	g := &service.Group{
 		Name:             "g-mixed-status",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1040,7 +1014,7 @@ func (s *GroupRepoSuite) TestListWithFilters_ActiveAccountCount_LessThanTotal() 
 		s.Require().NoError(scanSingleRow(
 			s.ctx, s.tx,
 			"INSERT INTO accounts (name, platform, type, status, schedulable) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-			[]any{name, service.PlatformAnthropic, service.AccountTypeOAuth, status, schedulable},
+			[]any{name, service.PlatformOpenAI, service.AccountTypeOAuth, status, schedulable},
 			&id,
 		))
 		return id
@@ -1063,7 +1037,7 @@ func (s *GroupRepoSuite) TestListWithFilters_ActiveAccountCount_LessThanTotal() 
 	isExclusive := false
 	groups, _, err := s.repo.ListWithFilters(s.ctx,
 		pagination.PaginationParams{Page: 1, PageSize: 100},
-		service.PlatformAnthropic, service.StatusActive, "", &isExclusive)
+		service.PlatformOpenAI, service.StatusActive, "", &isExclusive)
 	s.Require().NoError(err)
 
 	var found *service.Group
@@ -1090,7 +1064,7 @@ func (s *GroupRepoSuite) TestListWithFilters_ActiveAccountCount_LessThanTotal() 
 func (s *GroupRepoSuite) TestListWithFilters_RateLimitedAccountCount() {
 	g := &service.Group{
 		Name:             "g-rate-limited",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1101,31 +1075,31 @@ func (s *GroupRepoSuite) TestListWithFilters_RateLimitedAccountCount() {
 	var normalID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"acc-normal", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-normal", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&normalID))
 
 	var rateLimitedID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type, rate_limit_reset_at) VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour') RETURNING id",
-		[]any{"acc-rate-limited", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-rate-limited", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&rateLimitedID))
 
 	var overloadedID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type, overload_until) VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour') RETURNING id",
-		[]any{"acc-overloaded", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-overloaded", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&overloadedID))
 
 	var tempUnschedulableID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type, temp_unschedulable_until) VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour') RETURNING id",
-		[]any{"acc-temp-unschedulable", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-temp-unschedulable", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&tempUnschedulableID))
 
 	var expiredID int64
 	s.Require().NoError(scanSingleRow(s.ctx, s.tx,
 		"INSERT INTO accounts (name, platform, type, expires_at, auto_pause_on_expired) VALUES ($1, $2, $3, NOW() - INTERVAL '1 hour', TRUE) RETURNING id",
-		[]any{"acc-expired", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-expired", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&expiredID))
 
 	_, err := s.tx.ExecContext(s.ctx,
@@ -1152,7 +1126,7 @@ func (s *GroupRepoSuite) TestListWithFilters_RateLimitedAccountCount() {
 	isExclusive := false
 	groups, _, err := s.repo.ListWithFilters(s.ctx,
 		pagination.PaginationParams{Page: 1, PageSize: 100},
-		service.PlatformAnthropic, service.StatusActive, "", &isExclusive)
+		service.PlatformOpenAI, service.StatusActive, "", &isExclusive)
 	s.Require().NoError(err)
 
 	var found *service.Group
@@ -1184,7 +1158,7 @@ func (s *GroupRepoSuite) TestListWithFilters_RateLimitedAccountCount() {
 func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID() {
 	g := &service.Group{
 		Name:             "g-del",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1196,7 +1170,7 @@ func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID() {
 		s.ctx,
 		s.tx,
 		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-		[]any{"acc-del", service.PlatformAnthropic, service.AccountTypeOAuth},
+		[]any{"acc-del", service.PlatformOpenAI, service.AccountTypeOAuth},
 		&accountID,
 	))
 	_, err := s.tx.ExecContext(s.ctx, "INSERT INTO account_groups (account_id, group_id, priority, created_at) VALUES ($1, $2, $3, NOW())", accountID, g.ID, 1)
@@ -1214,7 +1188,7 @@ func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID() {
 func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID_MultipleAccounts() {
 	g := &service.Group{
 		Name:             "g-multi",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1228,7 +1202,7 @@ func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID_MultipleAccounts() {
 			s.ctx,
 			s.tx,
 			"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
-			[]any{name, service.PlatformAnthropic, service.AccountTypeOAuth},
+			[]any{name, service.PlatformOpenAI, service.AccountTypeOAuth},
 			&id,
 		))
 		return id
@@ -1256,7 +1230,7 @@ func (s *GroupRepoSuite) TestDeleteAccountGroupsByGroupID_MultipleAccounts() {
 func (s *GroupRepoSuite) TestDelete_SoftDelete_NotVisibleInList() {
 	group := &service.Group{
 		Name:             "to-soft-delete",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,
@@ -1287,7 +1261,7 @@ func (s *GroupRepoSuite) TestDelete_SoftDelete_NotVisibleInList() {
 func (s *GroupRepoSuite) TestDelete_SoftDeletedGroup_lockForUpdate() {
 	group := &service.Group{
 		Name:             "lock-soft-delete",
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.PlatformOpenAI,
 		RateMultiplier:   1.0,
 		IsExclusive:      false,
 		Status:           service.StatusActive,

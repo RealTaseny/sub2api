@@ -512,7 +512,7 @@ func TestFinalizeOAuthEmailAccount_SnapshotsPlatformQuotaDefaults(t *testing.T) 
 		map[string]string{
 			SettingKeyRegistrationEnabled:   "true",
 			SettingKeyEmailVerifyEnabled:    "true",
-			SettingKeyDefaultPlatformQuotas: `{"anthropic": {"daily": 5.5}}`,
+			SettingKeyDefaultPlatformQuotas: `{"openai": {"daily": 5.5}}`,
 		},
 		&emailCacheStub{},
 		quotaRepo,
@@ -540,15 +540,15 @@ func TestFinalizeOAuthEmailAccount_SnapshotsPlatformQuotaDefaults(t *testing.T) 
 
 	records := quotaRepo.bulkInsertCalls[0]
 	require.Len(t, records, 1, "only platforms with a configured limit get a row")
-	var anthropicRecord *UserPlatformQuotaRecord
+	var openaiRecord *UserPlatformQuotaRecord
 	for i := range records {
-		if records[i].Platform == "anthropic" {
-			anthropicRecord = &records[i]
+		if records[i].Platform == "openai" {
+			openaiRecord = &records[i]
 			break
 		}
 	}
-	require.NotNil(t, anthropicRecord, "expected anthropic platform record")
-	require.Equal(t, int64(99), anthropicRecord.UserID)
-	require.NotNil(t, anthropicRecord.DailyLimitUSD)
-	require.InDelta(t, 5.5, *anthropicRecord.DailyLimitUSD, 0.0001)
+	require.NotNil(t, openaiRecord, "expected openai platform record")
+	require.Equal(t, int64(99), openaiRecord.UserID)
+	require.NotNil(t, openaiRecord.DailyLimitUSD)
+	require.InDelta(t, 5.5, *openaiRecord.DailyLimitUSD, 0.0001)
 }

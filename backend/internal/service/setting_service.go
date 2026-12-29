@@ -5,90 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"golang.org/x/sync/singleflight"
-	"sync"
 )
-
-const (
-	GrokDefaultBaseURLModeAPI     = "api"
-	GrokDefaultBaseURLModeUSEast1 = "us-east-1"
-	GrokDefaultBaseURLModeUSWest2 = "us-west-2"
-	GrokDefaultBaseURLModeEUWest1 = "eu-west-1"
-	GrokDefaultBaseURLModeCLI     = "cli"
-)
-
-func normalizeGrokDefaultBaseURLMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case GrokDefaultBaseURLModeAPI:
-		return GrokDefaultBaseURLModeAPI
-	case GrokDefaultBaseURLModeUSEast1:
-		return GrokDefaultBaseURLModeUSEast1
-	case GrokDefaultBaseURLModeUSWest2:
-		return GrokDefaultBaseURLModeUSWest2
-	case GrokDefaultBaseURLModeEUWest1:
-		return GrokDefaultBaseURLModeEUWest1
-	case GrokDefaultBaseURLModeCLI:
-		return GrokDefaultBaseURLModeCLI
-	default:
-		return GrokDefaultBaseURLModeCLI
-	}
-}
-
-func GrokBaseURLForMode(mode string) string {
-	switch normalizeGrokDefaultBaseURLMode(mode) {
-	case GrokDefaultBaseURLModeAPI:
-		return xai.DefaultBaseURL
-	case GrokDefaultBaseURLModeUSEast1:
-		return xai.DefaultUSEast1BaseURL
-	case GrokDefaultBaseURLModeUSWest2:
-		return xai.DefaultUSWest2BaseURL
-	case GrokDefaultBaseURLModeEUWest1:
-		return xai.DefaultEUWest1BaseURL
-	default:
-		return xai.DefaultCLIBaseURL
-	}
-}
-
-func (s *SettingService) GetGrokDefaultBaseURLMode(ctx context.Context) string {
-	if s == nil || s.settingRepo == nil {
-		return GrokDefaultBaseURLModeCLI
-	}
-	dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gatewayForwardingDBTimeout)
-	defer cancel()
-	raw, err := s.settingRepo.GetValue(dbCtx, SettingKeyGrokDefaultBaseURLMode)
-	if err != nil {
-		return GrokDefaultBaseURLModeCLI
-	}
-	return normalizeGrokDefaultBaseURLMode(raw)
-}
-
-func (s *SettingService) GetGrokDefaultBaseURL(ctx context.Context) string {
-	return GrokBaseURLForMode(s.GetGrokDefaultBaseURLMode(ctx))
-}
-
-func (s *SettingService) ResolveGrokBaseURL(ctx context.Context, account *Account) string {
-	def := xai.DefaultCLIBaseURL
-	if s != nil {
-		def = s.GetGrokDefaultBaseURL(ctx)
-	}
-	if account == nil {
-		return def
-	}
-	return account.GetGrokBaseURLOr(def)
-}
 
 var (
 	ErrRegistrationDisabled   = infraerrors.Forbidden("REGISTRATION_DISABLED", "registration is currently disabled")
 	ErrSettingNotFound        = infraerrors.NotFound("SETTING_NOT_FOUND", "setting not found")
 	ErrDefaultSubGroupInvalid = infraerrors.BadRequest(
 		"DEFAULT_SUBSCRIPTION_GROUP_INVALID",
-		"default subscription group must exist and be subscription type",
+		"default subscription group must be an active OpenAI subscription group",
 	)
 	ErrDefaultSubGroupDuplicate = infraerrors.BadRequest(
 		"DEFAULT_SUBSCRIPTION_GROUP_DUPLICATE",
@@ -111,31 +41,16 @@ type DefaultSubscriptionGroupReader interface {
 	GetByID(ctx context.Context, id int64) (*Group, error)
 }
 
-// WebSearchManagerBuilder creates a websearch.Manager from config (injected by infra layer).
-// proxyURLs maps proxy ID to resolved URL for provider-level proxy support.
-type WebSearchManagerBuilder func(cfg *WebSearchEmulationConfig, proxyURLs map[int64]string)
-
 // SettingService 系统设置服务
 type SettingService struct {
-	scopedAdminKeyRepo          ScopedAdminKeyRepository
-	settingRepo                 SettingRepository
-	defaultSubGroupReader       DefaultSubscriptionGroupReader
-	proxyRepo                   ProxyRepository // for resolving websearch provider proxy URLs
-	cfg                         *config.Config
-	onUpdate                    func() // Callback when settings are updated (for cache invalidation)
-	version                     string // Application version
-	webSearchManagerBuilder     WebSearchManagerBuilder
-	antigravityUAVersionCache   atomic.Value // *cachedAntigravityUserAgentVersion
-	antigravityUAVersionSF      singleflight.Group
-	openAICodexUACache          atomic.Value // *cachedOpenAICodexUserAgent
-	openAICodexUASF             singleflight.Group
-	openAICodexVersionCache     atomic.Value // *cachedOpenAICodexClientVersion
-	openAICodexVersionSF        singleflight.Group
-	claudeCodeVersionCache      atomic.Value // *cachedClaudeCodeClientVersion
-	claudeCodeVersionSF         singleflight.Group
-	codexRestrictionPolicyCache atomic.Value // *cachedCodexRestrictionPolicy
-	codexRestrictionPolicySF    singleflight.Group
-
+	scopedAdminKeyRepo            ScopedAdminKeyRepository
+	settingRepo                   SettingRepository
+	defaultSubGroupReader         DefaultSubscriptionGroupReader
+	cfg                           *config.Config
+	onUpdate                      func() // Callback when settings are updated (for cache invalidation)
+	version                       string // Application version
+	siwcRuntimeMu                 sync.Mutex
+	siwcRuntime                   atomic.Pointer[siwcRuntimeSettings]
 	cyberSessionBlockRuntimeMu    sync.Mutex
 	cyberSessionBlockRuntimeCache atomic.Value // *cachedCyberSessionBlockRuntime
 	cyberSessionBlockRuntimeSF    singleflight.Group
@@ -152,16 +67,6 @@ type SettingService struct {
 	registrationEmailBlacklistMu    sync.Mutex
 	registrationEmailBlacklistCache atomic.Value
 	registrationEmailBlacklistSF    singleflight.Group
-
-	// openAIQuotaAutoPauseSettingsCache holds the most recently observed quota auto-pause
-	// settings. GetOpenAIQuotaAutoPauseSettings reads this atomic.Value on the request hot
-	// path without ever blocking on the DB; when the cached entry expires, a background
-	// goroutine refreshes it via openAIQuotaAutoPauseSettingsSF (stale-while-revalidate).
-	// This per-service field also gives tests natural isolation — each SettingService
-	// instance owns its own cache, no shared package-level state.
-	openAIQuotaAutoPauseSettingsCache atomic.Value // *cachedOpenAIQuotaAutoPauseSettings
-	openAIQuotaAutoPauseSettingsSF    singleflight.Group
-	openAIAPIKeyHealthBreakerCache    atomic.Value // *cachedOpenAIAPIKeyHealthBreakerSettings
 
 	channelMonitorRuntimeListenersMu sync.Mutex
 	channelMonitorRuntimeListeners   []func()
@@ -309,11 +214,6 @@ func NewSettingService(settingRepo SettingRepository, cfg *config.Config) *Setti
 // SetDefaultSubscriptionGroupReader injects an optional group reader for default subscription validation.
 func (s *SettingService) SetDefaultSubscriptionGroupReader(reader DefaultSubscriptionGroupReader) {
 	s.defaultSubGroupReader = reader
-}
-
-// SetProxyRepository injects a proxy repo for resolving websearch provider proxy URLs.
-func (s *SettingService) SetProxyRepository(repo ProxyRepository) {
-	s.proxyRepo = repo
 }
 
 func (s *SettingService) LoadForwardedClientIPSettings(ctx context.Context) error {

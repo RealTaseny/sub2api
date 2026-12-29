@@ -67,9 +67,9 @@ func TestBuildUpstreamTransport_LongStreamH2_EnablesPingHealthCheck(t *testing.T
 	requireHTTP2Configured(t, tr, "long_stream_h2 必须显式配置 http2 以启用 ReadIdleTimeout")
 }
 
-// 默认、Grok 和显式 H1 模式不应主动启用 HTTP/2 保活，避免影响其他平台的传输策略。
+// 默认和显式 H1 模式不应主动启用 HTTP/2 保活，避免影响其他平台的传输策略。
 func TestBuildUpstreamTransport_NonHTTP2_NotEagerlyConfigured(t *testing.T) {
-	for _, mode := range []string{upstreamProtocolModeDefault, upstreamProtocolModeGrok, upstreamProtocolModeOpenAIH1, upstreamProtocolModeOpenAIH1Fallback} {
+	for _, mode := range []string{upstreamProtocolModeDefault, upstreamProtocolModeOpenAIH1, upstreamProtocolModeOpenAIH1Fallback} {
 		t.Run(mode, func(t *testing.T) {
 			tr, err := buildUpstreamTransport(http2KeepAliveTestPoolSettings(), nil, mode)
 			require.NoError(t, err)
@@ -94,7 +94,6 @@ func TestBuildUpstreamTransport_NegotiatesExpectedProtocol(t *testing.T) {
 		{upstreamProtocolModeOpenAIH2, 2},
 		{upstreamProtocolModeLongStreamH2, 2},
 		{upstreamProtocolModeDefault, 1},
-		{upstreamProtocolModeGrok, 1},
 		{upstreamProtocolModeOpenAIH1, 1},
 		{upstreamProtocolModeOpenAIH1Fallback, 1},
 	} {

@@ -22,11 +22,6 @@ func RegisterCommonRoutes(r *gin.Engine) {
 	r.GET("/health", healthHandler)
 	r.HEAD("/health", healthHandler)
 
-	// Claude Code 遥测日志（忽略，直接返回200）
-	r.POST("/api/event_logging/batch", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-
 	// Setup status endpoint (always returns needs_setup: false in normal mode)
 	// This is used by the frontend to detect when the service has restarted after setup
 	r.GET("/setup/status", func(c *gin.Context) {

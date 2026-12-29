@@ -334,7 +334,7 @@ func TestGwRefundRejectsAlipayMerchantIdentitySnapshotMismatch(t *testing.T) {
 	inst, err := client.PaymentProviderInstance.Create().
 		SetProviderKey(payment.TypeAlipay).
 		SetName("alipay-refund-mismatch-instance").
-		SetConfig(encryptWebhookProviderConfig(t, map[string]string{
+		SetConfig(webhookProviderConfigJSON(t, map[string]string{
 			"appId":      "runtime-alipay-app",
 			"privateKey": "runtime-private-key",
 		})).
@@ -819,4 +819,44 @@ type refundQueryProviderTestDouble struct {
 func (p *refundQueryProviderTestDouble) QueryRefund(_ context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
 	p.lastQuery = req
 	return p.refundResponse, nil
+}
+
+func TestPendingRefundUsesOriginalCurrencyAndEntitlement(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		retired     bool
+		usd         float64
+		wantGateway string
+	}{
+		{"full", false, 9.99, "73.22"},
+		{"partial", false, 3.33, "24.41"},
+		{"retired", true, 9.99, "73.22"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			client := newPaymentConfigServiceTestClient(t)
+			o := createPendingRefundOrderForTest(t, ctx, client, "fx-"+tc.name)
+			update := client.PaymentOrder.UpdateOne(o).SetAmount(9.99).SetPayAmount(73.22).SetRefundAmount(tc.usd).
+				SetProviderSnapshot(map[string]any{"provider_instance_id": *o.ProviderInstanceID, "provider_key": payment.TypeStripe, "currency": "CNY"})
+			if tc.retired {
+				update.SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(7).SetSubscriptionDays(30).
+					SetRefundAmount(73.22).SetRefundRequestedBy(retiredGroupRefund)
+			}
+			require.NoError(t, update.Exec(ctx))
+			status := payment.ProviderStatusPending
+			if tc.retired {
+				status = payment.ProviderStatusSuccess
+			}
+			provider := &refundQueryProviderTestDouble{refundResponse: &payment.RefundResponse{RefundID: "rf_test", Status: status}}
+			restore := replacePaymentProviderFactoryForTest(t, provider)
+			defer restore()
+			svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}}
+			result, err := svc.QueryAndFinalizeRefund(ctx, o.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantGateway, provider.lastQuery.Amount)
+			require.Equal(t, tc.retired, result.Success)
+			require.Zero(t, result.SubDaysDeducted)
+			require.Zero(t, result.BalanceDeducted)
+		})
+	}
 }

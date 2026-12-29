@@ -145,19 +145,6 @@ func newTestService(rules []*model.ErrorPassthroughRule) *ErrorPassthroughServic
 	return svc
 }
 
-func TestMatchRuleDoesNotUseCompositeAccountSelectionRulesForUpstream(t *testing.T) {
-	dedicated := &model.ErrorPassthroughRule{
-		ID: 1, Enabled: true, ErrorCodes: []int{503}, MatchMode: model.MatchModeAny,
-		Keywords: []string{"composite_no_available_accounts"},
-	}
-	upstream := &model.ErrorPassthroughRule{
-		ID: 2, Enabled: true, ErrorCodes: []int{503}, MatchMode: model.MatchModeAll,
-	}
-	svc := newTestService([]*model.ErrorPassthroughRule{dedicated, upstream})
-	require.Same(t, upstream, svc.MatchRule(PlatformZhipu, 503, []byte("upstream overloaded")))
-}
-
-// newCachedRuleForTest 从 model.ErrorPassthroughRule 创建 cachedPassthroughRule（测试用）
 func newCachedRuleForTest(rule *model.ErrorPassthroughRule) *cachedPassthroughRule {
 	cr := &cachedPassthroughRule{ErrorPassthroughRule: rule}
 	if len(rule.Keywords) > 0 {
@@ -393,7 +380,7 @@ func TestPlatformMatches(t *testing.T) {
 		{
 			name:            "空平台列表匹配所有",
 			rulePlatforms:   []string{},
-			requestPlatform: "anthropic",
+			requestPlatform: "openai",
 			expected:        true,
 		},
 		{
@@ -403,27 +390,27 @@ func TestPlatformMatches(t *testing.T) {
 			expected:        true,
 		},
 		{
-			name:            "精确匹配 anthropic",
-			rulePlatforms:   []string{"anthropic", "openai"},
-			requestPlatform: "anthropic",
+			name:            "精确匹配 openai",
+			rulePlatforms:   []string{"openai", "openai"},
+			requestPlatform: "openai",
 			expected:        true,
 		},
 		{
 			name:            "精确匹配 openai",
-			rulePlatforms:   []string{"anthropic", "openai"},
+			rulePlatforms:   []string{"openai", "openai"},
 			requestPlatform: "openai",
 			expected:        true,
 		},
 		{
 			name:            "不匹配 gemini",
-			rulePlatforms:   []string{"anthropic", "openai"},
+			rulePlatforms:   []string{"openai", "openai"},
 			requestPlatform: "gemini",
 			expected:        false,
 		},
 		{
 			name:            "大小写不敏感",
-			rulePlatforms:   []string{"Anthropic", "OpenAI"},
-			requestPlatform: "anthropic",
+			rulePlatforms:   []string{"OpenAI", "OpenAI"},
+			requestPlatform: "openai",
 			expected:        true,
 		},
 		{
@@ -471,7 +458,7 @@ func TestMatchRule_Priority(t *testing.T) {
 	}
 
 	svc := newTestService(rules)
-	matched := svc.MatchRule("anthropic", 422, []byte("error"))
+	matched := svc.MatchRule("openai", 422, []byte("error"))
 
 	require.NotNil(t, matched)
 	assert.Equal(t, int64(2), matched.ID, "应该匹配优先级更高(数值更小)的规则")
@@ -499,7 +486,7 @@ func TestMatchRule_DisabledRule(t *testing.T) {
 	}
 
 	svc := newTestService(rules)
-	matched := svc.MatchRule("anthropic", 422, []byte("error"))
+	matched := svc.MatchRule("openai", 422, []byte("error"))
 
 	require.NotNil(t, matched)
 	assert.Equal(t, int64(2), matched.ID, "应该跳过禁用的规则")
@@ -507,60 +494,14 @@ func TestMatchRule_DisabledRule(t *testing.T) {
 
 func TestMatchRule_PlatformFilter(t *testing.T) {
 	rules := []*model.ErrorPassthroughRule{
-		{
-			ID:         1,
-			Name:       "Anthropic Only",
-			Enabled:    true,
-			Priority:   1,
-			ErrorCodes: []int{422},
-			Platforms:  []string{"anthropic"},
-			MatchMode:  model.MatchModeAny,
-		},
-		{
-			ID:         2,
-			Name:       "OpenAI Only",
-			Enabled:    true,
-			Priority:   2,
-			ErrorCodes: []int{422},
-			Platforms:  []string{"openai"},
-			MatchMode:  model.MatchModeAny,
-		},
-		{
-			ID:         3,
-			Name:       "All Platforms",
-			Enabled:    true,
-			Priority:   3,
-			ErrorCodes: []int{422},
-			Platforms:  []string{},
-			MatchMode:  model.MatchModeAny,
-		},
+		{ID: 1, Enabled: true, Priority: 1, ErrorCodes: []int{422}, Platforms: []string{"retired"}, MatchMode: model.MatchModeAny},
+		{ID: 2, Enabled: true, Priority: 2, ErrorCodes: []int{422}, Platforms: []string{PlatformOpenAI}, MatchMode: model.MatchModeAny},
+		{ID: 3, Enabled: true, Priority: 3, ErrorCodes: []int{422, 429}, MatchMode: model.MatchModeAny},
 	}
-
 	svc := newTestService(rules)
+	require.Same(t, rules[1], svc.MatchRule(PlatformOpenAI, 422, []byte("error")))
+	require.Same(t, rules[2], svc.MatchRule(PlatformOpenAI, 429, []byte("rate limit")))
 
-	t.Run("Anthropic 请求匹配 Anthropic 规则", func(t *testing.T) {
-		matched := svc.MatchRule("anthropic", 422, []byte("error"))
-		require.NotNil(t, matched)
-		assert.Equal(t, int64(1), matched.ID)
-	})
-
-	t.Run("OpenAI 请求匹配 OpenAI 规则", func(t *testing.T) {
-		matched := svc.MatchRule("openai", 422, []byte("error"))
-		require.NotNil(t, matched)
-		assert.Equal(t, int64(2), matched.ID)
-	})
-
-	t.Run("Gemini 请求匹配全平台规则", func(t *testing.T) {
-		matched := svc.MatchRule("gemini", 422, []byte("error"))
-		require.NotNil(t, matched)
-		assert.Equal(t, int64(3), matched.ID)
-	})
-
-	t.Run("Antigravity 请求匹配全平台规则", func(t *testing.T) {
-		matched := svc.MatchRule("antigravity", 422, []byte("error"))
-		require.NotNil(t, matched)
-		assert.Equal(t, int64(3), matched.ID)
-	})
 }
 
 func TestMatchRule_NoMatch(t *testing.T) {
@@ -576,14 +517,14 @@ func TestMatchRule_NoMatch(t *testing.T) {
 	}
 
 	svc := newTestService(rules)
-	matched := svc.MatchRule("anthropic", 500, []byte("error"))
+	matched := svc.MatchRule("openai", 500, []byte("error"))
 
 	assert.Nil(t, matched, "不匹配任何规则时应返回 nil")
 }
 
 func TestMatchRule_EmptyRules(t *testing.T) {
 	svc := newTestService([]*model.ErrorPassthroughRule{})
-	matched := svc.MatchRule("anthropic", 422, []byte("error"))
+	matched := svc.MatchRule("openai", 422, []byte("error"))
 
 	assert.Nil(t, matched, "没有规则时应返回 nil")
 }
@@ -616,7 +557,7 @@ func TestMatchRule_CaseInsensitiveKeyword(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			matched := svc.MatchRule("anthropic", 500, []byte(tt.body))
+			matched := svc.MatchRule("openai", 500, []byte(tt.body))
 			if tt.expected {
 				assert.NotNil(t, matched)
 			} else {
@@ -641,7 +582,7 @@ func TestMatchRule_RealWorldScenario_ContextLimitPassthrough(t *testing.T) {
 			ErrorCodes:      []int{422},
 			Keywords:        []string{"context limit"},
 			MatchMode:       model.MatchModeAll, // 必须同时满足
-			Platforms:       []string{"anthropic", "antigravity"},
+			Platforms:       []string{"openai"},
 			PassthroughCode: true,
 			PassthroughBody: true,
 		},
@@ -649,40 +590,28 @@ func TestMatchRule_RealWorldScenario_ContextLimitPassthrough(t *testing.T) {
 
 	svc := newTestService(rules)
 
-	// 测试 Anthropic 平台
-	t.Run("Anthropic 422 with context limit", func(t *testing.T) {
+	// 测试 OpenAI 平台
+	t.Run("OpenAI 422 with context limit", func(t *testing.T) {
 		body := []byte(`{"type":"error","error":{"type":"invalid_request","message":"The context limit has been reached"}}`)
-		matched := svc.MatchRule("anthropic", 422, body)
+		matched := svc.MatchRule("openai", 422, body)
 		require.NotNil(t, matched)
 		assert.True(t, matched.PassthroughCode)
 		assert.True(t, matched.PassthroughBody)
 	})
 
-	// 测试 Antigravity 平台
-	t.Run("Antigravity 422 with context limit", func(t *testing.T) {
-		body := []byte(`{"error":"context limit exceeded"}`)
-		matched := svc.MatchRule("antigravity", 422, body)
-		require.NotNil(t, matched)
-	})
-
-	// 测试 OpenAI 平台（不在规则的平台列表中）
-	t.Run("OpenAI should not match", func(t *testing.T) {
-		body := []byte(`{"error":"context limit exceeded"}`)
-		matched := svc.MatchRule("openai", 422, body)
-		assert.Nil(t, matched, "OpenAI 不在规则的平台列表中")
-	})
+	require.Nil(t, svc.MatchRule("retired", 422, []byte("context limit exceeded")))
 
 	// 测试状态码不匹配
 	t.Run("Wrong status code", func(t *testing.T) {
 		body := []byte(`{"error":"context limit exceeded"}`)
-		matched := svc.MatchRule("anthropic", 400, body)
+		matched := svc.MatchRule("openai", 400, body)
 		assert.Nil(t, matched, "状态码不匹配")
 	})
 
 	// 测试关键词不匹配
 	t.Run("Wrong keyword", func(t *testing.T) {
 		body := []byte(`{"error":"rate limit exceeded"}`)
-		matched := svc.MatchRule("anthropic", 422, body)
+		matched := svc.MatchRule("openai", 422, body)
 		assert.Nil(t, matched, "关键词不匹配")
 	})
 }
@@ -708,7 +637,7 @@ func TestMatchRule_RealWorldScenario_CustomErrorMessage(t *testing.T) {
 
 	svc := newTestService(rules)
 
-	matched := svc.MatchRule("anthropic", 500, []byte("internal server error"))
+	matched := svc.MatchRule("openai", 500, []byte("internal server error"))
 	require.NotNil(t, matched)
 	assert.False(t, matched.PassthroughCode)
 	assert.Equal(t, 503, *matched.ResponseCode)
@@ -889,7 +818,7 @@ func TestCreate_ForceRefreshCacheAfterWrite(t *testing.T) {
 	require.NotNil(t, created)
 
 	body := []byte(`{"message":"Service temporarily unavailable after multiple retries, please try again later"}`)
-	matched := svc.MatchRule("anthropic", 503, body)
+	matched := svc.MatchRule("openai", 503, body)
 	require.NotNil(t, matched)
 	assert.Equal(t, created.ID, matched.ID)
 	if assert.NotNil(t, matched.CustomMessage) {
@@ -917,11 +846,11 @@ func TestUpdate_ForceRefreshCacheAfterWrite(t *testing.T) {
 	require.NoError(t, err)
 
 	oldBody := []byte(`{"message":"old keyword"}`)
-	oldMatched := svc.MatchRule("anthropic", 503, oldBody)
+	oldMatched := svc.MatchRule("openai", 503, oldBody)
 	assert.Nil(t, oldMatched, "更新后旧关键词不应继续命中")
 
 	newBody := []byte(`{"message":"new keyword"}`)
-	newMatched := svc.MatchRule("anthropic", 503, newBody)
+	newMatched := svc.MatchRule("openai", 503, newBody)
 	require.NotNil(t, newMatched)
 	if assert.NotNil(t, newMatched.CustomMessage) {
 		assert.Equal(t, "新消息", *newMatched.CustomMessage)
@@ -947,7 +876,7 @@ func TestDelete_ForceRefreshCacheAfterWrite(t *testing.T) {
 	require.NoError(t, err)
 
 	body := []byte(`{"message":"to be deleted"}`)
-	matched := svc.MatchRule("anthropic", 503, body)
+	matched := svc.MatchRule("openai", 503, body)
 	assert.Nil(t, matched, "删除后规则不应再命中")
 
 	assert.Equal(t, 0, cache.getCalled, "写路径刷新不应依赖 cache.Get")
@@ -965,11 +894,11 @@ func TestNewService_StartupReloadFromDBToHealStaleCache(t *testing.T) {
 
 	svc := NewErrorPassthroughService(repo, cache)
 
-	matchedFresh := svc.MatchRule("anthropic", 503, []byte(`{"message":"fresh keyword"}`))
+	matchedFresh := svc.MatchRule("openai", 503, []byte(`{"message":"fresh keyword"}`))
 	require.NotNil(t, matchedFresh)
 	assert.Equal(t, int64(1), matchedFresh.ID)
 
-	matchedStale := svc.MatchRule("anthropic", 503, []byte(`{"message":"stale keyword"}`))
+	matchedStale := svc.MatchRule("openai", 503, []byte(`{"message":"stale keyword"}`))
 	assert.Nil(t, matchedStale, "启动后应以 DB 最新规则覆盖旧缓存")
 
 	assert.Equal(t, 0, cache.getCalled, "启动强制 DB 刷新不应依赖 cache.Get")
@@ -995,7 +924,7 @@ func TestUpdate_RefreshFailureShouldNotKeepStaleEnabledRule(t *testing.T) {
 	require.NoError(t, err)
 
 	body := []byte(`{"message":"Service temporarily unavailable after multiple retries, please try again later"}`)
-	matched := svc.MatchRule("anthropic", 503, body)
+	matched := svc.MatchRule("openai", 503, body)
 	assert.Nil(t, matched, "刷新失败时不应继续命中旧的启用规则")
 
 	svc.localCacheMu.RLock()

@@ -55,7 +55,7 @@ func TestEmailOAuthAuto_SnapshotsPlatformQuotaDefaults(t *testing.T) {
 		userRepo,
 		map[string]string{
 			SettingKeyRegistrationEnabled:   "true",
-			SettingKeyDefaultPlatformQuotas: `{"gemini": {"monthly": 100.0}}`,
+			SettingKeyDefaultPlatformQuotas: `{"openai": {"monthly": 100.0}}`,
 		},
 		quotaRepo,
 	)
@@ -76,14 +76,14 @@ func TestEmailOAuthAuto_SnapshotsPlatformQuotaDefaults(t *testing.T) {
 
 	records := quotaRepo.bulkInsertCalls[0]
 	require.Len(t, records, 1, "only platforms with a configured limit get a row")
-	var geminiRecord *UserPlatformQuotaRecord
+	var openaiRecord *UserPlatformQuotaRecord
 	for i := range records {
-		if records[i].Platform == "gemini" {
-			geminiRecord = &records[i]
+		if records[i].Platform == "openai" {
+			openaiRecord = &records[i]
 			break
 		}
 	}
-	require.NotNil(t, geminiRecord, "expected gemini platform record")
-	require.NotNil(t, geminiRecord.MonthlyLimitUSD)
-	require.InDelta(t, 100.0, *geminiRecord.MonthlyLimitUSD, 0.0001)
+	require.NotNil(t, openaiRecord, "expected openai platform record")
+	require.NotNil(t, openaiRecord.MonthlyLimitUSD)
+	require.InDelta(t, 100.0, *openaiRecord.MonthlyLimitUSD, 0.0001)
 }

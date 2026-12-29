@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -124,40 +123,6 @@ func TestCeilRetryAfterSeconds(t *testing.T) {
 	require.Equal(t, 1, ceilRetryAfterSeconds(200*time.Millisecond, 300))
 	require.Equal(t, 2, ceilRetryAfterSeconds(1500*time.Millisecond, 300))
 	require.Equal(t, 300, ceilRetryAfterSeconds(10*time.Minute, 300))
-}
-
-func TestAccountCooldownRemaining_OverlappingWindowsUseLatestEnd(t *testing.T) {
-	now := time.Now()
-	rateLimitResetAt := now.Add(30 * time.Second)
-	tempUnschedulableUntil := now.Add(90 * time.Second)
-	account := &Account{
-		RateLimitResetAt:       &rateLimitResetAt,
-		TempUnschedulableUntil: &tempUnschedulableUntil,
-	}
-
-	remaining := accountCooldownRemaining(context.Background(), account, "gpt-5")
-	require.GreaterOrEqual(t, remaining, 89*time.Second)
-	require.LessOrEqual(t, remaining, 90*time.Second)
-}
-
-func TestAccountCooldownRemaining_ModelRateLimit(t *testing.T) {
-	resetAt := time.Now().Add(2 * time.Minute).UTC().Format(time.RFC3339)
-	account := &Account{
-		Extra: map[string]any{
-			modelRateLimitsKey: map[string]any{
-				"gpt-5": map[string]any{"rate_limit_reset_at": resetAt},
-			},
-		},
-	}
-
-	remaining := accountCooldownRemaining(context.Background(), account, "gpt-5")
-	require.GreaterOrEqual(t, remaining, 119*time.Second)
-	require.LessOrEqual(t, remaining, 120*time.Second)
-}
-
-func TestAccountCooldownRemaining_NoCooldown(t *testing.T) {
-	require.Zero(t, accountCooldownRemaining(context.Background(), nil, "gpt-5"))
-	require.Zero(t, accountCooldownRemaining(context.Background(), &Account{}, "gpt-5"))
 }
 
 func TestDownstreamRetryAfterMaxSeconds(t *testing.T) {

@@ -44,8 +44,8 @@ func TestPrereadBodyReadableTwiceFromFreshWrapper(t *testing.T) {
 }
 
 func TestReadRequestBodyWithPreallocReturnsPrereadBodySliceWithoutCopy(t *testing.T) {
-	body := []byte(`{"model":"claude-sonnet-4.5"}`)
-	req, err := http.NewRequest(http.MethodPost, "/v1/messages", NewPrereadBody(body))
+	body := []byte(`{"model":"gpt-5.4"}`)
+	req, err := http.NewRequest(http.MethodPost, "/v1/responses", NewPrereadBody(body))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestReadRequestBodyWithPreallocReturnsPrereadBodySliceWithoutCopy(t *testin
 }
 
 func TestReadRequestBodyWithPreallocHandlesNilPrereadBody(t *testing.T) {
-	req, err := http.NewRequest(http.MethodPost, "/v1/messages", nil)
+	req, err := http.NewRequest(http.MethodPost, "/v1/responses", nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}

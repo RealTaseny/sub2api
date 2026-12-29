@@ -2,12 +2,10 @@ package repository
 
 import (
 	"bufio"
-	"bytes"
 	"compress/flate"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +20,6 @@ import (
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
-	"golang.org/x/mod/semver"
 	"golang.org/x/net/http2"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -31,8 +27,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyutil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 )
@@ -86,14 +80,8 @@ const (
 	longStreamHTTP2ReadIdleTimeout = 10 * time.Second
 	longStreamHTTP2PingTimeout     = 5 * time.Second
 
-	// The Grok CLI proxy rejects requests that do not identify a supported
 	// client version. Host/env/version pins live in package xai so service,
 	// billing, and transport layers advertise the same identity.
-	grokCLIProxyHost       = xai.CLIProxyHost
-	grokOfficialAPIHost    = "api.x.ai"
-	grokCLIStableVersion   = xai.CLIClientVersion // preferred pin (not the minimum floor)
-	grokCLIVersionOverride = xai.CLIVersionEnv
-	grokFallbackBodyLimit  = 64 << 10
 )
 
 const (
@@ -102,7 +90,6 @@ const (
 	upstreamProtocolModeOpenAIH1         = "openai_h1"
 	upstreamProtocolModeOpenAIH2         = "openai_h2"
 	upstreamProtocolModeOpenAIH1Fallback = "openai_h1_fallback"
-	upstreamProtocolModeGrok             = "grok"
 )
 
 var errUpstreamClientLimitReached = errors.New("upstream client cache limit reached")
@@ -144,7 +131,7 @@ type openAIHTTP2FallbackState struct {
 }
 
 // httpUpstreamService 通用 HTTP 上游服务
-// 用于向任意 HTTP API（Claude、OpenAI 等）发送请求，支持可选代理
+// 向上游 HTTP API 发送请求，支持账号代理
 //
 // 架构设计：
 // - 根据隔离策略（proxy/account/account_proxy）缓存客户端实例
@@ -200,7 +187,6 @@ func NewHTTPUpstream(cfg *config.Config) service.HTTPUpstream {
 //   - 调用方必须关闭 resp.Body，否则会导致 inFlight 计数泄漏
 //   - inFlight > 0 的客户端不会被淘汰，确保活跃请求不被中断
 func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID int64, accountConcurrency int) (*http.Response, error) {
-	applyGrokCLIProxyHeaders(req)
 	if err := s.validateRequestHost(req); err != nil {
 		return nil, err
 	}
@@ -218,7 +204,6 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
 	client = s.httpClientWithGzip(client)
-	client = httpClientWithGrokAccessDeniedFallback(client)
 	resp, err := doUpstreamRequest(client, req, s.upstreamDrainTimeout())
 	if err != nil {
 		s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
@@ -231,64 +216,6 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 
 	// 包装响应体，在关闭时自动减少计数并更新时间戳
 	// 这确保了流式响应（如 SSE）在完全读取前不会被淘汰
-	resp.Body = wrapTrackedBody(resp.Body, func() {
-		atomic.AddInt64(&entry.inFlight, -1)
-		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
-	})
-
-	return resp, nil
-}
-
-// DoWithTLS 执行带 TLS 指纹伪装的 HTTP 请求
-//
-// profile 为 nil 时不启用 TLS 指纹，行为与 Do 方法相同。
-// profile 非 nil 时使用指定的 Profile 进行 TLS 指纹伪装。
-func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
-	if profile == nil {
-		return s.Do(req, proxyURL, accountID, accountConcurrency)
-	}
-	// Plain HTTP has no TLS handshake to fingerprint. Reuse the normal transport
-	// so a configured HTTP or SOCKS proxy is not bypassed.
-	if req != nil && req.URL != nil && strings.EqualFold(req.URL.Scheme, "http") {
-		return s.Do(req, proxyURL, accountID, accountConcurrency)
-	}
-	applyGrokCLIProxyHeaders(req)
-	upstreamProfile := service.HTTPUpstreamProfileDefault
-	if req != nil {
-		upstreamProfile = service.HTTPUpstreamProfileFromContext(req.Context())
-	}
-
-	targetHost := ""
-	if req != nil && req.URL != nil {
-		targetHost = req.URL.Host
-	}
-	proxyInfo := "direct"
-	if proxyURL != "" {
-		proxyInfo = proxyURL
-	}
-	slog.Debug("tls_fingerprint_enabled", "account_id", accountID, "target", targetHost, "proxy", proxyInfo, "profile", profile.Name)
-
-	if err := s.validateRequestHost(req); err != nil {
-		return nil, err
-	}
-
-	entry, err := s.acquireClientWithTLS(proxyURL, accountID, accountConcurrency, profile, upstreamProfile)
-	if err != nil {
-		slog.Debug("tls_fingerprint_acquire_client_failed", "account_id", accountID, "error", err)
-		return nil, err
-	}
-
-	client := s.httpClientForUpstreamRequest(entry.client, req)
-	client = s.httpClientWithGzip(client)
-	client = httpClientWithGrokAccessDeniedFallback(client)
-	resp, err := doUpstreamRequest(client, req, s.upstreamDrainTimeout())
-	if err != nil {
-		atomic.AddInt64(&entry.inFlight, -1)
-		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
-		slog.Debug("tls_fingerprint_request_failed", "account_id", accountID, "error", err)
-		return nil, err
-	}
-
 	resp.Body = wrapTrackedBody(resp.Body, func() {
 		atomic.AddInt64(&entry.inFlight, -1)
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
@@ -379,279 +306,6 @@ func (s *httpUpstreamService) httpClientForUpstreamRequest(client *http.Client, 
 	default:
 		return client
 	}
-}
-
-// grokAccessDeniedFallbackTransport preserves the subscription CLI proxy as
-// the primary OAuth route, but retries a replayable request against api.x.ai
-// when the proxy returns its compatibility-specific 403 "Access denied".
-// Trial subscriptions can hit this boundary while the same OAuth credential
-// remains valid on the official API. Other entitlement failures stay on the
-// original response so account scheduling semantics do not change.
-type grokAccessDeniedFallbackTransport struct {
-	base http.RoundTripper
-}
-
-func httpClientWithGrokAccessDeniedFallback(client *http.Client) *http.Client {
-	if client == nil {
-		return nil
-	}
-	clone := *client
-	base := clone.Transport
-	if base == nil {
-		base = http.DefaultTransport
-	}
-	clone.Transport = &grokAccessDeniedFallbackTransport{base: base}
-	return &clone
-}
-
-func (t *grokAccessDeniedFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.base.RoundTrip(req)
-	if err != nil || !isGrokCLIAccessDeniedFallbackCandidate(req, resp) {
-		return resp, err
-	}
-
-	body, ok := bufferSmallResponseBody(resp, grokFallbackBodyLimit)
-	if !ok || !isGrokCLICompatibilityAccessDenied(body) {
-		return resp, nil
-	}
-
-	fallbackReq, err := newGrokOfficialAPIFallbackRequest(req)
-	if err != nil {
-		return resp, nil
-	}
-	fallbackResp, fallbackErr := t.base.RoundTrip(fallbackReq)
-	if fallbackErr != nil {
-		slog.Debug("grok_cli_access_denied_api_fallback_failed", "path", req.URL.EscapedPath(), "error", fallbackErr)
-		return resp, nil
-	}
-	if fallbackResp.StatusCode < http.StatusOK || fallbackResp.StatusCode >= http.StatusMultipleChoices {
-		if fallbackResp.Body != nil {
-			_ = fallbackResp.Body.Close()
-		}
-		return resp, nil
-	}
-
-	if resp.Body != nil {
-		_ = resp.Body.Close()
-	}
-	slog.Warn("grok_cli_access_denied_api_fallback_succeeded", "method", req.Method, "path", req.URL.EscapedPath())
-	return fallbackResp, nil
-}
-
-func isGrokCLICompatibilityAccessDenied(body []byte) bool {
-	lower := bytes.ToLower(body)
-	if bytes.Contains(lower, []byte("access denied")) {
-		return true
-	}
-	var payload struct {
-		Code  string `json:"code"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil || !strings.EqualFold(strings.TrimSpace(payload.Code), "permission_denied") {
-		return false
-	}
-	const chatEndpointDeniedPrefix = "access to the chat endpoint is denied. please ensure you're using the correct credentials. if you believe this is a mistake, please"
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(payload.Error)), chatEndpointDeniedPrefix)
-}
-
-func isGrokCLIAccessDeniedFallbackCandidate(req *http.Request, resp *http.Response) bool {
-	return req != nil && req.URL != nil && req.GetBody != nil && resp != nil &&
-		resp.StatusCode == http.StatusForbidden &&
-		strings.EqualFold(strings.TrimSpace(req.URL.Hostname()), grokCLIProxyHost) &&
-		strings.EqualFold(strings.TrimSpace(req.Header.Get("X-XAI-Token-Auth")), "xai-grok-cli") &&
-		strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.Header.Get("Authorization"))), "bearer ")
-}
-
-func newGrokOfficialAPIFallbackRequest(req *http.Request) (*http.Request, error) {
-	body, err := req.GetBody()
-	if err != nil {
-		return nil, err
-	}
-	fallbackReq := req.Clone(req.Context())
-	fallbackReq.Body = body
-	fallbackReq.URL = cloneURL(req.URL)
-	fallbackReq.URL.Scheme = "https"
-	fallbackReq.URL.Host = grokOfficialAPIHost
-	fallbackReq.Host = ""
-	fallbackReq.RequestURI = ""
-	fallbackReq.Header = req.Header.Clone()
-	for _, header := range []string{
-		"X-XAI-Token-Auth",
-		"X-Grok-Client-Version",
-		"X-Grok-Client-Mode",
-		"X-Authenticateresponse",
-		"X-Grok-Client-Surface",
-		"X-UserID",
-		"X-Email",
-		"User-Agent",
-	} {
-		fallbackReq.Header.Del(header)
-	}
-	return fallbackReq, nil
-}
-
-func cloneURL(value *url.URL) *url.URL {
-	if value == nil {
-		return nil
-	}
-	clone := *value
-	return &clone
-}
-
-func bufferSmallResponseBody(resp *http.Response, limit int64) ([]byte, bool) {
-	if resp == nil || resp.Body == nil || limit <= 0 {
-		return nil, false
-	}
-	original := resp.Body
-	body, err := io.ReadAll(io.LimitReader(original, limit+1))
-	if err != nil || int64(len(body)) > limit {
-		resp.Body = &prefixedReadCloser{
-			Reader: io.MultiReader(bytes.NewReader(body), original),
-			Closer: original,
-		}
-		return nil, false
-	}
-	_ = original.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	resp.ContentLength = int64(len(body))
-	return body, true
-}
-
-type prefixedReadCloser struct {
-	io.Reader
-	io.Closer
-}
-
-// applyGrokCLIProxyHeaders applies the official Grok Build client identity at
-// the final shared transport boundary. Keying this behavior to the exact CLI
-// proxy host keeps direct api.x.ai traffic unchanged and automatically covers
-// Responses, Chat Completions, media, quota probes, and account tests.
-//
-// Operator overrides must be >= CLIClientVersion (the preferred pin). Package
-// xai.IsSupportedCLIVersion uses a lower floor (CLIStableVersion) for general
-// validation; transport is stricter so we never silently advertise an older pin
-// than the binary default.
-func applyGrokCLIProxyHeaders(req *http.Request) {
-	if req == nil || req.URL == nil || !strings.EqualFold(strings.TrimSpace(req.URL.Hostname()), grokCLIProxyHost) {
-		return
-	}
-	if req.Header == nil {
-		req.Header = make(http.Header)
-	}
-	version := strings.TrimSpace(os.Getenv(grokCLIVersionOverride))
-	if !isSupportedGrokCLIVersion(version) {
-		version = grokCLIStableVersion
-	}
-	req.Header.Set("X-XAI-Token-Auth", xai.CLITokenAuth)
-	req.Header.Set("x-grok-client-version", version)
-	req.Header.Set("x-grok-client-identifier", xai.CLIClientIdentifier)
-	req.Header.Set("x-grok-client-mode", xai.CLIClientMode)
-	req.Header.Set("x-authenticateresponse", "authenticate-response")
-	req.Header.Set("User-Agent", xai.CLIUserAgent(version))
-}
-
-func isSupportedGrokCLIVersion(version string) bool {
-	canonical := "v" + version
-	minimum := "v" + xai.CLIClientVersion
-	return semver.IsValid(canonical) &&
-		semver.Canonical(canonical) == canonical &&
-		semver.Compare(canonical, minimum) >= 0
-}
-
-// acquireClientWithTLS 获取或创建带 TLS 指纹的客户端
-func (s *httpUpstreamService) acquireClientWithTLS(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile) (*upstreamClientEntry, error) {
-	return s.getClientEntryWithTLS(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, true, true)
-}
-
-// getClientEntryWithTLS 获取或创建带 TLS 指纹的客户端条目
-// TLS 指纹客户端使用独立的缓存键，与普通客户端隔离
-func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool) (*upstreamClientEntry, error) {
-	isolation := s.getIsolationMode()
-	proxyKey, parsedProxy, err := normalizeProxyURL(proxyURL)
-	if err != nil {
-		return nil, err
-	}
-	settings := s.resolvePoolSettings(isolation, accountConcurrency)
-	settings = s.applyProfilePoolSettings(settings, upstreamProfile)
-	// TLS 指纹客户端使用独立的缓存键，加 "tls:" 前缀
-	cacheKey := "tls:" + buildCacheKey(isolation, proxyKey, accountID, upstreamProtocolModeDefault)
-	poolKey := buildPoolKey(settings, upstreamProtocolModeDefault) + ":tls"
-
-	now := time.Now()
-	nowUnix := now.UnixNano()
-
-	// 读锁快速路径
-	s.mu.RLock()
-	if entry, ok := s.clients[cacheKey]; ok && s.shouldReuseEntry(entry, isolation, proxyKey, poolKey) {
-		atomic.StoreInt64(&entry.lastUsed, nowUnix)
-		if markInFlight {
-			atomic.AddInt64(&entry.inFlight, 1)
-		}
-		s.mu.RUnlock()
-		slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", cacheKey)
-		return entry, nil
-	}
-	s.mu.RUnlock()
-
-	// 写锁慢路径
-	s.mu.Lock()
-	if entry, ok := s.clients[cacheKey]; ok {
-		if s.shouldReuseEntry(entry, isolation, proxyKey, poolKey) {
-			atomic.StoreInt64(&entry.lastUsed, nowUnix)
-			if markInFlight {
-				atomic.AddInt64(&entry.inFlight, 1)
-			}
-			s.mu.Unlock()
-			slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", cacheKey)
-			return entry, nil
-		}
-		slog.Debug("tls_fingerprint_evicting_stale_client",
-			"account_id", accountID,
-			"cache_key", cacheKey,
-			"proxy_changed", entry.proxyKey != proxyKey,
-			"pool_changed", entry.poolKey != poolKey)
-		s.removeClientLocked(cacheKey, entry)
-	}
-
-	// 超出缓存上限时尝试淘汰
-	if enforceLimit && s.maxUpstreamClients() > 0 {
-		s.evictIdleLocked(now)
-		if len(s.clients) >= s.maxUpstreamClients() {
-			if !s.evictOldestIdleLocked() {
-				s.mu.Unlock()
-				return nil, errUpstreamClientLimitReached
-			}
-		}
-	}
-
-	// 创建带 TLS 指纹的 Transport
-	slog.Debug("tls_fingerprint_creating_new_client", "account_id", accountID, "cache_key", cacheKey, "proxy", proxyKey)
-	transport, err := buildUpstreamTransportWithTLSFingerprint(settings, parsedProxy, profile)
-	if err != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("build TLS fingerprint transport: %w", err)
-	}
-
-	client := &http.Client{Transport: transport}
-	if s.shouldValidateResolvedIP() {
-		client.CheckRedirect = s.redirectChecker
-	}
-
-	entry := &upstreamClientEntry{
-		client:   client,
-		proxyKey: proxyKey,
-		poolKey:  poolKey,
-	}
-	atomic.StoreInt64(&entry.lastUsed, nowUnix)
-	if markInFlight {
-		atomic.StoreInt64(&entry.inFlight, 1)
-	}
-	s.clients[cacheKey] = entry
-
-	s.evictIdleLocked(now)
-	s.evictOverLimitLocked()
-	s.mu.Unlock()
-	return entry, nil
 }
 
 func (s *httpUpstreamService) shouldValidateResolvedIP() bool {
@@ -986,14 +640,7 @@ func (s *httpUpstreamService) applyProfilePoolSettings(settings poolSettings, pr
 		if s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIResponseHeaderTimeout > 0 {
 			settings.responseHeaderTimeout = time.Duration(s.cfg.Gateway.OpenAIResponseHeaderTimeout) * time.Second
 		}
-	case service.HTTPUpstreamProfileGrok:
-		// Grok can stall before its first byte under capacity pressure. Keep the
-		// generic 600s gateway timeout from turning one request into a 10-minute
-		// resource hold; streaming after headers is unaffected.
-		settings.responseHeaderTimeout = 120 * time.Second
-		if s != nil && s.cfg != nil {
-			settings.responseHeaderTimeout = time.Duration(s.cfg.Gateway.GrokResponseHeaderTimeout) * time.Second
-		}
+
 	}
 	return settings
 }
@@ -1075,9 +722,7 @@ func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamPr
 	if profile == service.HTTPUpstreamProfileLongStream {
 		return upstreamProtocolModeLongStreamH2
 	}
-	if profile == service.HTTPUpstreamProfileGrok {
-		return upstreamProtocolModeGrok
-	}
+
 	if profile != service.HTTPUpstreamProfileOpenAI {
 		return upstreamProtocolModeDefault
 	}
@@ -1445,68 +1090,6 @@ func enableHTTP2KeepAlive(transport *http.Transport, protocolMode string) (*http
 		}
 	}
 	return h2, nil
-}
-
-// buildUpstreamTransportWithTLSFingerprint 构建带 TLS 指纹伪装的 Transport
-// 使用 utls 库模拟 Claude CLI 的 TLS 指纹
-//
-// 参数:
-//   - settings: 连接池配置
-//   - proxyURL: 代理 URL（nil 表示直连）
-//   - profile: TLS 指纹配置
-//
-// 返回:
-//   - *http.Transport: 配置好的 Transport 实例
-//   - error: 配置错误
-//
-// 代理类型处理:
-//   - nil/空: 直连，使用 TLSFingerprintDialer
-//   - http/https: HTTP 代理，使用 HTTPProxyDialer（CONNECT 隧道 + utls 握手）
-//   - socks5: SOCKS5 代理，使用 SOCKS5ProxyDialer（SOCKS5 隧道 + utls 握手）
-func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *url.URL, profile *tlsfingerprint.Profile) (*http.Transport, error) {
-	transport := &http.Transport{
-		MaxIdleConns:          settings.maxIdleConns,
-		MaxIdleConnsPerHost:   settings.maxIdleConnsPerHost,
-		MaxConnsPerHost:       settings.maxConnsPerHost,
-		IdleConnTimeout:       settings.idleConnTimeout,
-		ResponseHeaderTimeout: settings.responseHeaderTimeout,
-		// 禁用默认的 TLS，我们使用自定义的 DialTLSContext
-		ForceAttemptHTTP2: false,
-	}
-
-	// 根据代理类型选择合适的 TLS 指纹 Dialer
-	if proxyURL == nil {
-		// 直连：使用 TLSFingerprintDialer
-		slog.Debug("tls_fingerprint_transport_direct")
-		dialer := tlsfingerprint.NewDialer(profile, nil)
-		transport.DialTLSContext = dialer.DialTLSContext
-	} else {
-		scheme := strings.ToLower(proxyURL.Scheme)
-		switch scheme {
-		case "socks5", "socks5h":
-			// SOCKS5 代理：使用 SOCKS5ProxyDialer
-			slog.Debug("tls_fingerprint_transport_socks5", "proxy", proxyURL.Host)
-			socks5Dialer := tlsfingerprint.NewSOCKS5ProxyDialer(profile, proxyURL)
-			transport.DialTLSContext = socks5Dialer.DialTLSContext
-		case "https":
-			// The fingerprint dialer emits a plaintext CONNECT preface and cannot
-			// establish TLS to an HTTPS proxy. Keep proxy routing via net/http.
-			return buildUpstreamTransport(settings, proxyURL, upstreamProtocolModeDefault)
-		case "http":
-			// HTTP/HTTPS 代理：使用 HTTPProxyDialer（CONNECT 隧道）
-			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host)
-			httpDialer := tlsfingerprint.NewHTTPProxyDialer(profile, proxyURL)
-			transport.DialTLSContext = httpDialer.DialTLSContext
-		default:
-			// 未知代理类型，回退到普通代理配置（无 TLS 指纹）
-			slog.Debug("tls_fingerprint_transport_unknown_scheme_fallback", "scheme", scheme)
-			if err := proxyutil.ConfigureTransportProxy(transport, proxyURL); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return transport, nil
 }
 
 // trackedBody 带跟踪功能的响应体包装器

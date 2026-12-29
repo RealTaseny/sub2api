@@ -4,10 +4,24 @@ package repository
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/server/routes"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -31,220 +45,196 @@ func TestGatewayRoutingSuite(t *testing.T) {
 	suite.Run(t, new(GatewayRoutingSuite))
 }
 
-// TestListSchedulableByPlatforms_GeminiAndAntigravity 验证多平台账户查询
-func (s *GatewayRoutingSuite) TestListSchedulableByPlatforms_GeminiAndAntigravity() {
-	// 创建各平台账户
-	geminiAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "gemini-oauth",
-		Platform:    service.PlatformGemini,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Priority:    1,
-	})
-
-	antigravityAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "antigravity-oauth",
-		Platform:    service.PlatformAntigravity,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Priority:    2,
-		Credentials: map[string]any{
-			"access_token":  "test-token",
-			"refresh_token": "test-refresh",
-			"project_id":    "test-project",
-		},
-	})
-
-	// 创建不应被选中的 anthropic 账户
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "anthropic-oauth",
-		Platform:    service.PlatformAnthropic,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Priority:    0,
-	})
-
-	// 查询 gemini + antigravity 平台
-	accounts, err := s.accountRepo.ListSchedulableByPlatforms(s.ctx, []string{
-		service.PlatformGemini,
-		service.PlatformAntigravity,
-	})
-
-	s.Require().NoError(err)
-	s.Require().Len(accounts, 2, "应返回 gemini 和 antigravity 两个账户")
-
-	// 验证返回的账户平台
-	platforms := make(map[string]bool)
-	for _, acc := range accounts {
-		platforms[acc.Platform] = true
-	}
-	s.Require().True(platforms[service.PlatformGemini], "应包含 gemini 账户")
-	s.Require().True(platforms[service.PlatformAntigravity], "应包含 antigravity 账户")
-	s.Require().False(platforms[service.PlatformAnthropic], "不应包含 anthropic 账户")
-
-	// 验证账户 ID 匹配
-	ids := make(map[int64]bool)
-	for _, acc := range accounts {
-		ids[acc.ID] = true
-	}
-	s.Require().True(ids[geminiAcc.ID])
-	s.Require().True(ids[antigravityAcc.ID])
-}
-
-// TestListSchedulableByGroupIDAndPlatforms_WithGroupBinding 验证按分组过滤
-func (s *GatewayRoutingSuite) TestListSchedulableByGroupIDAndPlatforms_WithGroupBinding() {
-	// 创建 gemini 分组
-	group := mustCreateGroup(s.T(), s.client, &service.Group{
-		Name:     "gemini-group",
-		Platform: service.PlatformGemini,
-		Status:   service.StatusActive,
-	})
-
-	// 创建账户
-	boundAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "bound-antigravity",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-	unboundAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "unbound-antigravity",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	// 只绑定一个账户到分组
-	mustBindAccountToGroup(s.T(), s.client, boundAcc.ID, group.ID, 1)
-
-	// 查询分组内的账户
-	accounts, err := s.accountRepo.ListSchedulableByGroupIDAndPlatforms(s.ctx, group.ID, []string{
-		service.PlatformGemini,
-		service.PlatformAntigravity,
-	})
-
-	s.Require().NoError(err)
-	s.Require().Len(accounts, 1, "应只返回绑定到分组的账户")
-	s.Require().Equal(boundAcc.ID, accounts[0].ID)
-
-	// 确认未绑定的账户不在结果中
-	for _, acc := range accounts {
-		s.Require().NotEqual(unboundAcc.ID, acc.ID, "不应包含未绑定的账户")
-	}
-}
-
-// TestListSchedulableByPlatform_Antigravity 验证单平台查询
-func (s *GatewayRoutingSuite) TestListSchedulableByPlatform_Antigravity() {
-	// 创建多种平台账户
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "gemini-1",
-		Platform:    service.PlatformGemini,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	antigravity := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "antigravity-1",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	// 只查询 antigravity 平台
-	accounts, err := s.accountRepo.ListSchedulableByPlatform(s.ctx, service.PlatformAntigravity)
-
-	s.Require().NoError(err)
-	s.Require().Len(accounts, 1)
-	s.Require().Equal(antigravity.ID, accounts[0].ID)
-	s.Require().Equal(service.PlatformAntigravity, accounts[0].Platform)
-}
-
-// TestSchedulableFilter_ExcludesInactive 验证不可调度账户被过滤
-func (s *GatewayRoutingSuite) TestSchedulableFilter_ExcludesInactive() {
-	// 创建可调度账户
-	activeAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "active-antigravity",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	// 创建不可调度账户（需要先创建再更新，因为 fixture 默认设置 Schedulable=true）
-	inactiveAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:     "inactive-antigravity",
-		Platform: service.PlatformAntigravity,
-		Status:   service.StatusActive,
-	})
-	s.Require().NoError(s.client.Account.UpdateOneID(inactiveAcc.ID).SetSchedulable(false).Exec(s.ctx))
-
-	// 创建错误状态账户
-	mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "error-antigravity",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusError,
-		Schedulable: true,
-	})
-
-	accounts, err := s.accountRepo.ListSchedulableByPlatform(s.ctx, service.PlatformAntigravity)
-
-	s.Require().NoError(err)
-	s.Require().Len(accounts, 1, "应只返回可调度的 active 账户")
-	s.Require().Equal(activeAcc.ID, accounts[0].ID)
-}
-
-// TestPlatformRoutingDecision 验证平台路由决策
-// 这个测试模拟 Handler 层在选择账户后的路由决策逻辑
-func (s *GatewayRoutingSuite) TestPlatformRoutingDecision() {
-	// 创建两种平台的账户
-	geminiAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "gemini-route-test",
-		Platform:    service.PlatformGemini,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	antigravityAcc := mustCreateAccount(s.T(), s.client, &service.Account{
-		Name:        "antigravity-route-test",
-		Platform:    service.PlatformAntigravity,
-		Status:      service.StatusActive,
-		Schedulable: true,
-	})
-
-	tests := []struct {
-		name            string
-		accountID       int64
-		expectedService string
+func (s *GatewayRoutingSuite) TestOnlyReadySIWCAccountsAreScheduled() {
+	g := mustCreateGroup(s.T(), s.client, &service.Group{Name: "siwc-pool", Platform: service.PlatformOpenAI, Status: service.StatusActive})
+	var ready, unbound int64
+	for _, tc := range []struct {
+		name, state, status string
+		paused              bool
 	}{
-		{
-			name:            "Gemini账户路由到ForwardNative",
-			accountID:       geminiAcc.ID,
-			expectedService: "GeminiMessagesCompatService.ForwardNative",
-		},
-		{
-			name:            "Antigravity账户路由到ForwardGemini",
-			accountID:       antigravityAcc.ID,
-			expectedService: "AntigravityGatewayService.ForwardGemini",
-		},
+		{"verified", "ready", service.StatusActive, false},
+		{"no-registration", "", service.StatusActive, false},
+		{"rotating", "verifying", service.StatusActive, false},
+		{"consent", "consent_required", service.StatusActive, false},
+		{"revoked", "reauth_required", service.StatusActive, false},
+		{"inactive", "ready", service.StatusDisabled, false},
+		{"paused", "ready", service.StatusActive, true},
+		{"unbound", "ready", service.StatusActive, false},
+	} {
+		account := mustCreateAccount(s.T(), s.client, &service.Account{Name: tc.name, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+			Status: tc.status, Schedulable: true, Credentials: map[string]any{"siwc_state": tc.state}, Extra: map[string]any{"admin_paused": tc.paused}})
+		if tc.name == "unbound" {
+			unbound = account.ID
+			continue
+		}
+		if tc.name == "verified" {
+			ready = account.ID
+		}
+		mustBindAccountToGroup(s.T(), s.client, account.ID, g.ID, 1)
 	}
+	for _, load := range []func() ([]service.Account, error){
+		func() ([]service.Account, error) { return s.accountRepo.ListSchedulableByGroupID(s.ctx, g.ID) },
+		func() ([]service.Account, error) {
+			return s.accountRepo.ListSchedulableByGroupIDAndPlatform(s.ctx, g.ID, service.PlatformOpenAI)
+		},
+		func() ([]service.Account, error) {
+			return s.accountRepo.ListSchedulableByGroupIDAndPlatforms(s.ctx, g.ID, []string{service.PlatformOpenAI})
+		},
+	} {
+		accounts, err := load()
+		s.Require().NoError(err)
+		s.Require().Len(accounts, 1)
+		s.Require().Equal(ready, accounts[0].ID)
+		s.Require().True(accounts[0].IsSchedulable())
+	}
+	pool, err := s.accountRepo.ListSchedulableByPlatform(s.ctx, service.PlatformOpenAI)
+	s.Require().NoError(err)
+	var ids []int64
+	for _, a := range pool {
+		s.Require().True(a.IsSchedulable(), a.Name)
+		ids = append(ids, a.ID)
+	}
+	s.Require().Contains(ids, ready)
+	s.Require().Contains(ids, unbound)
+}
 
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			// 从数据库获取账户
-			account, err := s.accountRepo.GetByID(s.ctx, tt.accountID)
-			s.Require().NoError(err)
-
-			// 模拟 Handler 层的路由决策
-			var routedService string
-			if account.Platform == service.PlatformAntigravity {
-				routedService = "AntigravityGatewayService.ForwardGemini"
-			} else {
-				routedService = "GeminiMessagesCompatService.ForwardNative"
+// This exercises API-key authentication, the redacted Redis snapshot, SIWC token
+// hydration, admission and PostgreSQL billing together. Only OpenAI is simulated.
+func TestSIWCGatewayFailureSettlementIntegration(t *testing.T) {
+	ctx := t.Context()
+	client := testEntClient(t)
+	rdb := testRedis(t)
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	cfg.Default.RateMultiplier = 1
+	cfg.Gateway.MaxAccountSwitches = 2
+	cfg.Gateway.MaxBodySize = 1 << 20
+	suffix := uuid.NewString()
+	// Settlement must commit through a separate database connection. Each
+	// fixture therefore has scoped deletion registered in reverse FK order.
+	cleanup := func(query string, id int64) {
+		t.Cleanup(func() {
+			_, err := integrationDB.ExecContext(context.Background(), query, id)
+			if err != nil {
+				t.Errorf("clean up SIWC test record: %v", err)
 			}
-
-			s.Require().Equal(tt.expectedService, routedService)
 		})
 	}
+	const model = "gpt-5.4"
+	group := mustCreateGroup(t, client, &service.Group{Name: "siwc-usage-" + suffix, RateMultiplier: 1,
+		ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{model}}})
+	cleanup("DELETE FROM groups WHERE id=$1", group.ID)
+	user := mustCreateUser(t, client, &service.User{Balance: 20})
+	cleanup("DELETE FROM users WHERE id=$1", user.ID)
+	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-siwc-it-" + suffix, GroupID: &group.ID, Quota: 10})
+	cleanup("DELETE FROM api_keys WHERE id=$1", key.ID)
+	account := mustCreateAccount(t, client, &service.Account{Name: "siwc-usage-" + suffix, Credentials: map[string]any{
+		"siwc_state": openai.SIWCStateReady, "client_id": "client", "subject": "user", "ext_agent_host_id": "host", "scope": openai.SIWCDirectScope,
+		"access_token": "verified", "refresh_token": "private", "_token_version": 1, "expires_at": time.Now().Add(time.Hour).Unix(),
+	}})
+	cleanup("DELETE FROM accounts WHERE id=$1", account.ID)
+	mustBindAccountToGroup(t, client, account.ID, group.ID, 1)
+	cleanup("DELETE FROM account_groups WHERE account_id=$1", account.ID)
+	cleanup("DELETE FROM usage_billing_dedup WHERE api_key_id=$1", key.ID)
+	cleanup("DELETE FROM usage_logs WHERE api_key_id=$1", key.ID)
+
+	snapshots := NewSchedulerCache(rdb)
+	accounts := NewAccountRepository(client, integrationDB, snapshots)
+	rows, err := accounts.ListSchedulableByGroupIDAndPlatform(ctx, group.ID, service.PlatformOpenAI)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	bucket := service.SchedulerBucket{GroupID: group.ID, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
+	token, err := snapshots.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, snapshots.SetSnapshot(ctx, bucket, token, rows))
+	cached, err := snapshots.GetAccount(ctx, account.ID)
+	require.NoError(t, err)
+	require.NotNil(t, cached)
+	require.Empty(t, cached.GetCredential("access_token"))
+	groups := NewGroupRepository(client, integrationDB)
+	users := NewUserRepository(client, integrationDB)
+	keys := NewAPIKeyRepository(client, integrationDB)
+	rates := NewUserGroupRateRepository(integrationDB)
+	api := service.NewAPIKeyService(keys, users, groups, nil, rates, NewAPIKeyCache(rdb), cfg)
+	pool := service.NewSchedulerSnapshotService(snapshots, nil, accounts, groups, cfg)
+	concurrency := service.NewConcurrencyService(NewConcurrencyCache(rdb, 15, 30))
+	cache := service.NewBillingCacheService(NewBillingCache(rdb), users, nil, keys, nil, rates, cfg, nil)
+	t.Cleanup(cache.Stop)
+	tokenProvider := service.NewOpenAITokenProvider(accounts, NewOAuthTokenCache(rdb), nil)
+	logs := &usageLogRepository{client: client, sql: integrationDB}
+	upstream := &siwcSettlementUpstream{t: t, accountID: account.ID}
+	gateway := service.NewOpenAIGatewayService(accounts, logs, NewUsageBillingRepository(client, integrationDB), users, nil, rates,
+		NewGatewayCache(rdb), cfg, pool, concurrency, service.NewBillingService(cfg, nil), service.NewRateLimitService(accounts, nil, nil),
+		cache, upstream, &service.DeferredService{}, tokenProvider, nil, nil, nil, nil, nil, nil)
+	h := handler.NewOpenAIGatewayHandler(gateway, concurrency, cache, api, nil, nil, nil, nil, cfg)
+	router := gin.New()
+	routes.RegisterGatewayRoutes(router, &handler.Handlers{OpenAIGateway: h}, middleware.NewAPIKeyAuthMiddleware(api, nil, cfg), nil, cfg)
+	send := func(id, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(context.WithValue(ctx, ctxkey.ClientRequestID, id), http.MethodPost, "/v1/responses", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key.Key)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.NotContains(t, rec.Body.String(), key.Key)
+		return rec
+	}
+	const request = `{"model":"gpt-5.4","input":"hi","stream":true}`
+	const noUsage = `data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}` + "\n\n"
+	const partial = `data: {"type":"response.failed","response":{"usage":{"input_tokens":400,"output_tokens":30},"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}` + "\n\n"
+	const heartbeat = ": keep-alive\n\n"
+	denied := send("denied-"+suffix, `{"model":"unlisted","input":"hi"}`)
+	require.Equal(t, 404, denied.Code, denied.Body.String())
+	require.Zero(t, upstream.calls)
+	upstream.body = partial
+	pre := send("precommit-"+suffix, request)
+	require.Equal(t, 429, pre.Code, pre.Body.String())
+	require.Equal(t, "false", pre.Header().Get("X-Should-Retry"))
+	upstream.body = heartbeat + noUsage
+	empty := send("empty-"+suffix, request)
+	require.Equal(t, 200, empty.Code, empty.Body.String())
+	require.Contains(t, empty.Body.String(), "event: error")
+	balance, err := users.GetByID(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, user.Balance, balance.Balance)
+	upstream.body = heartbeat + partial
+	for range 2 {
+		rec := send("partial-"+suffix, request)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "event: error")
+	}
+	require.Equal(t, 4, upstream.calls)
+	var deductions, logged int
+	var cost float64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT count(*) FROM usage_billing_dedup WHERE api_key_id = $1", key.ID).Scan(&deductions))
+	require.Equal(t, 1, deductions)
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT count(*),COALESCE(sum(actual_cost),0) FROM usage_logs WHERE api_key_id = $1", key.ID).Scan(&logged, &cost))
+	require.Equal(t, 1, logged)
+	require.Positive(t, cost)
+	balance, err = users.GetByID(ctx, user.ID)
+	require.NoError(t, err)
+	require.InDelta(t, user.Balance-cost, balance.Balance, 1e-8)
+	used, err := keys.GetByID(ctx, key.ID)
+	require.NoError(t, err)
+	require.InDelta(t, cost, used.QuotaUsed, 1e-8)
+	// The snapshot and access-token cache are deliberately stale after this update.
+	_, err = integrationDB.ExecContext(ctx, `UPDATE accounts SET credentials=credentials||'{"siwc_state":"verifying","_token_version":2}'::jsonb WHERE id=$1`, account.ID)
+	require.NoError(t, err)
+	blocked := send("verifying-"+suffix, request)
+	require.GreaterOrEqual(t, blocked.Code, 400)
+	require.Equal(t, 4, upstream.calls)
+}
+
+type siwcSettlementUpstream struct {
+	t         *testing.T
+	accountID int64
+	body      string
+	calls     int
+}
+
+func (u *siwcSettlementUpstream) Do(r *http.Request, proxy string, id int64, _ int) (*http.Response, error) {
+	u.calls++
+	require.Equal(u.t, u.accountID, id)
+	require.Empty(u.t, proxy)
+	require.Equal(u.t, openai.SIWCAPIBaseURL+"/responses", r.URL.String())
+	require.Equal(u.t, "Bearer verified", r.Header.Get("Authorization"))
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(u.body))}, nil
 }

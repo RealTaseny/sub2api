@@ -171,7 +171,7 @@ func TestAdminService_CreateUser_SnapshotsDefaultPlatformQuotas(t *testing.T) {
 		SettingKeyAuthSourceDefaultEmailGrantOnSignup: "true",
 		SettingKeyAuthSourcePlatformQuotas("email"):   `{"openai":{"daily":3}}`,
 	}}, &config.Config{})
-	svc := NewAdminService(nil, users, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, settings, nil, nil, nil, nil, nil, nil, nil, nil, nil, quotas)
+	svc := NewAdminService(nil, users, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, settings, nil, nil, nil, nil, nil, nil, nil, quotas)
 
 	user, err := svc.CreateUser(context.Background(), &CreateUserInput{
 		Email:    "quota-defaults@example.test",
@@ -186,17 +186,11 @@ func TestAdminService_CreateUser_SnapshotsDefaultPlatformQuotas(t *testing.T) {
 		require.Equal(t, user.ID, record.UserID)
 		records[record.Platform] = record
 	}
-	require.Len(t, records, 5, "unconfigured platforms must not receive quota rows")
+	require.Len(t, records, 1, "unconfigured platforms must not receive quota rows")
 	require.Equal(t, 100.0, *records["openai"].DailyLimitUSD, "admin creation uses system defaults, not email signup overrides")
 	require.Equal(t, 700.0, *records["openai"].WeeklyLimitUSD)
 	require.Equal(t, 3000.0, *records["openai"].MonthlyLimitUSD)
-	require.Equal(t, 100.0, *records["anthropic"].DailyLimitUSD)
-	require.Equal(t, 500.0, *records["gemini"].DailyLimitUSD)
-	require.Equal(t, 500.0, *records["antigravity"].DailyLimitUSD)
-	require.NotNil(t, records["grok"].DailyLimitUSD, "zero is an explicit limit")
-	require.Zero(t, *records["grok"].DailyLimitUSD)
-	require.Nil(t, records["anthropic"].WeeklyLimitUSD)
-	require.Nil(t, records["anthropic"].MonthlyLimitUSD)
+	require.NotContains(t, records, "anthropic")
 }
 
 func TestAdminService_CreateUser_UnlimitedDefaultsDoNotCreateQuotaRows(t *testing.T) {

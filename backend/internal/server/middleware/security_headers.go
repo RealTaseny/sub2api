@@ -155,12 +155,7 @@ func isAPIRoutePath(c *gin.Context) bool {
 	if c == nil || c.Request == nil || c.Request.URL == nil {
 		return false
 	}
-	path := c.Request.URL.Path
-	return strings.HasPrefix(path, "/v1/") ||
-		strings.HasPrefix(path, "/v1beta/") ||
-		strings.HasPrefix(path, "/antigravity/") ||
-		strings.HasPrefix(path, "/responses") ||
-		strings.HasPrefix(path, "/images")
+	return strings.HasPrefix(c.Request.URL.Path, "/v1/")
 }
 
 // enhanceCSPPolicy 确保 CSP 策略包含 nonce 支持和运行时组件必需域名。

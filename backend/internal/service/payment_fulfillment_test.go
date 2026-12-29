@@ -756,7 +756,7 @@ func TestAlreadyProcessedRecoversStaleRechargingLease(t *testing.T) {
 	require.NoError(t, err)
 
 	groupRepo := &subscriptionGroupRepoStub{
-		group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription},
+		group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 	}
 	svc := &PaymentService{
 		entClient:       client,
@@ -781,7 +781,7 @@ func TestFulfillmentLeaseVersionRejectsStaleWorker(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, firstLease)
 
-	_, err = client.PaymentOrder.UpdateOneID(order.ID).SetUpdatedAt(staleAt).Save(ctx)
+	_, err = client.PaymentOrder.UpdateOneID(order.ID).SetUpdatedAt(staleAt.UTC()).Save(ctx)
 	require.NoError(t, err)
 	time.Sleep(time.Millisecond)
 	staleOrder, err := client.PaymentOrder.Get(ctx, order.ID)
@@ -907,7 +907,7 @@ func TestExecuteBalanceFulfillmentRecoversAfterRedeemWithoutCreditingAgain(t *te
 		ClearPlanID().
 		ClearSubscriptionGroupID().
 		ClearSubscriptionDays().
-		SetUpdatedAt(staleAt).
+		SetUpdatedAt(staleAt.UTC()).
 		Save(ctx)
 	require.NoError(t, err)
 
@@ -1057,7 +1057,7 @@ func TestExecuteSubscriptionFulfillmentRecoversCommittedAssignmentWithoutExtendi
 		Notes:     "manual note\n" + paymentSubscriptionOrderNote(order.ID) + "\nretained note",
 	})
 	groupRepo := &subscriptionGroupRepoStub{
-		group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription},
+		group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 	}
 	svc := &PaymentService{
 		entClient:       client,
@@ -1081,7 +1081,7 @@ func TestExecuteSubscriptionFulfillmentRecoversCommittedAssignmentWithoutExtendi
 	// must make replay a no-op for the subscription entitlement.
 	_, err = client.PaymentOrder.UpdateOneID(order.ID).
 		SetStatus(OrderStatusRecharging).
-		SetUpdatedAt(staleAt).
+		SetUpdatedAt(staleAt.UTC()).
 		ClearCompletedAt().
 		Save(ctx)
 	require.NoError(t, err)
@@ -1140,7 +1140,7 @@ func createPaymentFulfillmentSubscriptionOrder(
 		SetExpiresAt(time.Now().Add(time.Hour)).
 		SetClientIP("127.0.0.1").
 		SetSrcHost("api.example.com").
-		SetUpdatedAt(updatedAt).
+		SetUpdatedAt(updatedAt.UTC()).
 		Save(ctx)
 	require.NoError(t, err)
 	return order
@@ -1208,11 +1208,11 @@ func TestExecuteSubscriptionFulfillmentAppliesAffiliateRebate(t *testing.T) {
 	}}, nil)
 	subRepo := newSubscriptionUserSubRepoStub()
 	subscriptionSvc := NewSubscriptionService(&subscriptionGroupRepoStub{
-		group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription},
+		group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 	}, subRepo, nil, nil, nil)
 	svc := &PaymentService{
 		entClient:        client,
-		groupRepo:        &subscriptionGroupRepoStub{group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription}},
+		groupRepo:        &subscriptionGroupRepoStub{group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription}},
 		subscriptionSvc:  subscriptionSvc,
 		affiliateService: NewAffiliateService(affiliateRepo, settingSvc, nil, nil),
 	}
@@ -1307,11 +1307,11 @@ func TestExecuteSubscriptionFulfillmentDoesNotDuplicateWorkAfterLegacySuccessAud
 	}}, nil)
 	subRepo := newSubscriptionUserSubRepoStub()
 	subscriptionSvc := NewSubscriptionService(&subscriptionGroupRepoStub{
-		group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription},
+		group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription},
 	}, subRepo, nil, nil, nil)
 	svc := &PaymentService{
 		entClient:        client,
-		groupRepo:        &subscriptionGroupRepoStub{group: &Group{ID: 7, Status: payment.EntityStatusActive, SubscriptionType: SubscriptionTypeSubscription}},
+		groupRepo:        &subscriptionGroupRepoStub{group: &Group{ID: 7, Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription}},
 		subscriptionSvc:  subscriptionSvc,
 		affiliateService: NewAffiliateService(affiliateRepo, settingSvc, nil, nil),
 	}

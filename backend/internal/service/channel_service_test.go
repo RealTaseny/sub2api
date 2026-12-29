@@ -128,7 +128,11 @@ func (m *mockChannelRepository) GetGroupPlatforms(ctx context.Context, groupIDs 
 	if m.getGroupPlatformsFn != nil {
 		return m.getGroupPlatformsFn(ctx, groupIDs)
 	}
-	return nil, nil
+	out := make(map[int64]string, len(groupIDs))
+	for _, gid := range groupIDs {
+		out[gid] = PlatformOpenAI
+	}
+	return out, nil
 }
 
 func (m *mockChannelRepository) ListModelPricing(ctx context.Context, channelID int64) ([]ChannelModelPricing, error) {
@@ -221,7 +225,7 @@ func newTestChannelServiceWithAuth(repo *mockChannelRepository, auth *mockChanne
 	return NewChannelService(repo, nil, auth, nil, nil)
 }
 
-// makeStandardRepo returns a repo that serves one active channel with anthropic pricing
+// makeStandardRepo returns a repo that serves one active channel with openai pricing
 // for group 1, with the given model pricing and model mapping.
 func makeStandardRepo(ch Channel, groupPlatforms map[int64]string) *mockChannelRepository {
 	return &mockChannelRepository{
@@ -248,31 +252,31 @@ func TestBuildModelMappingChain(t *testing.T) {
 	}{
 		{
 			name:          "no mapping, no upstream diff",
-			result:        ChannelMappingResult{Mapped: false, MappedModel: "claude-sonnet-4"},
-			requestModel:  "claude-sonnet-4",
-			upstreamModel: "claude-sonnet-4",
+			result:        ChannelMappingResult{Mapped: false, MappedModel: "gpt-small-4"},
+			requestModel:  "gpt-small-4",
+			upstreamModel: "gpt-small-4",
 			want:          "",
 		},
 		{
 			name:          "no mapping, upstream differs",
-			result:        ChannelMappingResult{Mapped: false, MappedModel: "claude-sonnet-4"},
-			requestModel:  "claude-sonnet-4",
-			upstreamModel: "claude-sonnet-4-20250514",
-			want:          "claude-sonnet-4\u2192claude-sonnet-4-20250514",
+			result:        ChannelMappingResult{Mapped: false, MappedModel: "gpt-small-4"},
+			requestModel:  "gpt-small-4",
+			upstreamModel: "gpt-small-4-20250514",
+			want:          "gpt-small-4\u2192gpt-small-4-20250514",
 		},
 		{
 			name:          "mapped, upstream differs",
-			result:        ChannelMappingResult{Mapped: true, MappedModel: "claude-sonnet-4-20250514"},
+			result:        ChannelMappingResult{Mapped: true, MappedModel: "gpt-small-4-20250514"},
 			requestModel:  "my-model",
 			upstreamModel: "actual-upstream",
-			want:          "my-model\u2192claude-sonnet-4-20250514\u2192actual-upstream",
+			want:          "my-model\u2192gpt-small-4-20250514\u2192actual-upstream",
 		},
 		{
 			name:          "mapped, upstream same as mapped",
-			result:        ChannelMappingResult{Mapped: true, MappedModel: "claude-sonnet-4-20250514"},
-			requestModel:  "claude-sonnet-4",
-			upstreamModel: "claude-sonnet-4-20250514",
-			want:          "claude-sonnet-4\u2192claude-sonnet-4-20250514",
+			result:        ChannelMappingResult{Mapped: true, MappedModel: "gpt-small-4-20250514"},
+			requestModel:  "gpt-small-4",
+			upstreamModel: "gpt-small-4-20250514",
+			want:          "gpt-small-4\u2192gpt-small-4-20250514",
 		},
 		{
 			name:          "mapped, upstream empty",
@@ -312,27 +316,27 @@ func TestReplaceModelInBody(t *testing.T) {
 		},
 		{
 			name:     "model already equal",
-			body:     []byte(`{"model":"claude-sonnet-4","temperature":0.7}`),
-			newModel: "claude-sonnet-4",
+			body:     []byte(`{"model":"gpt-small-4","temperature":0.7}`),
+			newModel: "gpt-small-4",
 			check: func(t *testing.T, result []byte) {
-				require.Equal(t, []byte(`{"model":"claude-sonnet-4","temperature":0.7}`), result)
+				require.Equal(t, []byte(`{"model":"gpt-small-4","temperature":0.7}`), result)
 			},
 		},
 		{
 			name:     "model different",
-			body:     []byte(`{"model":"claude-sonnet-4","temperature":0.7}`),
-			newModel: "claude-opus-4",
+			body:     []byte(`{"model":"gpt-small-4","temperature":0.7}`),
+			newModel: "gpt-large-4",
 			check: func(t *testing.T, result []byte) {
-				require.Contains(t, string(result), `"model":"claude-opus-4"`)
+				require.Contains(t, string(result), `"model":"gpt-large-4"`)
 				require.Contains(t, string(result), `"temperature"`)
 			},
 		},
 		{
 			name:     "no model field",
 			body:     []byte(`{"temperature":0.7}`),
-			newModel: "claude-opus-4",
+			newModel: "gpt-large-4",
 			check: func(t *testing.T, result []byte) {
-				require.Contains(t, string(result), `"model":"claude-opus-4"`)
+				require.Contains(t, string(result), `"model":"gpt-large-4"`)
 				require.Contains(t, string(result), `"temperature"`)
 			},
 		},
@@ -360,7 +364,7 @@ func TestValidateNoConflictingModels(t *testing.T) {
 		{
 			name: "no duplicates",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4", "claude-opus-4"}},
+				{Platform: "openai", Models: []string{"gpt-small-4", "gpt-large-4"}},
 				{Platform: "openai", Models: []string{"gpt-5.1"}},
 			},
 			wantErr: false,
@@ -368,25 +372,17 @@ func TestValidateNoConflictingModels(t *testing.T) {
 		{
 			name: "same platform duplicate",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4"}},
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4"}},
+				{Platform: "openai", Models: []string{"gpt-small-4"}},
+				{Platform: "openai", Models: []string{"gpt-small-4"}},
 			},
 			wantErr:     true,
-			errContains: "claude-sonnet-4",
-		},
-		{
-			name: "same model different platform",
-			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"model-a"}},
-				{Platform: "openai", Models: []string{"model-a"}},
-			},
-			wantErr: false,
+			errContains: "gpt-small-4",
 		},
 		{
 			name: "case insensitive",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"Claude"}},
-				{Platform: "anthropic", Models: []string{"claude"}},
+				{Platform: "openai", Models: []string{"GPT"}},
+				{Platform: "openai", Models: []string{"gpt"}},
 			},
 			wantErr: true,
 		},
@@ -398,8 +394,8 @@ func TestValidateNoConflictingModels(t *testing.T) {
 		{
 			name: "wildcard_vs_wildcard_conflict",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-*"}},
-				{Platform: "anthropic", Models: []string{"claude-opus-*"}},
+				{Platform: "openai", Models: []string{"gpt-*"}},
+				{Platform: "openai", Models: []string{"gpt-large-*"}},
 			},
 			wantErr:     true,
 			errContains: "conflict",
@@ -407,25 +403,17 @@ func TestValidateNoConflictingModels(t *testing.T) {
 		{
 			name: "wildcard_vs_exact_conflict",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-*"}},
-				{Platform: "anthropic", Models: []string{"claude-opus-4-6"}},
+				{Platform: "openai", Models: []string{"gpt-*"}},
+				{Platform: "openai", Models: []string{"gpt-large-4-6"}},
 			},
 			wantErr:     true,
 			errContains: "conflict",
 		},
 		{
-			name: "no_conflict_different_platform",
-			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-opus-*"}},
-				{Platform: "openai", Models: []string{"claude-*"}},
-			},
-			wantErr: false,
-		},
-		{
 			name: "no_conflict_same_platform_different_prefix",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-opus-*"}},
-				{Platform: "anthropic", Models: []string{"gpt-*"}},
+				{Platform: "openai", Models: []string{"gpt-large-*"}},
+				{Platform: "openai", Models: []string{"gpt-small-*"}},
 			},
 			wantErr: false,
 		},
@@ -441,22 +429,20 @@ func TestValidateNoConflictingModels(t *testing.T) {
 		// 以下三例：冲突检测必须与 normalizeChannelPricingModelName 用同一套归一化，
 		// 否则校验放行、写进缓存后键相同，后写的定价会静默覆盖前一条。
 		{
-			name: "claude_dot_and_hyphen_spelling_conflict",
+			name: "gpt_dot_and_hyphen_remain_distinct",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4.5"}},
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4-5"}},
+				{Platform: "openai", Models: []string{"gpt-small-4.5"}},
+				{Platform: "openai", Models: []string{"gpt-small-4-5"}},
 			},
-			wantErr:     true,
-			errContains: "conflict",
+			wantErr: false,
 		},
 		{
-			name: "claude_dot_and_hyphen_spelling_conflict_wildcard",
+			name: "gpt_dot_and_hyphen_remain_distinct_wildcard",
 			pricingList: []ChannelModelPricing{
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4.5*"}},
-				{Platform: "anthropic", Models: []string{"claude-sonnet-4-5-x"}},
+				{Platform: "openai", Models: []string{"gpt-small-4.5*"}},
+				{Platform: "openai", Models: []string{"gpt-small-4-5-x"}},
 			},
-			wantErr:     true,
-			errContains: "conflict",
+			wantErr: false,
 		},
 		{
 			name: "surrounding_whitespace_conflict",
@@ -468,8 +454,7 @@ func TestValidateNoConflictingModels(t *testing.T) {
 			errContains: "conflict",
 		},
 		{
-			// 只有 claude-* 前缀才做 "." → "-"，别把其它平台也一起归一化了
-			name: "non_claude_dot_spelling_is_not_normalized",
+			name: "non_gpt_dot_spelling_is_not_normalized",
 			pricingList: []ChannelModelPricing{
 				{Platform: "openai", Models: []string{"gpt-5.6"}},
 				{Platform: "openai", Models: []string{"gpt-5-6"}},
@@ -519,14 +504,14 @@ func TestValidateNoConflictingMappings(t *testing.T) {
 		{
 			name: "no conflict",
 			mapping: map[string]map[string]string{
-				"anthropic": {"claude-opus-*": "opus", "gpt-*": "gpt"},
+				"openai": {"gpt-large-*": "large", "gpt-small-*": "small"},
 			},
 			wantErr: false,
 		},
 		{
 			name: "wildcard vs wildcard conflict",
 			mapping: map[string]map[string]string{
-				"anthropic": {"claude-*": "a", "claude-opus-*": "b"},
+				"openai": {"gpt-*": "a", "gpt-large-*": "b"},
 			},
 			wantErr:     true,
 			errContains: "conflict",
@@ -537,7 +522,7 @@ func TestValidateNoConflictingMappings(t *testing.T) {
 			// 这条用来卡住：定价侧的归一化修复不能顺手套到映射侧，否则会误报冲突。
 			name: "mapping keeps dot and hyphen spelling separate",
 			mapping: map[string]map[string]string{
-				"anthropic": {"claude-sonnet-4.5": "a", "claude-sonnet-4-5": "b"},
+				"openai": {"gpt-small-4.5": "a", "gpt-small-4-5": "b"},
 			},
 			wantErr: false,
 		},
@@ -550,20 +535,11 @@ func TestValidateNoConflictingMappings(t *testing.T) {
 			errContains: "conflict",
 		},
 		{
-			name: "exact duplicate conflict",
+			name: "unsupported mapping platform",
 			mapping: map[string]map[string]string{
-				"anthropic": {"claude-opus-4": "a"},
-				"openai":    {"claude-opus-4": "b"},
+				"retired": {"gpt-*": "a"},
 			},
-			wantErr: false, // different platforms
-		},
-		{
-			name: "different platforms no conflict",
-			mapping: map[string]map[string]string{
-				"anthropic": {"claude-*": "a"},
-				"openai":    {"claude-*": "b"},
-			},
-			wantErr: false,
+			wantErr: true, errContains: "OpenAI",
 		},
 	}
 
@@ -590,38 +566,38 @@ func TestConflictsBetween(t *testing.T) {
 	}{
 		{
 			name: "exact same",
-			a:    modelEntry{prefix: "claude-opus-4", wildcard: false},
-			b:    modelEntry{prefix: "claude-opus-4", wildcard: false},
+			a:    modelEntry{prefix: "gpt-large-4", wildcard: false},
+			b:    modelEntry{prefix: "gpt-large-4", wildcard: false},
 			want: true,
 		},
 		{
 			name: "exact different",
-			a:    modelEntry{prefix: "claude-opus-4", wildcard: false},
+			a:    modelEntry{prefix: "gpt-large-4", wildcard: false},
 			b:    modelEntry{prefix: "gpt-4o", wildcard: false},
 			want: false,
 		},
 		{
 			name: "wildcard matches exact",
-			a:    modelEntry{prefix: "claude-", wildcard: true},
-			b:    modelEntry{prefix: "claude-opus-4", wildcard: false},
+			a:    modelEntry{prefix: "gpt-", wildcard: true},
+			b:    modelEntry{prefix: "gpt-large-4", wildcard: false},
 			want: true,
 		},
 		{
 			name: "exact does not match unrelated wildcard",
 			a:    modelEntry{prefix: "gpt-4o", wildcard: false},
-			b:    modelEntry{prefix: "claude-", wildcard: true},
+			b:    modelEntry{prefix: "gpt-large-", wildcard: true},
 			want: false,
 		},
 		{
 			name: "wildcard prefix overlap",
-			a:    modelEntry{prefix: "claude-", wildcard: true},
-			b:    modelEntry{prefix: "claude-opus-", wildcard: true},
+			a:    modelEntry{prefix: "gpt-", wildcard: true},
+			b:    modelEntry{prefix: "gpt-large-", wildcard: true},
 			want: true,
 		},
 		{
 			name: "wildcards no overlap",
-			a:    modelEntry{prefix: "claude-", wildcard: true},
-			b:    modelEntry{prefix: "gpt-", wildcard: true},
+			a:    modelEntry{prefix: "gpt-small-", wildcard: true},
+			b:    modelEntry{prefix: "gpt-large-", wildcard: true},
 			want: false,
 		},
 		{
@@ -652,7 +628,7 @@ func TestGetChannelForGroup_Success(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	result, err := svc.GetChannelForGroup(context.Background(), 10)
@@ -674,7 +650,7 @@ func TestGetChannelForGroup_InactiveChannel(t *testing.T) {
 		Status:   StatusDisabled,
 		GroupIDs: []int64{10},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	result, err := svc.GetChannelForGroup(context.Background(), 10)
@@ -688,7 +664,7 @@ func TestGetChannelForGroup_NoChannel(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	result, err := svc.GetChannelForGroup(context.Background(), 999)
@@ -718,13 +694,13 @@ func TestGetChannelModelPricing_ExactMatch(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(15e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result)
 	require.Equal(t, int64(100), result.ID)
 	require.InDelta(t, 15e-6, *result.InputPrice, 1e-12)
@@ -736,34 +712,15 @@ func TestGetChannelModelPricing_CaseInsensitive(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(15e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "Claude-Opus-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "GPT-Large-4")
 	require.NotNil(t, result)
 	require.Equal(t, int64(100), result.ID)
-}
-
-func TestGetChannelModelPricing_NormalizesDotsAndHyphens(t *testing.T) {
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4.8"}, BillingMode: BillingModePerRequest, PerRequestPrice: testPtrFloat64(0.007)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4-8")
-	require.NotNil(t, result)
-	require.Equal(t, int64(100), result.ID)
-	require.Equal(t, BillingModePerRequest, result.BillingMode)
-	require.InDelta(t, 0.007, *result.PerRequestPrice, 1e-12)
 }
 
 func TestGetChannelModelPricing_WildcardMatch(t *testing.T) {
@@ -772,13 +729,13 @@ func TestGetChannelModelPricing_WildcardMatch(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 200, Platform: "anthropic", Models: []string{"claude-*"}, InputPrice: testPtrFloat64(10e-6)},
+			{ID: 200, Platform: "openai", Models: []string{"gpt-*"}, InputPrice: testPtrFloat64(10e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-sonnet-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-small-4")
 	require.NotNil(t, result)
 	require.Equal(t, int64(200), result.ID)
 }
@@ -789,16 +746,16 @@ func TestGetChannelModelPricing_WildcardFirstMatch(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 200, Platform: "anthropic", Models: []string{"claude-*"}, InputPrice: testPtrFloat64(10e-6)},
-			{ID: 300, Platform: "anthropic", Models: []string{"claude-sonnet-*"}, InputPrice: testPtrFloat64(5e-6)},
+			{ID: 200, Platform: "openai", Models: []string{"gpt-*"}, InputPrice: testPtrFloat64(10e-6)},
+			{ID: 300, Platform: "openai", Models: []string{"gpt-small-*"}, InputPrice: testPtrFloat64(5e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-sonnet-4-20250514")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-small-4-20250514")
 	require.NotNil(t, result)
-	// "claude-*" is defined first, so it matches first regardless of prefix length
+	// "gpt-*" is defined first, so it matches first regardless of prefix length
 	require.Equal(t, int64(200), result.ID)
 	require.InDelta(t, 10e-6, *result.InputPrice, 1e-12)
 }
@@ -809,10 +766,10 @@ func TestGetChannelModelPricing_NoMatch(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(15e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-5.1")
@@ -825,45 +782,13 @@ func TestGetChannelModelPricing_InactiveChannel(t *testing.T) {
 		Status:   StatusDisabled,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
-	require.Nil(t, result)
-}
-
-func TestGetChannelModelPricing_PlatformFiltering(t *testing.T) {
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10, 20},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "openai", Models: []string{"gpt-5.1"}, InputPrice: testPtrFloat64(5e-6)},
-			{ID: 200, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic", 20: "openai"})
-	svc := newTestChannelService(repo)
-
-	// Group 10 (anthropic) should NOT see openai pricing
-	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-5.1")
-	require.Nil(t, result)
-
-	// Group 10 (anthropic) should see anthropic pricing
-	result = svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
-	require.NotNil(t, result)
-	require.Equal(t, int64(200), result.ID)
-
-	// Group 20 (openai) should see openai pricing
-	result = svc.GetChannelModelPricing(context.Background(), 20, "gpt-5.1")
-	require.NotNil(t, result)
-	require.Equal(t, int64(100), result.ID)
-
-	// Group 20 (openai) should NOT see anthropic pricing
-	result = svc.GetChannelModelPricing(context.Background(), 20, "claude-opus-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.Nil(t, result)
 }
 
@@ -873,13 +798,13 @@ func TestGetChannelModelPricing_ReturnsCopy(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(15e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result)
 
 	// Mutate the returned pricing's slice fields — original cache should not be affected
@@ -888,7 +813,7 @@ func TestGetChannelModelPricing_ReturnsCopy(t *testing.T) {
 	result.ID = 999
 
 	// Original cache should not be affected (slice independence + struct copy)
-	result2 := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result2 := svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result2)
 	require.Equal(t, 1, len(result2.Models))
 	require.Equal(t, int64(100), result2.ID)
@@ -902,12 +827,12 @@ func TestResolveChannelMapping_NoChannel(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	// Group 999 is not in any channel
-	result := svc.ResolveChannelMapping(context.Background(), 999, "claude-opus-4")
-	require.Equal(t, "claude-opus-4", result.MappedModel)
+	result := svc.ResolveChannelMapping(context.Background(), 999, "gpt-large-4")
+	require.Equal(t, "gpt-large-4", result.MappedModel)
 	require.False(t, result.Mapped)
 	require.Equal(t, int64(0), result.ChannelID)
 }
@@ -918,17 +843,17 @@ func TestResolveChannelMapping_ExactMapping(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4": "claude-sonnet-4-20250514",
+			"openai": {
+				"gpt-small-4": "gpt-small-4-20250514",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-sonnet-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-small-4")
 	require.True(t, result.Mapped)
-	require.Equal(t, "claude-sonnet-4-20250514", result.MappedModel)
+	require.Equal(t, "gpt-small-4-20250514", result.MappedModel)
 	require.Equal(t, int64(1), result.ChannelID)
 }
 
@@ -938,12 +863,12 @@ func TestResolveChannelMapping_WildcardMapping(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
+			"openai": {
 				"*": "gpt-5.4",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	result := svc.ResolveChannelMapping(context.Background(), 10, "any-model-name")
@@ -957,16 +882,16 @@ func TestResolveChannelMapping_WildcardFirstMatch(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-*":        "target2",
-				"claude-sonnet-*": "target1",
+			"openai": {
+				"gpt-*":       "target2",
+				"gpt-small-*": "target1",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-sonnet-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-small-4")
 	require.True(t, result.Mapped)
 	// map iteration order is non-deterministic, so the first-match depends on
 	// insertion order which Go maps don't guarantee; verify that one of the
@@ -980,17 +905,17 @@ func TestResolveChannelMapping_NoMapping(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4": "mapped",
+			"openai": {
+				"gpt-small-4": "mapped",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-opus-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-large-4")
 	require.False(t, result.Mapped)
-	require.Equal(t, "claude-opus-4", result.MappedModel)
+	require.Equal(t, "gpt-large-4", result.MappedModel)
 	require.Equal(t, int64(1), result.ChannelID)
 }
 
@@ -1001,10 +926,10 @@ func TestResolveChannelMapping_DefaultBillingModelSource(t *testing.T) {
 		GroupIDs:           []int64{10},
 		BillingModelSource: "", // empty
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-opus-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-large-4")
 	require.Equal(t, BillingModelSourceChannelMapped, result.BillingModelSource)
 }
 
@@ -1015,10 +940,10 @@ func TestResolveChannelMapping_UpstreamBillingModelSource(t *testing.T) {
 		GroupIDs:           []int64{10},
 		BillingModelSource: BillingModelSourceUpstream,
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-opus-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-large-4")
 	require.Equal(t, BillingModelSourceUpstream, result.BillingModelSource)
 }
 
@@ -1028,17 +953,17 @@ func TestResolveChannelMapping_InactiveChannel(t *testing.T) {
 		Status:   StatusDisabled,
 		GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4": "mapped",
+			"openai": {
+				"gpt-small-4": "mapped",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-sonnet-4")
+	result := svc.ResolveChannelMapping(context.Background(), 10, "gpt-small-4")
 	require.False(t, result.Mapped)
-	require.Equal(t, "claude-sonnet-4", result.MappedModel)
+	require.Equal(t, "gpt-small-4", result.MappedModel)
 	require.Equal(t, int64(0), result.ChannelID) // no channel
 }
 
@@ -1051,11 +976,11 @@ func TestIsModelRestricted_NoChannel(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	// Group 999 is not in any channel
-	restricted := svc.IsModelRestricted(context.Background(), 999, "claude-opus-4")
+	restricted := svc.IsModelRestricted(context.Background(), 999, "gpt-large-4")
 	require.False(t, restricted)
 }
 
@@ -1066,10 +991,10 @@ func TestIsModelRestricted_RestrictDisabled(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: false,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	// Even though model is not in pricing, RestrictModels=false
@@ -1084,7 +1009,7 @@ func TestIsModelRestricted_InactiveChannel(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	restricted := svc.IsModelRestricted(context.Background(), 10, "any-model")
@@ -1098,13 +1023,13 @@ func TestIsModelRestricted_ModelInPricing(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-opus-4", "claude-sonnet-4"}},
+			{Platform: "openai", Models: []string{"gpt-large-4", "gpt-small-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	restricted := svc.IsModelRestricted(context.Background(), 10, "claude-opus-4")
+	restricted := svc.IsModelRestricted(context.Background(), 10, "gpt-large-4")
 	require.False(t, restricted)
 }
 
@@ -1115,13 +1040,13 @@ func TestIsModelRestricted_ModelInWildcard(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-*"}},
+			{Platform: "openai", Models: []string{"gpt-*"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	restricted := svc.IsModelRestricted(context.Background(), 10, "claude-sonnet-4")
+	restricted := svc.IsModelRestricted(context.Background(), 10, "gpt-small-4")
 	require.False(t, restricted)
 }
 
@@ -1132,10 +1057,10 @@ func TestIsModelRestricted_ModelNotFound(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	restricted := svc.IsModelRestricted(context.Background(), 10, "gpt-5.1")
@@ -1149,13 +1074,13 @@ func TestIsModelRestricted_CaseInsensitive(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
-	restricted := svc.IsModelRestricted(context.Background(), 10, "Claude-Opus-4")
+	restricted := svc.IsModelRestricted(context.Background(), 10, "GPT-Large-4")
 	require.False(t, restricted)
 }
 
@@ -1171,10 +1096,10 @@ func TestResolveChannelMappingAndRestrict_NilGroupID(t *testing.T) {
 	}
 	svc := newTestChannelService(repo)
 
-	mapping, restricted := svc.ResolveChannelMappingAndRestrict(context.Background(), nil, "claude-opus-4")
+	mapping, restricted := svc.ResolveChannelMappingAndRestrict(context.Background(), nil, "gpt-large-4")
 	require.False(t, restricted)
 	require.False(t, mapping.Mapped)
-	require.Equal(t, "claude-opus-4", mapping.MappedModel)
+	require.Equal(t, "gpt-large-4", mapping.MappedModel)
 }
 
 func TestResolveChannelMappingAndRestrict_WithMapping(t *testing.T) {
@@ -1184,22 +1109,22 @@ func TestResolveChannelMappingAndRestrict_WithMapping(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-sonnet-4"}},
+			{Platform: "openai", Models: []string{"gpt-small-4"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {
-				"claude-sonnet-4": "claude-sonnet-4-20250514",
+			"openai": {
+				"gpt-small-4": "gpt-small-4-20250514",
 			},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	gid := int64(10)
-	mapping, restricted := svc.ResolveChannelMappingAndRestrict(context.Background(), &gid, "claude-sonnet-4")
+	mapping, restricted := svc.ResolveChannelMappingAndRestrict(context.Background(), &gid, "gpt-small-4")
 	require.False(t, restricted) // restricted 始终为 false，限制检查在调度阶段
 	require.True(t, mapping.Mapped)
-	require.Equal(t, "claude-sonnet-4-20250514", mapping.MappedModel)
+	require.Equal(t, "gpt-small-4-20250514", mapping.MappedModel)
 }
 
 func TestResolveChannelMappingAndRestrict_NoMapping(t *testing.T) {
@@ -1209,10 +1134,10 @@ func TestResolveChannelMappingAndRestrict_NoMapping(t *testing.T) {
 		GroupIDs:       []int64{10},
 		RestrictModels: true,
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-sonnet-4"}},
+			{Platform: "openai", Models: []string{"gpt-small-4"}},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	gid := int64(10)
@@ -1261,7 +1186,7 @@ func TestBuildCache_GroupPlatformError(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
 	repo := &mockChannelRepository{
@@ -1291,46 +1216,21 @@ func TestBuildCache_MultipleGroupsSameChannel(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10, 20, 30},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}, InputPrice: testPtrFloat64(15e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}, InputPrice: testPtrFloat64(15e-6)},
 		},
 	}
 	repo := makeStandardRepo(ch, map[int64]string{
-		10: "anthropic",
-		20: "anthropic",
-		30: "anthropic",
+		10: "openai",
+		20: "openai",
+		30: "openai",
 	})
 	svc := newTestChannelService(repo)
 
 	for _, gid := range []int64{10, 20, 30} {
-		result := svc.GetChannelModelPricing(context.Background(), gid, "claude-opus-4")
+		result := svc.GetChannelModelPricing(context.Background(), gid, "gpt-large-4")
 		require.NotNil(t, result, "group %d should have pricing", gid)
 		require.Equal(t, int64(100), result.ID)
 	}
-}
-
-func TestBuildCache_PlatformFiltering(t *testing.T) {
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10, 20},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}},
-			{ID: 200, Platform: "openai", Models: []string{"gpt-5.1"}},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{
-		10: "anthropic",
-		20: "openai",
-	})
-	svc := newTestChannelService(repo)
-
-	// anthropic group sees only anthropic models
-	require.NotNil(t, svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4"))
-	require.Nil(t, svc.GetChannelModelPricing(context.Background(), 10, "gpt-5.1"))
-
-	// openai group sees only openai models
-	require.NotNil(t, svc.GetChannelModelPricing(context.Background(), 20, "gpt-5.1"))
-	require.Nil(t, svc.GetChannelModelPricing(context.Background(), 20, "claude-opus-4"))
 }
 
 func TestBuildCache_WildcardPreservesConfigOrder(t *testing.T) {
@@ -1340,12 +1240,12 @@ func TestBuildCache_WildcardPreservesConfigOrder(t *testing.T) {
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
 			// Configuration order: shortest prefix first
-			{ID: 100, Platform: "anthropic", Models: []string{"c-*"}, InputPrice: testPtrFloat64(1e-6)},
-			{ID: 200, Platform: "anthropic", Models: []string{"c-son-*"}, InputPrice: testPtrFloat64(2e-6)},
-			{ID: 300, Platform: "anthropic", Models: []string{"c-son-4-*"}, InputPrice: testPtrFloat64(3e-6)},
+			{ID: 100, Platform: "openai", Models: []string{"c-*"}, InputPrice: testPtrFloat64(1e-6)},
+			{ID: 200, Platform: "openai", Models: []string{"c-son-*"}, InputPrice: testPtrFloat64(2e-6)},
+			{ID: 300, Platform: "openai", Models: []string{"c-son-4-*"}, InputPrice: testPtrFloat64(3e-6)},
 		},
 	}
-	repo := makeStandardRepo(ch, map[int64]string{10: "anthropic"})
+	repo := makeStandardRepo(ch, map[int64]string{10: "openai"})
 	svc := newTestChannelService(repo)
 
 	// "c-son-4-xxx" matches all three wildcards, but "c-*" (ID=100) is first in config
@@ -1373,7 +1273,7 @@ func TestInvalidateCache(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
 	repo := &mockChannelRepository{
@@ -1382,18 +1282,18 @@ func TestInvalidateCache(t *testing.T) {
 			return []Channel{ch}, nil
 		},
 		getGroupPlatformsFn: func(_ context.Context, _ []int64) (map[int64]string, error) {
-			return map[int64]string{10: "anthropic"}, nil
+			return map[int64]string{10: "openai"}, nil
 		},
 	}
 	svc := newTestChannelService(repo)
 
 	// First load
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result := svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result)
 	require.Equal(t, 1, callCount)
 
 	// Second call should use cache
-	result = svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result = svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result)
 	require.Equal(t, 1, callCount) // no new DB call
 
@@ -1401,7 +1301,7 @@ func TestInvalidateCache(t *testing.T) {
 	svc.invalidateCache()
 
 	// Next call should rebuild from DB
-	result = svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	result = svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.NotNil(t, result)
 	require.Equal(t, 2, callCount) // rebuilt
 }
@@ -1422,13 +1322,13 @@ func TestInvalidateCachePublishesToOtherInstances(t *testing.T) {
 				GroupIDs: []int64{10},
 				ModelPricing: []ChannelModelPricing{{
 					ID:       100,
-					Platform: PlatformAnthropic,
+					Platform: PlatformOpenAI,
 					Models:   []string{model},
 				}},
 			}}, nil
 		},
 		getGroupPlatformsFn: func(_ context.Context, _ []int64) (map[int64]string, error) {
-			return map[int64]string{10: PlatformAnthropic}, nil
+			return map[int64]string{10: PlatformOpenAI}, nil
 		},
 	}
 	subscriber := NewChannelService(subscriberRepo, nil, nil, nil, cachePubSub)
@@ -1524,12 +1424,12 @@ func TestCreate_DuplicateModel(t *testing.T) {
 	_, err := svc.Create(context.Background(), &CreateChannelInput{
 		Name: "new-channel",
 		ModelPricing: []ChannelModelPricing{
-			{Platform: "anthropic", Models: []string{"claude-opus-4"}},
-			{Platform: "anthropic", Models: []string{"claude-opus-4"}}, // duplicate
+			{Platform: "openai", Models: []string{"gpt-large-4"}},
+			{Platform: "openai", Models: []string{"gpt-large-4"}}, // duplicate
 		},
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "claude-opus-4")
+	require.Contains(t, err.Error(), "gpt-large-4")
 }
 
 func TestCreate_InvalidPricingIntervals(t *testing.T) {
@@ -1544,8 +1444,8 @@ func TestCreate_InvalidPricingIntervals(t *testing.T) {
 		Name: "new-channel",
 		ModelPricing: []ChannelModelPricing{
 			{
-				Platform: "anthropic",
-				Models:   []string{"claude-opus-4"},
+				Platform: "openai",
+				Models:   []string{"gpt-large-4"},
 				Intervals: []PricingInterval{
 					{MinTokens: 0, MaxTokens: testPtrInt(2000), InputPrice: testPtrFloat64(1e-6)},
 					{MinTokens: 1000, MaxTokens: testPtrInt(3000), InputPrice: testPtrFloat64(2e-6)},
@@ -1594,7 +1494,7 @@ func TestCreate_InvalidatesCache(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{10},
 		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: "anthropic", Models: []string{"claude-opus-4"}},
+			{ID: 100, Platform: "openai", Models: []string{"gpt-large-4"}},
 		},
 	}
 	repo := &mockChannelRepository{
@@ -1603,7 +1503,7 @@ func TestCreate_InvalidatesCache(t *testing.T) {
 			return []Channel{ch}, nil
 		},
 		getGroupPlatformsFn: func(_ context.Context, _ []int64) (map[int64]string, error) {
-			return map[int64]string{10: "anthropic"}, nil
+			return map[int64]string{10: "openai"}, nil
 		},
 		existsByNameFn: func(_ context.Context, _ string) (bool, error) {
 			return false, nil
@@ -1619,7 +1519,7 @@ func TestCreate_InvalidatesCache(t *testing.T) {
 	svc := newTestChannelService(repo)
 
 	// Load cache
-	_ = svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	_ = svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.Equal(t, 1, loadCount)
 
 	// Create triggers cache invalidation
@@ -1627,7 +1527,7 @@ func TestCreate_InvalidatesCache(t *testing.T) {
 	require.NoError(t, err)
 
 	// Next cache access should rebuild
-	_ = svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4")
+	_ = svc.GetChannelModelPricing(context.Background(), 10, "gpt-large-4")
 	require.Equal(t, 2, loadCount)
 }
 
@@ -1739,14 +1639,14 @@ func TestUpdate_DuplicateModel(t *testing.T) {
 	svc := newTestChannelService(repo)
 
 	dupPricing := []ChannelModelPricing{
-		{Platform: "anthropic", Models: []string{"claude-opus-4"}},
-		{Platform: "anthropic", Models: []string{"claude-opus-4"}},
+		{Platform: "openai", Models: []string{"gpt-large-4"}},
+		{Platform: "openai", Models: []string{"gpt-large-4"}},
 	}
 	_, err := svc.Update(context.Background(), 1, &UpdateChannelInput{
 		ModelPricing: &dupPricing,
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "claude-opus-4")
+	require.Contains(t, err.Error(), "gpt-large-4")
 }
 
 func TestUpdate_InvalidPricingIntervals(t *testing.T) {
@@ -1764,8 +1664,8 @@ func TestUpdate_InvalidPricingIntervals(t *testing.T) {
 
 	invalidPricing := []ChannelModelPricing{
 		{
-			Platform: "anthropic",
-			Models:   []string{"claude-opus-4"},
+			Platform: "openai",
+			Models:   []string{"gpt-large-4"},
 			Intervals: []PricingInterval{
 				{MinTokens: 0, MaxTokens: nil, InputPrice: testPtrFloat64(1e-6)},
 				{MinTokens: 2000, MaxTokens: testPtrInt(4000), InputPrice: testPtrFloat64(2e-6)},
@@ -2080,368 +1980,46 @@ func TestRemovePreviousResponseIDFromBody(t *testing.T) {
 // 7. isPlatformPricingMatch
 // ===========================================================================
 
-func TestIsPlatformPricingMatch(t *testing.T) {
-	tests := []struct {
-		name            string
-		groupPlatform   string
-		pricingPlatform string
-		want            bool
-	}{
-		{"antigravity does NOT match anthropic", PlatformAntigravity, PlatformAnthropic, false},
-		{"antigravity does NOT match gemini", PlatformAntigravity, PlatformGemini, false},
-		{"antigravity matches antigravity", PlatformAntigravity, PlatformAntigravity, true},
-		{"antigravity does NOT match openai", PlatformAntigravity, PlatformOpenAI, false},
-		{"anthropic matches anthropic", PlatformAnthropic, PlatformAnthropic, true},
-		{"anthropic does NOT match antigravity", PlatformAnthropic, PlatformAntigravity, false},
-		{"anthropic does NOT match gemini", PlatformAnthropic, PlatformGemini, false},
-		{"gemini matches gemini", PlatformGemini, PlatformGemini, true},
-		{"gemini does NOT match antigravity", PlatformGemini, PlatformAntigravity, false},
-		{"gemini does NOT match anthropic", PlatformGemini, PlatformAnthropic, false},
-		{"composite matches openai pricing", PlatformComposite, PlatformOpenAI, true},
-		{"composite matches gemini pricing", PlatformComposite, PlatformGemini, true},
-		{"composite matches kimi pricing", PlatformComposite, PlatformKimi, true},
-		{"composite matches zhipu pricing", PlatformComposite, PlatformZhipu, true},
-		{"composite matches deepseek pricing", PlatformComposite, PlatformDeepseek, true},
-		{"empty string matches nothing", "", PlatformAnthropic, false},
-		{"empty string matches empty", "", "", true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, isPlatformPricingMatch(tt.groupPlatform, tt.pricingPlatform))
-		})
-	}
-}
-
-// ===========================================================================
-// 8. matchingPlatforms
-// ===========================================================================
-
-func TestMatchingPlatforms(t *testing.T) {
-	tests := []struct {
-		name          string
-		groupPlatform string
-		want          []string
-	}{
-		{"antigravity returns itself only", PlatformAntigravity, []string{PlatformAntigravity}},
-		{"anthropic returns itself", PlatformAnthropic, []string{PlatformAnthropic}},
-		{"gemini returns itself", PlatformGemini, []string{PlatformGemini}},
-		{"openai returns itself", PlatformOpenAI, []string{PlatformOpenAI}},
-		{"composite returns concrete platforms", PlatformComposite, []string{PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := matchingPlatforms(tt.groupPlatform)
-			require.Equal(t, tt.want, result)
-		})
-	}
-}
-
-func TestCompositeChannelLookupUsesResolvedTargetPlatform(t *testing.T) {
-	channel := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{99},
-		ModelPricing: []ChannelModelPricing{
-			{Platform: PlatformOpenAI, Models: []string{"gpt-*"}},
-			{Platform: PlatformAnthropic, Models: []string{"claude-*"}},
-		},
-		ModelMapping: map[string]map[string]string{
-			PlatformOpenAI: {
-				"gpt-5": "gpt-5-mini",
-			},
-			PlatformAnthropic: {
-				"claude-*": "claude-sonnet-4-5",
-			},
-		},
-	}
-	cache := populateChannelCache([]Channel{channel}, map[int64]string{99: PlatformComposite})
-	svc := &ChannelService{}
-	svc.cache.Store(cache)
-
-	openAICtx := WithResolvedTargetPlatform(context.Background(), PlatformOpenAI)
-	require.NotNil(t, svc.GetChannelModelPricing(openAICtx, 99, "gpt-5"))
-	require.Nil(t, svc.GetChannelModelPricing(openAICtx, 99, "claude-sonnet-4-5"))
-	openAIResult := svc.ResolveChannelMapping(openAICtx, 99, "gpt-5")
-	require.True(t, openAIResult.Mapped)
-	require.Equal(t, "gpt-5-mini", openAIResult.MappedModel)
-
-	anthropicCtx := WithResolvedTargetPlatform(context.Background(), PlatformAnthropic)
-	require.NotNil(t, svc.GetChannelModelPricing(anthropicCtx, 99, "claude-sonnet-4-5"))
-	require.Nil(t, svc.GetChannelModelPricing(anthropicCtx, 99, "gpt-5"))
-	anthropicResult := svc.ResolveChannelMapping(anthropicCtx, 99, "claude-3-5-sonnet")
-	require.True(t, anthropicResult.Mapped)
-	require.Equal(t, "claude-sonnet-4-5", anthropicResult.MappedModel)
-}
-
-// ===========================================================================
-// 9. Antigravity platform isolation — no cross-platform pricing leakage
-// ===========================================================================
-
-func TestGetChannelModelPricing_AntigravityDoesNotSeeCrossPlatformPricing(t *testing.T) {
-	// Channel has anthropic pricing for claude-opus-4-6.
-	// Group 10 is antigravity — should NOT see the anthropic pricing.
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: PlatformAnthropic, Models: []string{"claude-opus-4-6"}, InputPrice: testPtrFloat64(15e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4-6")
-	require.Nil(t, result, "antigravity group should NOT see anthropic-platform pricing")
-}
-
-func TestGetChannelModelPricing_AnthropicCannotSeeAntigravityPricing(t *testing.T) {
-	// Channel has antigravity-platform pricing for claude-opus-4-6.
-	// Group 10 is anthropic — should NOT see antigravity pricing (no cross-platform leakage).
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 100, Platform: PlatformAntigravity, Models: []string{"claude-opus-4-6"}, InputPrice: testPtrFloat64(15e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAnthropic})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-opus-4-6")
-	require.Nil(t, result, "anthropic group should NOT see antigravity-platform pricing")
-}
-
-// ===========================================================================
-// 10. Antigravity platform isolation — no cross-platform model mapping
-// ===========================================================================
-
-func TestResolveChannelMapping_AntigravityDoesNotSeeCrossPlatformMapping(t *testing.T) {
-	// Channel has anthropic model mapping: claude-opus-4-5 → claude-opus-4-6.
-	// Group 10 is antigravity — should NOT apply the anthropic mapping.
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelMapping: map[string]map[string]string{
-			PlatformAnthropic: {
-				"claude-opus-4-5": "claude-opus-4-6",
-			},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-opus-4-5")
-	require.False(t, result.Mapped, "antigravity group should NOT apply anthropic mapping")
-	require.Equal(t, "claude-opus-4-5", result.MappedModel)
-}
-
-// ===========================================================================
-// 11. Antigravity platform isolation — same-name model across platforms
-// ===========================================================================
-
-func TestGetChannelModelPricing_AntigravityDoesNotSeeSameModelFromOtherPlatforms(t *testing.T) {
-	// anthropic 和 gemini 都定义了同名模型 "shared-model"，价格不同。
-	// antigravity 分组不应看到任何一个（各平台严格独立）。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 200, Platform: PlatformAnthropic, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(10e-6)},
-			{ID: 201, Platform: PlatformGemini, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(5e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "shared-model")
-	require.Nil(t, result, "antigravity group should NOT see anthropic/gemini-platform pricing")
-}
-
-func TestGetChannelModelPricing_AntigravityDoesNotSeeGeminiOnlyPricing(t *testing.T) {
-	// 只有 gemini 平台定义了模型 "gemini-model"。
-	// antigravity 分组不应看到 gemini 的定价。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 300, Platform: PlatformGemini, Models: []string{"gemini-model"}, InputPrice: testPtrFloat64(2e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "gemini-model")
-	require.Nil(t, result, "antigravity group should NOT see gemini-platform pricing")
-}
-
-func TestGetChannelModelPricing_AntigravityDoesNotSeeWildcardFromOtherPlatforms(t *testing.T) {
-	// anthropic 和 gemini 都有 "shared-*" 通配符定价。
-	// antigravity 分组不应命中任何一个。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 400, Platform: PlatformAnthropic, Models: []string{"shared-*"}, InputPrice: testPtrFloat64(10e-6)},
-			{ID: 401, Platform: PlatformGemini, Models: []string{"shared-*"}, InputPrice: testPtrFloat64(5e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.GetChannelModelPricing(context.Background(), 10, "shared-model")
-	require.Nil(t, result, "antigravity group should NOT see wildcard pricing from other platforms")
-}
-
-func TestResolveChannelMapping_AntigravityDoesNotSeeMappingFromOtherPlatforms(t *testing.T) {
-	// anthropic 和 gemini 都定义了同名模型映射 "alias" → 不同目标。
-	// antigravity 分组不应命中任何一个。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelMapping: map[string]map[string]string{
-			PlatformAnthropic: {"alias": "anthropic-target"},
-			PlatformGemini:    {"alias": "gemini-target"},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	result := svc.ResolveChannelMapping(context.Background(), 10, "alias")
-	require.False(t, result.Mapped, "antigravity group should NOT see mapping from other platforms")
-	require.Equal(t, "alias", result.MappedModel)
-}
-
-func TestCheckRestricted_AntigravityDoesNotSeeModelsFromOtherPlatforms(t *testing.T) {
-	// anthropic 和 gemini 都定义了同名模型 "shared-model"。
-	// antigravity 分组启用了 RestrictModels，"shared-model" 应被限制（各平台独立）。
-	ch := Channel{
-		ID:             1,
-		Status:         StatusActive,
-		RestrictModels: true,
-		GroupIDs:       []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 500, Platform: PlatformAnthropic, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(10e-6)},
-			{ID: 501, Platform: PlatformGemini, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(5e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	restricted := svc.IsModelRestricted(context.Background(), 10, "shared-model")
-	require.True(t, restricted, "shared-model from other platforms should be restricted for antigravity")
-
-	restricted = svc.IsModelRestricted(context.Background(), 10, "unknown-model")
-	require.True(t, restricted, "unknown-model should be restricted for antigravity")
-}
-
-func TestGetChannelModelPricing_AntigravityOwnPricingWorks(t *testing.T) {
-	// antigravity 平台自己配置的定价应正常生效（覆盖 Claude 和 Gemini 模型）。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 600, Platform: PlatformAntigravity, Models: []string{"claude-*"}, InputPrice: testPtrFloat64(15e-6)},
-			{ID: 601, Platform: PlatformAntigravity, Models: []string{"gemini-*"}, InputPrice: testPtrFloat64(2e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity})
-	svc := newTestChannelService(repo)
-
-	// Claude 模型匹配 antigravity 定价
-	result := svc.GetChannelModelPricing(context.Background(), 10, "claude-sonnet-4")
-	require.NotNil(t, result)
-	require.Equal(t, int64(600), result.ID)
-	require.InDelta(t, 15e-6, *result.InputPrice, 1e-12)
-
-	// Gemini 模型匹配 antigravity 定价
-	result = svc.GetChannelModelPricing(context.Background(), 10, "gemini-2.5-flash")
-	require.NotNil(t, result)
-	require.Equal(t, int64(601), result.ID)
-	require.InDelta(t, 2e-6, *result.InputPrice, 1e-12)
-}
-
-func TestGetChannelModelPricing_NonAntigravityUnaffected(t *testing.T) {
-	// 确保非 antigravity 平台的行为不受影响。
-	// anthropic 分组只能看到 anthropic 的定价，看不到 gemini 的。
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10, 20},
-		ModelPricing: []ChannelModelPricing{
-			{ID: 600, Platform: PlatformAnthropic, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(10e-6)},
-			{ID: 601, Platform: PlatformGemini, Models: []string{"shared-model"}, InputPrice: testPtrFloat64(5e-6)},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAnthropic, 20: PlatformGemini})
-	svc := newTestChannelService(repo)
-
-	// anthropic 分组应该只看到 anthropic 的定价
-	result := svc.GetChannelModelPricing(context.Background(), 10, "shared-model")
-	require.NotNil(t, result)
-	require.Equal(t, int64(600), result.ID)
-	require.InDelta(t, 10e-6, *result.InputPrice, 1e-12)
-
-	// gemini 分组应该只看到 gemini 的定价
-	result = svc.GetChannelModelPricing(context.Background(), 20, "shared-model")
-	require.NotNil(t, result)
-	require.Equal(t, int64(601), result.ID)
-	require.InDelta(t, 5e-6, *result.InputPrice, 1e-12)
-}
-
-// ---------------------------------------------------------------------------
-// 10. ToUsageFields
-// ---------------------------------------------------------------------------
-
 func TestToUsageFields_NoMapping(t *testing.T) {
 	r := ChannelMappingResult{
-		MappedModel:        "claude-opus-4",
+		MappedModel:        "gpt-large-4",
 		ChannelID:          1,
 		Mapped:             false,
 		BillingModelSource: BillingModelSourceRequested,
 	}
-	fields := r.ToUsageFields("claude-opus-4", "claude-opus-4")
+	fields := r.ToUsageFields("gpt-large-4", "gpt-large-4")
 	require.Equal(t, int64(1), fields.ChannelID)
-	require.Equal(t, "claude-opus-4", fields.OriginalModel)
-	require.Equal(t, "claude-opus-4", fields.ChannelMappedModel)
+	require.Equal(t, "gpt-large-4", fields.OriginalModel)
+	require.Equal(t, "gpt-large-4", fields.ChannelMappedModel)
 	require.Equal(t, BillingModelSourceRequested, fields.BillingModelSource)
 	require.Empty(t, fields.ModelMappingChain)
 }
 
 func TestToUsageFields_WithChannelMapping(t *testing.T) {
 	r := ChannelMappingResult{
-		MappedModel:        "claude-sonnet-4-20250514",
+		MappedModel:        "gpt-small-4-20250514",
 		ChannelID:          2,
 		Mapped:             true,
 		BillingModelSource: BillingModelSourceChannelMapped,
 	}
-	fields := r.ToUsageFields("claude-sonnet-4", "claude-sonnet-4-20250514")
+	fields := r.ToUsageFields("gpt-small-4", "gpt-small-4-20250514")
 	require.Equal(t, int64(2), fields.ChannelID)
-	require.Equal(t, "claude-sonnet-4", fields.OriginalModel)
-	require.Equal(t, "claude-sonnet-4-20250514", fields.ChannelMappedModel)
-	require.Equal(t, "claude-sonnet-4→claude-sonnet-4-20250514", fields.ModelMappingChain)
+	require.Equal(t, "gpt-small-4", fields.OriginalModel)
+	require.Equal(t, "gpt-small-4-20250514", fields.ChannelMappedModel)
+	require.Equal(t, "gpt-small-4→gpt-small-4-20250514", fields.ModelMappingChain)
 }
 
 func TestToUsageFields_WithUpstreamDifference(t *testing.T) {
 	r := ChannelMappingResult{
-		MappedModel:        "claude-sonnet-4",
+		MappedModel:        "gpt-small-4",
 		ChannelID:          3,
 		Mapped:             true,
 		BillingModelSource: BillingModelSourceUpstream,
 	}
-	fields := r.ToUsageFields("my-alias", "claude-sonnet-4-20250514")
+	fields := r.ToUsageFields("my-alias", "gpt-small-4-20250514")
 	require.Equal(t, "my-alias", fields.OriginalModel)
-	require.Equal(t, "claude-sonnet-4", fields.ChannelMappedModel)
-	require.Equal(t, "my-alias→claude-sonnet-4→claude-sonnet-4-20250514", fields.ModelMappingChain)
+	require.Equal(t, "gpt-small-4", fields.ChannelMappedModel)
+	require.Equal(t, "my-alias→gpt-small-4→gpt-small-4-20250514", fields.ModelMappingChain)
 }
 
 // ---------------------------------------------------------------------------
@@ -2483,7 +2061,7 @@ func TestValidatePricingBillingMode(t *testing.T) {
 			name:    "image no price no intervals - invalid",
 			pricing: []ChannelModelPricing{{BillingMode: BillingModeImage}},
 			wantErr: true,
-			errMsg:  "per-request price or intervals required",
+			errMsg:  "INVALID_BILLING_MODE",
 		},
 		{
 			name:    "empty list - valid",
@@ -2506,7 +2084,7 @@ func TestValidatePricingBillingMode(t *testing.T) {
 				Intervals:       []PricingInterval{{MinTokens: 0, MaxTokens: testPtrInt(1000)}},
 			}},
 			wantErr: true,
-			errMsg:  "has no price fields set",
+			errMsg:  "per_request interval requires a per-request price",
 		},
 	}
 
@@ -2587,34 +2165,6 @@ func TestValidateAccountStatsPricingRulesRejectsTimePricing(t *testing.T) {
 // 12. Antigravity wildcard mapping isolation
 // ---------------------------------------------------------------------------
 
-func TestResolveChannelMapping_AntigravityDoesNotSeeWildcardMappingFromOtherPlatforms(t *testing.T) {
-	ch := Channel{
-		ID:       1,
-		Status:   StatusActive,
-		GroupIDs: []int64{10, 20},
-		ModelMapping: map[string]map[string]string{
-			PlatformAnthropic: {"claude-*": "claude-override"},
-			PlatformGemini:    {"gemini-*": "gemini-override"},
-		},
-	}
-	repo := makeStandardRepo(ch, map[int64]string{10: PlatformAntigravity, 20: PlatformAnthropic})
-	svc := newTestChannelService(repo)
-
-	// antigravity 分组不应看到 anthropic/gemini 的通配符映射
-	result := svc.ResolveChannelMapping(context.Background(), 10, "claude-opus-4")
-	require.False(t, result.Mapped)
-	require.Equal(t, "claude-opus-4", result.MappedModel)
-
-	result = svc.ResolveChannelMapping(context.Background(), 10, "gemini-2.5-pro")
-	require.False(t, result.Mapped)
-	require.Equal(t, "gemini-2.5-pro", result.MappedModel)
-
-	// anthropic 分组应该能看到 anthropic 的通配符映射
-	result = svc.ResolveChannelMapping(context.Background(), 20, "claude-opus-4")
-	require.True(t, result.Mapped)
-	require.Equal(t, "claude-override", result.MappedModel)
-}
-
 // ---------------------------------------------------------------------------
 // 13. Create/Update with mapping conflict validation
 // ---------------------------------------------------------------------------
@@ -2626,9 +2176,9 @@ func TestCreate_MappingConflict(t *testing.T) {
 	_, err := svc.Create(context.Background(), &CreateChannelInput{
 		Name: "test",
 		ModelMapping: map[string]map[string]string{
-			PlatformAnthropic: {
-				"claude-*":      "target-a",
-				"claude-opus-*": "target-b",
+			PlatformOpenAI: {
+				"gpt-*":       "target-a",
+				"gpt-large-*": "target-b",
 			},
 		},
 	})
@@ -2650,9 +2200,9 @@ func TestUpdate_MappingConflict(t *testing.T) {
 	svc := newTestChannelService(repo)
 
 	conflictMapping := map[string]map[string]string{
-		PlatformAnthropic: {
-			"claude-*":      "target-a",
-			"claude-opus-*": "target-b",
+		PlatformOpenAI: {
+			"gpt-*":       "target-a",
+			"gpt-large-*": "target-b",
 		},
 	}
 	_, err := svc.Update(context.Background(), 1, &UpdateChannelInput{

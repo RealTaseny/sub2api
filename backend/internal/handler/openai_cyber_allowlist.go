@@ -9,7 +9,7 @@ func (h *OpenAIGatewayHandler) cyberPolicyLogOnly(c *gin.Context, apiKey *servic
 	return h != nil && c != nil && c.Request != nil && h.gatewayService.CyberPolicyLogOnly(c.Request.Context(), apiKey)
 }
 
-// Both HTTP and WebSocket admission skip existing blocks for trusted users.
+// Trusted users are exempt from existing session blocks.
 func (h *OpenAIGatewayHandler) findBlockedCyberSessionForAPIKey(c *gin.Context, apiKey *service.APIKey, body []byte) string {
 	if apiKey == nil || h.cyberPolicyLogOnly(c, apiKey) {
 		return ""

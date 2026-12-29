@@ -160,7 +160,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 
 		middleware(c)
 

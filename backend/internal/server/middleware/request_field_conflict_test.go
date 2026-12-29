@@ -1,8 +1,6 @@
 package middleware
 
 import (
-	"bytes"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,10 +31,7 @@ func newRequestFieldConflictTestRouter(apiKey *service.APIKey) (*gin.Engine, *[]
 		handlerBodies = append(handlerBodies, string(body))
 		c.Status(http.StatusOK)
 	}
-	for _, path := range []string{
-		"/v1/messages", "/v1/responses", "/v1/chat/completions", "/v1/images/edits", "/v1/live",
-		"/v1beta/models/*modelAction",
-	} {
+	for _, path := range []string{"/v1/responses", "/v1/chat/completions"} {
 		router.POST(path, handler)
 	}
 	router.GET("/v1/models", handler)
@@ -66,10 +61,10 @@ func TestRejectConflictingRequestFieldsBlocksDisagreeingModelWithoutAllowlist(t 
 // 白名单开启且两个模型都在名单内时，白名单会放行；字段歧义检查仍要拒绝，
 // 否则计费模型和转发模型照样分叉。
 func TestRejectConflictingRequestFieldsBlocksEvenWhenAllCandidatesAllowlisted(t *testing.T) {
-	router, handlerBodies := newRequestFieldConflictTestRouter(allowlistAPIKey(true, "claude-3-5-haiku-20241022", "claude-opus-4-8"))
+	router, handlerBodies := newRequestFieldConflictTestRouter(allowlistAPIKey(true, "gpt-5.4-nano", "gpt-5.4"))
 
-	w := doJSON(t, router, http.MethodPost, "/v1/messages",
-		`{"model":"claude-3-5-haiku-20241022","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"model":"claude-opus-4-8"}`)
+	w := doJSON(t, router, http.MethodPost, "/v1/responses",
+		`{"model":"gpt-5.4-nano","max_output_tokens":64,"input":[{"role":"user","content":"hi"}],"model":"gpt-5.4"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("conflicting model keys must be rejected, got %d: %s", w.Code, w.Body.String())
 	}
@@ -104,14 +99,7 @@ func TestRejectConflictingRequestFieldsErrorFormats(t *testing.T) {
 	if !strings.Contains(openai.Body.String(), `"error":{"message"`) || strings.Contains(openai.Body.String(), "model_not_found") {
 		t.Fatalf("unexpected OpenAI error format: %s", openai.Body.String())
 	}
-	anthropic := doJSON(t, router, http.MethodPost, "/v1/messages", body)
-	if !strings.Contains(anthropic.Body.String(), `"type":"error"`) || !strings.Contains(anthropic.Body.String(), `"type":"invalid_request_error"`) {
-		t.Fatalf("unexpected Anthropic error format: %s", anthropic.Body.String())
-	}
-	google := doJSON(t, router, http.MethodPost, "/v1beta/models/gemini-2.5-pro:generateContent", body)
-	if google.Code != http.StatusBadRequest || !strings.Contains(google.Body.String(), `"status":"INVALID_ARGUMENT"`) {
-		t.Fatalf("unexpected Google error format: %d %s", google.Code, google.Body.String())
-	}
+
 }
 
 // 普通请求体和非对象请求体都放行，handler 读到的请求体与客户端发送的完全一致。
@@ -130,43 +118,6 @@ func TestRejectConflictingRequestFieldsPassesUnambiguousBodiesUnchanged(t *testi
 		if len(*handlerBodies) != 1 || (*handlerBodies)[0] != body {
 			t.Fatalf("handler must read the original body %q, got %v", body, *handlerBodies)
 		}
-	}
-}
-
-func TestRejectConflictingRequestFieldsMultipart(t *testing.T) {
-	send := func(models ...string) *httptest.ResponseRecorder {
-		router, _ := newRequestFieldConflictTestRouter(allowlistAPIKey(false))
-		var body bytes.Buffer
-		writer := multipart.NewWriter(&body)
-		for _, model := range models {
-			_ = writer.WriteField("model", model)
-		}
-		_ = writer.WriteField("prompt", "cat")
-		_ = writer.Close()
-		req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", &body)
-		req.Header.Set("Content-Type", writer.FormDataContentType())
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-		return w
-	}
-
-	if w := send("gpt-image-1", "gpt-image-1.5"); w.Code != http.StatusBadRequest {
-		t.Fatalf("conflicting multipart model fields must be rejected, got %d: %s", w.Code, w.Body.String())
-	}
-	if w := send("gpt-image-1", "gpt-image-1"); w.Code != http.StatusBadRequest {
-		t.Fatalf("repeated multipart model fields must be rejected even when identical, got %d: %s", w.Code, w.Body.String())
-	}
-	if w := send("gpt-image-1"); w.Code != http.StatusOK {
-		t.Fatalf("single multipart model field should pass, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestRejectConflictingRequestFieldsLiveSessionModel(t *testing.T) {
-	router, _ := newRequestFieldConflictTestRouter(allowlistAPIKey(false))
-
-	w := doJSON(t, router, http.MethodPost, "/v1/live", `{"sdp":"v=0","session":{"model":"gpt-live-a","model":"gpt-live-b"}}`)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "session.model") {
-		t.Fatalf("conflicting session.model must be rejected, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -199,7 +150,7 @@ func TestRejectConflictingRequestFieldsRequestBodyTooLargePassesThrough413(t *te
 	router, handlerBodies := newRequestFieldConflictTestRouter(allowlistAPIKey(false))
 
 	bigBody := `{"model":"a","padding":"` + strings.Repeat("x", 512) + `","model":"b"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(bigBody))
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(bigBody))
 	req.Header.Set("Content-Type", "application/json")
 	req.Body = http.MaxBytesReader(httptest.NewRecorder(), req.Body, 64)
 	w := httptest.NewRecorder()
@@ -208,9 +159,9 @@ func TestRejectConflictingRequestFieldsRequestBodyTooLargePassesThrough413(t *te
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413, got %d: %s", w.Code, w.Body.String())
 	}
-	// 与 handler 读取失败时一致：Messages 入口用 Anthropic 格式，文案带上限。
-	if !strings.Contains(w.Body.String(), `"type":"error"`) || !strings.Contains(w.Body.String(), "Request body too large, limit is 64B") {
-		t.Fatalf("expected an Anthropic-shaped 413 naming the limit, got %s", w.Body.String())
+	// 与 handler 读取失败时一致：Responses 入口用 OpenAI 格式，文案带上限。
+	if !strings.Contains(w.Body.String(), `"type":"invalid_request_error"`) || !strings.Contains(w.Body.String(), "Request body too large, limit is 64B") {
+		t.Fatalf("expected an OpenAI-shaped 413 naming the limit, got %s", w.Body.String())
 	}
 	if len(*handlerBodies) != 0 {
 		t.Fatalf("expected handler not to run, got %v", *handlerBodies)
@@ -237,7 +188,7 @@ func TestRejectConflictingRequestFieldsRejectsIdenticalDuplicates(t *testing.T) 
 func TestRejectConflictingRequestFieldsIgnoresMultipartLabelOnJSONBody(t *testing.T) {
 	for _, contentType := range []string{"multipart/form-data", "multipart/form-data; boundary=zzz", "text/plain"} {
 		router, handlerBodies := newRequestFieldConflictTestRouter(allowlistAPIKey(false))
-		req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"haiku","messages":[],"model":"opus"}`))
+		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"haiku","messages":[],"model":"opus"}`))
 		req.Header.Set("Content-Type", contentType)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)

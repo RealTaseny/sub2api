@@ -368,8 +368,9 @@ func (r *channelRepository) ListAll(ctx context.Context) ([]service.Channel, err
 // batchLoadGroupIDs 批量加载多个渠道的分组 ID
 func (r *channelRepository) batchLoadGroupIDs(ctx context.Context, channelIDs []int64) (map[int64][]int64, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT channel_id, group_id FROM channel_groups
-		 WHERE channel_id = ANY($1) ORDER BY channel_id, group_id`,
+		`SELECT cg.channel_id, cg.group_id FROM channel_groups cg
+		 JOIN groups g ON g.id=cg.group_id AND g.deleted_at IS NULL AND g.platform='openai'
+		 WHERE cg.channel_id = ANY($1) ORDER BY cg.channel_id, cg.group_id`,
 		pq.Array(channelIDs),
 	)
 	if err != nil {
@@ -411,7 +412,9 @@ func (r *channelRepository) ExistsByNameExcluding(ctx context.Context, name stri
 
 func (r *channelRepository) GetGroupIDs(ctx context.Context, channelID int64) ([]int64, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT group_id FROM channel_groups WHERE channel_id = $1 ORDER BY group_id`, channelID,
+		`SELECT cg.group_id FROM channel_groups cg
+		 JOIN groups g ON g.id=cg.group_id AND g.deleted_at IS NULL AND g.platform='openai'
+		 WHERE cg.channel_id = $1 ORDER BY cg.group_id`, channelID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("get group ids: %w", err)
@@ -433,7 +436,7 @@ func (r *channelRepository) GetGroupIDs(ctx context.Context, channelID int64) ([
 }
 
 func (r *channelRepository) SetGroupIDs(ctx context.Context, channelID int64, groupIDs []int64) error {
-	return setGroupIDsTx(ctx, r.db, channelID, groupIDs)
+	return r.runInTx(ctx, func(tx *sql.Tx) error { return setGroupIDsTx(ctx, tx, channelID, groupIDs) })
 }
 
 func (r *channelRepository) GetChannelIDByGroupID(ctx context.Context, groupID int64) (int64, error) {
@@ -496,6 +499,11 @@ func unmarshalModelMapping(data []byte) map[string]map[string]string {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil
 	}
+	for platform := range m {
+		if platform != service.PlatformOpenAI {
+			delete(m, platform)
+		}
+	}
 	return m
 }
 
@@ -527,7 +535,7 @@ func (r *channelRepository) GetGroupPlatforms(ctx context.Context, groupIDs []in
 		return make(map[int64]string), nil
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, platform FROM groups WHERE id = ANY($1)`,
+		`SELECT id, platform FROM groups WHERE id = ANY($1) AND platform = 'openai' AND deleted_at IS NULL`,
 		pq.Array(groupIDs),
 	)
 	if err != nil {

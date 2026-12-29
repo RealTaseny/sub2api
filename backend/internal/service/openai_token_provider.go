@@ -2,371 +2,167 @@ package service
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"log/slog"
-	"math/rand/v2"
-	"strings"
-	"sync/atomic"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
-const (
-	openAITokenRefreshSkew    = 3 * time.Minute
-	openAITokenCacheSkew      = 5 * time.Minute
-	openAILockInitialWait     = 20 * time.Millisecond
-	openAILockMaxWait         = 120 * time.Millisecond
-	openAILockMaxAttempts     = 5
-	openAILockJitterRatio     = 0.2
-	openAILockWarnThresholdMs = 250
-)
+const siwcRefreshSkew = time.Minute
 
-// OpenAITokenRuntimeMetrics is a snapshot of refresh and lock contention metrics.
-type OpenAITokenRuntimeMetrics struct {
-	RefreshRequests    int64
-	RefreshSuccess     int64
-	RefreshFailure     int64
-	LockAcquireFailure int64
-	LockContention     int64
-	LockWaitSamples    int64
-	LockWaitTotalMs    int64
-	LockWaitHit        int64
-	LockWaitMiss       int64
-	LastObservedUnixMs int64
+type siwcVersionReader interface {
+	SIWCReadyVersion(ctx context.Context, accountID int64) (int64, error)
 }
 
-type openAITokenRuntimeMetricsStore struct {
-	refreshRequests    atomic.Int64
-	refreshSuccess     atomic.Int64
-	refreshFailure     atomic.Int64
-	lockAcquireFailure atomic.Int64
-	lockContention     atomic.Int64
-	lockWaitSamples    atomic.Int64
-	lockWaitTotalMs    atomic.Int64
-	lockWaitHit        atomic.Int64
-	lockWaitMiss       atomic.Int64
-	lastObservedUnixMs atomic.Int64
+type cachedSIWCToken struct {
+	Version int64  `json:"version"`
+	Expiry  int64  `json:"expires_at"`
+	Token   string `json:"token"`
 }
 
-func (m *openAITokenRuntimeMetricsStore) snapshot() OpenAITokenRuntimeMetrics {
-	if m == nil {
-		return OpenAITokenRuntimeMetrics{}
-	}
-	return OpenAITokenRuntimeMetrics{
-		RefreshRequests:    m.refreshRequests.Load(),
-		RefreshSuccess:     m.refreshSuccess.Load(),
-		RefreshFailure:     m.refreshFailure.Load(),
-		LockAcquireFailure: m.lockAcquireFailure.Load(),
-		LockContention:     m.lockContention.Load(),
-		LockWaitSamples:    m.lockWaitSamples.Load(),
-		LockWaitTotalMs:    m.lockWaitTotalMs.Load(),
-		LockWaitHit:        m.lockWaitHit.Load(),
-		LockWaitMiss:       m.lockWaitMiss.Load(),
-		LastObservedUnixMs: m.lastObservedUnixMs.Load(),
-	}
-}
-
-func (m *openAITokenRuntimeMetricsStore) touchNow() {
-	if m == nil {
-		return
-	}
-	m.lastObservedUnixMs.Store(time.Now().UnixMilli())
-}
-
-// OpenAITokenCache token cache interface.
-type OpenAITokenCache = GeminiTokenCache
-
-// OpenAITokenProvider manages access_token for OpenAI OAuth accounts.
 type OpenAITokenProvider struct {
-	accountRepo        AccountRepository
-	tokenCache         OpenAITokenCache
-	openAIOAuthService *OpenAIOAuthService
-	runtimeBlocker     AccountRuntimeBlocker
-	metrics            *openAITokenRuntimeMetricsStore
-	refreshAPI         *OAuthRefreshAPI
-	executor           OAuthRefreshExecutor
-	refreshPolicy      ProviderRefreshPolicy
+	accountRepo AccountRepository
+	tokenCache  OAuthTokenCache
+	refreshAPI  *OAuthRefreshAPI
 }
 
-func NewOpenAITokenProvider(
-	accountRepo AccountRepository,
-	tokenCache OpenAITokenCache,
-	openAIOAuthService *OpenAIOAuthService,
-) *OpenAITokenProvider {
-	return &OpenAITokenProvider{
-		accountRepo:        accountRepo,
-		tokenCache:         tokenCache,
-		openAIOAuthService: openAIOAuthService,
-		metrics:            &openAITokenRuntimeMetricsStore{},
-		refreshPolicy:      OpenAIProviderRefreshPolicy(),
+func NewOpenAITokenProvider(accountRepo AccountRepository, tokenCache OAuthTokenCache, refreshAPI *OAuthRefreshAPI) *OpenAITokenProvider {
+	return &OpenAITokenProvider{accountRepo: accountRepo, tokenCache: tokenCache, refreshAPI: refreshAPI}
+}
+
+func siwcReady(account *Account) bool {
+	return account != nil && account.Status == StatusActive && siwcAuthorized(account)
+}
+
+func siwcAuthorized(account *Account) bool {
+	return siwcAccount(account) && account.ErrorMessage != "chatgpt_client_rejected" &&
+		account.GetCredentialAsInt64("_token_version") > 0 &&
+		account.GetCredential("siwc_state") == openai.SIWCStateReady &&
+		siwcClientID(account.GetCredential("client_id")) && account.GetCredential("subject") != "" &&
+		account.GetCredential("ext_agent_host_id") != "" && openai.HasDirectScope(account.GetCredential("scope"))
+}
+
+func siwcRefreshDue(account *Account, window time.Duration) bool {
+	if !validSIWCTokens(account) {
+		return true
+	}
+	if earliest := account.GetCredentialAsTime("earliest_refresh_at"); earliest != nil && time.Now().Before(*earliest) {
+		return false
+	}
+	return time.Until(*account.GetCredentialAsTime("expires_at")) <= window
+}
+
+func (p *OpenAITokenProvider) cached(ctx context.Context, account *Account) (string, error) {
+	version := account.GetCredentialAsInt64("_token_version")
+	reader, ok := p.accountRepo.(siwcVersionReader)
+	if p.tokenCache == nil || !ok || version <= 0 {
+		return "", nil
+	}
+	raw, err := p.tokenCache.GetAccessToken(ctx, OpenAITokenCacheKey(account))
+	var cached cachedSIWCToken
+	if err != nil || json.Unmarshal([]byte(raw), &cached) != nil || cached.Token == "" ||
+		cached.Version != version || cached.Expiry <= time.Now().Unix() {
+		return "", nil
+	}
+	// The scheduler can lag a revoke or rotation. A quick version-only SQL
+	// lookup also covers cache eviction outages and late writes by old readers.
+	current, err := reader.SIWCReadyVersion(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if current != version {
+		return "", nil
+	}
+	return cached.Token, nil
+}
+
+func (p *OpenAITokenProvider) cache(ctx context.Context, account *Account) {
+	version := account.GetCredentialAsInt64("_token_version")
+	if p.tokenCache == nil || version <= 0 {
+		return
+	}
+	expiry := account.GetCredentialAsTime("expires_at")
+	if expiry == nil {
+		return
+	}
+	ttl := min(time.Until(*expiry)-siwcRefreshSkew, 30*time.Minute)
+	if ttl <= 0 {
+		return
+	}
+	payload, err := json.Marshal(cachedSIWCToken{
+		Version: version, Expiry: expiry.Unix(), Token: account.GetCredential("access_token"),
+	})
+	if err != nil {
+		return
+	}
+	if err := p.tokenCache.SetAccessToken(ctx, OpenAITokenCacheKey(account), string(payload), ttl); err != nil {
+		slog.Warn("siwc_access_token_cache_write_failed", "account_id", account.ID)
 	}
 }
 
-// SetRefreshAPI injects unified OAuth refresh API and executor.
-func (p *OpenAITokenProvider) SetRefreshAPI(api *OAuthRefreshAPI, executor OAuthRefreshExecutor) {
-	p.refreshAPI = api
-	p.executor = executor
-}
-
-// SetRefreshPolicy injects caller-side refresh policy.
-func (p *OpenAITokenProvider) SetRefreshPolicy(policy ProviderRefreshPolicy) {
-	p.refreshPolicy = policy
-}
-
-func (p *OpenAITokenProvider) SetAccountRuntimeBlocker(blocker AccountRuntimeBlocker) {
-	p.runtimeBlocker = blocker
-}
-
-func (p *OpenAITokenProvider) SnapshotRuntimeMetrics() OpenAITokenRuntimeMetrics {
-	if p == nil {
-		return OpenAITokenRuntimeMetrics{}
-	}
-	p.ensureMetrics()
-	return p.metrics.snapshot()
-}
-
-func (p *OpenAITokenProvider) ensureMetrics() {
-	if p != nil && p.metrics == nil {
-		p.metrics = &openAITokenRuntimeMetricsStore{}
-	}
-}
-
-// GetAccessToken returns a valid access_token.
 func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Account) (string, error) {
-	p.ensureMetrics()
-	if account == nil {
-		return "", errors.New("account is nil")
-	}
-	if account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
-		return "", errors.New("not an openai oauth account")
-	}
+	return p.accessToken(ctx, account, false, "")
+}
 
-	cacheKey := OpenAITokenCacheKey(account)
+// GetAccessTokenReadOnly never rotates credentials, changes scheduling state,
+// populates the token cache, or writes an error to the account.
+func (p *OpenAITokenProvider) GetAccessTokenReadOnly(ctx context.Context, account *Account) (string, error) {
+	return p.accessToken(ctx, account, true, "")
+}
 
-	// 1) Try cache first.
-	if p.tokenCache != nil {
-		if token, err := p.tokenCache.GetAccessToken(ctx, cacheKey); err == nil && strings.TrimSpace(token) != "" {
-			slog.Debug("openai_token_cache_hit", "account_id", account.ID)
-			return token, nil
-		} else if err != nil {
-			slog.Warn("openai_token_cache_get_failed", "account_id", account.ID, "error", err)
+// GetAccessTokenForScheduledTest permits a probe to recover a transient
+// account error only when its durable SIWC grant is still usable. Administrators
+// do not route through this path when collecting a fingerprint.
+func (p *OpenAITokenProvider) GetAccessTokenForScheduledTest(ctx context.Context, account *Account) (string, error) {
+	if account == nil || account.Status != StatusError {
+		return p.GetAccessToken(ctx, account)
+	}
+	current, err := p.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if !siwcAuthorized(current) || current.ID != account.ID || current.Status != StatusError ||
+		!validSIWCTokens(current) {
+		return "", ErrSIWCNotReady
+	}
+	return current.GetCredential("access_token"), nil
+}
+
+func (p *OpenAITokenProvider) ForceRefreshAccessToken(ctx context.Context, account *Account, rejectedToken string) (string, error) {
+	if rejectedToken == "" {
+		return "", ErrSIWCNotReady
+	}
+	return p.accessToken(ctx, account, false, rejectedToken)
+}
+
+func (p *OpenAITokenProvider) accessToken(ctx context.Context, account *Account, readOnly bool, rejectedToken string) (string, error) {
+	if !siwcAccount(account) || account.Status != StatusActive || account.GetCredential("siwc_state") != openai.SIWCStateReady || account.ErrorMessage == "chatgpt_client_rejected" {
+		return "", ErrSIWCNotReady
+	}
+	if rejectedToken == "" {
+		if token, err := p.cached(ctx, account); err != nil || token != "" {
+			return token, err
 		}
 	}
-
-	slog.Debug("openai_token_cache_miss", "account_id", account.ID)
-
-	// 2) Refresh if needed (pre-expiry skew).
-	expiresAt := account.GetCredentialAsTime("expires_at")
-	needsRefresh := !account.IsOpenAIPersonalAccessToken() && (expiresAt == nil || time.Until(*expiresAt) <= openAITokenRefreshSkew)
-	if needsRefresh && strings.TrimSpace(account.GetOpenAIRefreshToken()) == "" {
-		if expiresAt != nil && !time.Now().Before(*expiresAt) {
-			const reason = "openai access_token expired and refresh_token is missing"
-			// 永久故障：缺失 refresh_token 时账号无法自愈，必须立即从调度池剔除，
-			// 否则会被反复选中、每次都在 token 阶段直接返回错误，对用户呈现持续 502。
-			p.disableAccountMissingRefreshToken(account, reason)
-			return "", errors.New(reason)
-		}
-		needsRefresh = false
+	current, err := p.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return "", err
 	}
-	refreshFailed := false
-
-	if needsRefresh && p.refreshAPI != nil && p.executor != nil {
-		p.metrics.refreshRequests.Add(1)
-		p.metrics.touchNow()
-
-		result, err := p.refreshAPI.RefreshIfNeeded(ctx, account, p.executor, openAITokenRefreshSkew)
+	if !siwcReady(current) || current.ID != account.ID {
+		return "", ErrSIWCNotReady
+	}
+	if !readOnly && (rejectedToken != "" || siwcRefreshDue(current, siwcRefreshSkew)) {
+		current, err = p.refreshAPI.refresh(ctx, current, siwcRefreshSkew, rejectedToken != "", rejectedToken)
 		if err != nil {
-			if p.refreshPolicy.OnRefreshError == ProviderRefreshErrorReturn {
-				return "", err
-			}
-			slog.Warn("openai_token_refresh_failed", "account_id", account.ID, "error", err)
-			p.metrics.refreshFailure.Add(1)
-			refreshFailed = true
-		} else if result.LockHeld {
-			if p.refreshPolicy.OnLockHeld == ProviderLockHeldWaitForCache {
-				p.metrics.lockContention.Add(1)
-				p.metrics.touchNow()
-				token, waitErr := p.waitForTokenAfterLockRace(ctx, cacheKey)
-				if waitErr != nil {
-					return "", waitErr
-				}
-				if strings.TrimSpace(token) != "" {
-					slog.Debug("openai_token_cache_hit_after_wait", "account_id", account.ID)
-					return token, nil
-				}
-			}
-		} else if result.Refreshed {
-			p.metrics.refreshSuccess.Add(1)
-			account = result.Account
-			expiresAt = account.GetCredentialAsTime("expires_at")
-		} else {
-			account = result.Account
-			expiresAt = account.GetCredentialAsTime("expires_at")
-		}
-	} else if needsRefresh && p.tokenCache != nil {
-		// Backward-compatible test path when refreshAPI is not injected.
-		p.metrics.refreshRequests.Add(1)
-		p.metrics.touchNow()
-		locked, lockErr := p.tokenCache.AcquireRefreshLock(ctx, cacheKey, 30*time.Second)
-		if lockErr == nil && locked {
-			defer func() { _ = p.tokenCache.ReleaseRefreshLock(ctx, cacheKey) }()
-		} else if lockErr != nil {
-			p.metrics.lockAcquireFailure.Add(1)
-			p.metrics.touchNow()
-			slog.Warn("openai_token_lock_failed", "account_id", account.ID, "error", lockErr)
-		} else {
-			p.metrics.lockContention.Add(1)
-			p.metrics.touchNow()
-			token, waitErr := p.waitForTokenAfterLockRace(ctx, cacheKey)
-			if waitErr != nil {
-				return "", waitErr
-			}
-			if strings.TrimSpace(token) != "" {
-				slog.Debug("openai_token_cache_hit_after_wait", "account_id", account.ID)
-				return token, nil
-			}
+			return "", err
 		}
 	}
-
-	accessToken := account.GetCredential("access_token")
-	if strings.TrimSpace(accessToken) == "" {
-		return "", errors.New("access_token not found in credentials")
+	if !siwcReady(current) || !validSIWCTokens(current) {
+		return "", ErrSIWCNotReady
 	}
-
-	// 3) Populate cache with TTL.
-	if p.tokenCache != nil {
-		latestAccount, isStale := CheckTokenVersion(ctx, account, p.accountRepo)
-		if isStale && latestAccount != nil {
-			slog.Debug("openai_token_version_stale_use_latest", "account_id", account.ID)
-			accessToken = latestAccount.GetOpenAIAccessToken()
-			if strings.TrimSpace(accessToken) == "" {
-				return "", errors.New("access_token not found after version check")
-			}
-		} else {
-			ttl := 30 * time.Minute
-			if refreshFailed {
-				if p.refreshPolicy.FailureTTL > 0 {
-					ttl = p.refreshPolicy.FailureTTL
-				} else {
-					ttl = time.Minute
-				}
-				slog.Debug("openai_token_cache_short_ttl", "account_id", account.ID, "reason", "refresh_failed")
-			} else if expiresAt != nil {
-				until := time.Until(*expiresAt)
-				switch {
-				case until > openAITokenCacheSkew:
-					ttl = until - openAITokenCacheSkew
-				case until > 0:
-					ttl = until
-				default:
-					ttl = time.Minute
-				}
-			}
-			if err := p.tokenCache.SetAccessToken(ctx, cacheKey, accessToken, ttl); err != nil {
-				slog.Warn("openai_token_cache_set_failed", "account_id", account.ID, "error", err)
-			}
-		}
+	if !readOnly {
+		p.cache(ctx, current)
 	}
-
-	return accessToken, nil
-}
-
-// disableAccountMissingRefreshToken 在请求路径上发现 OpenAI OAuth 账号
-// 凭证已过期且 refresh_token 缺失时，将账号标记为 error 状态。
-// 这是一种永久性故障：仅靠后续请求或 TokenRefreshService 不会自愈
-// （NeedsRefresh 也会因 refresh_token 为空直接跳过），
-// 必须主动剔除以避免账号被持续选中导致用户端反复 502。
-// 使用 background context 是因为请求 context 可能很快结束。
-func (p *OpenAITokenProvider) disableAccountMissingRefreshToken(account *Account, reason string) {
-	if p == nil || p.accountRepo == nil || account == nil {
-		return
-	}
-	p.blockAccountScheduling(account, "missing_refresh_token")
-	bgCtx := context.Background()
-	if err := p.accountRepo.SetError(bgCtx, account.ID, reason); err != nil {
-		slog.Warn("openai_token_provider.set_error_failed",
-			"account_id", account.ID,
-			"error", err,
-		)
-		return
-	}
-	p.evictAccessToken(bgCtx, account)
-	slog.Warn("openai_token_provider.account_disabled_missing_refresh_token",
-		"account_id", account.ID,
-		"reason", reason,
-	)
-}
-
-func (p *OpenAITokenProvider) blockAccountScheduling(account *Account, reason string) {
-	if p.runtimeBlocker != nil {
-		p.runtimeBlocker.BlockAccountScheduling(account, time.Time{}, reason)
-	}
-}
-
-func (p *OpenAITokenProvider) evictAccessToken(ctx context.Context, account *Account) {
-	if p.tokenCache != nil {
-		if err := p.tokenCache.DeleteAccessToken(ctx, OpenAITokenCacheKey(account)); err != nil {
-			slog.Warn("openai_token_provider.cache_delete_failed", "account_id", account.ID, "error", err)
-		}
-	}
-}
-
-func (p *OpenAITokenProvider) waitForTokenAfterLockRace(ctx context.Context, cacheKey string) (string, error) {
-	wait := openAILockInitialWait
-	totalWaitMs := int64(0)
-	for i := 0; i < openAILockMaxAttempts; i++ {
-		actualWait := jitterLockWait(wait)
-		timer := time.NewTimer(actualWait)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			return "", ctx.Err()
-		case <-timer.C:
-		}
-
-		waitMs := actualWait.Milliseconds()
-		if waitMs < 0 {
-			waitMs = 0
-		}
-		totalWaitMs += waitMs
-		p.metrics.lockWaitSamples.Add(1)
-		p.metrics.lockWaitTotalMs.Add(waitMs)
-		p.metrics.touchNow()
-
-		token, err := p.tokenCache.GetAccessToken(ctx, cacheKey)
-		if err == nil && strings.TrimSpace(token) != "" {
-			p.metrics.lockWaitHit.Add(1)
-			if totalWaitMs >= openAILockWarnThresholdMs {
-				slog.Warn("openai_token_lock_wait_high", "wait_ms", totalWaitMs, "attempts", i+1)
-			}
-			return token, nil
-		}
-
-		if wait < openAILockMaxWait {
-			wait *= 2
-			if wait > openAILockMaxWait {
-				wait = openAILockMaxWait
-			}
-		}
-	}
-
-	p.metrics.lockWaitMiss.Add(1)
-	if totalWaitMs >= openAILockWarnThresholdMs {
-		slog.Warn("openai_token_lock_wait_high", "wait_ms", totalWaitMs, "attempts", openAILockMaxAttempts)
-	}
-	return "", nil
-}
-
-func jitterLockWait(base time.Duration) time.Duration {
-	if base <= 0 {
-		return 0
-	}
-	minFactor := 1 - openAILockJitterRatio
-	maxFactor := 1 + openAILockJitterRatio
-	factor := minFactor + rand.Float64()*(maxFactor-minFactor)
-	return time.Duration(float64(base) * factor)
+	return current.GetCredential("access_token"), nil
 }

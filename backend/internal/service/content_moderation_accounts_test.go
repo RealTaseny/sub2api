@@ -30,9 +30,7 @@ func (r *moderationAccountDirTestRepo) SearchModerationAccounts(
 ) ([]ContentModerationExcludedAccount, error) {
 	r.lastFilter = filter
 	var out []ContentModerationExcludedAccount
-	for _, acc := range r.accounts {
-		out = append(out, acc)
-	}
+	out = append(out, r.accounts...)
 	return out, nil
 }
 
@@ -89,6 +87,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, repo, hashCache, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"forbidden-word violent text"}]}`)
 
@@ -96,7 +95,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 	decision, err := svc.Check(context.Background(), ContentModerationCheckInput{
 		AccountID: 101,
 		UserID:    88,
-		Protocol:  ContentModerationProtocolAnthropicMessages,
+		Protocol:  ContentModerationProtocolOpenAIChat,
 		Model:     "claude-sonnet-4-5",
 		Body:      body,
 	})
@@ -108,19 +107,12 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 	require.Empty(t, hashCache.checked, "排除账户不得查询 Redis 违规哈希")
 	require.Empty(t, repo.logs)
 
-	// 事后 image_safety 与 cyber_policy 是上游给出的判定，排除账户不豁免：仍需留证与计数。
-	svc.RecordImageSafetyEvent(context.Background(), ImageSafetyRecordInput{
-		UserID:         88,
-		Model:          "gpt-image-1",
-		Prompt:         "unsafe image",
-		UpstreamStatus: 400,
-	})
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		UserID:          88,
 		Model:           "gpt-5.4",
 		UpstreamMessage: "cyber policy violation",
 	})
-	require.Len(t, repo.logs, 2, "排除账户不得豁免上游安全事件留证")
+	require.Len(t, repo.logs, 1, "排除账户不得豁免上游安全事件留证")
 	repo.logs = nil
 
 	// 2. 非排除账户 303：正常执行拦截。
@@ -128,7 +120,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 	decision, err = svc.Check(context.Background(), ContentModerationCheckInput{
 		AccountID: 303,
 		UserID:    88,
-		Protocol:  ContentModerationProtocolAnthropicMessages,
+		Protocol:  ContentModerationProtocolOpenAIChat,
 		Model:     "claude-sonnet-4-5",
 		Body:      body,
 	})
@@ -150,7 +142,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 	decision, err = svc.Check(context.Background(), ContentModerationCheckInput{
 		AccountID: 303,
 		UserID:    88,
-		Protocol:  ContentModerationProtocolAnthropicMessages,
+		Protocol:  ContentModerationProtocolOpenAIChat,
 		Model:     "claude-sonnet-4-5",
 		Body:      body,
 	})
@@ -186,6 +178,7 @@ func TestContentModeration_CleanCacheAndSingleflightOptimization(t *testing.T) {
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"continue with the implementation"}]}`)
 
@@ -290,8 +283,9 @@ func TestContentModeration_ExternalImageURLNotCachedInCleanCache(t *testing.T) {
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, moderationReviewStubProxyRepo{}, nil, nil)
+	t.Cleanup(svc.Stop)
 	mockClient := &http.Client{
-		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		Transport: moderationTripper(func(_ *http.Request) (*http.Response, error) {
 			upstreamCalls.Add(1)
 			score := 0.01
 			if flagNext.Load() {
@@ -394,8 +388,9 @@ func TestContentModeration_ConfigChangeInvalidatesCleanCacheEvalDigest(t *testin
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 	svc.httpClient = &http.Client{
-		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		Transport: moderationTripper(func(_ *http.Request) (*http.Response, error) {
 			upstreamCalls.Add(1)
 			rec := httptest.NewRecorder()
 			rec.Header().Set("Content-Type", "application/json")
@@ -451,6 +446,7 @@ func BenchmarkContentModerationExcludedAccount(b *testing.B) {
 		SettingKeyRiskControlEnabled:      "true",
 		SettingKeyContentModerationConfig: string(raw),
 	}}, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	b.Cleanup(svc.Stop)
 	_, err = svc.loadRuntimeSnapshot(context.Background())
 	require.NoError(b, err)
 
@@ -466,3 +462,7 @@ func BenchmarkContentModerationExcludedAccount(b *testing.B) {
 		_, _ = svc.Check(context.Background(), input)
 	}
 }
+
+type moderationTripper func(*http.Request) (*http.Response, error)
+
+func (f moderationTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

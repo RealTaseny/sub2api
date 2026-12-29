@@ -38,12 +38,6 @@ func (r *scopedRouteKeys) TouchScopedAdminKey(context.Context, string, string, t
 
 type scopedRouteUsers struct{ service.UserRepository }
 
-type scopedRouteModelSettings struct{ service.SettingRepository }
-
-func (*scopedRouteModelSettings) Get(context.Context, string) (*service.Setting, error) {
-	return nil, service.ErrSettingNotFound
-}
-
 func (*scopedRouteUsers) GetByID(context.Context, int64) (*service.User, error) {
 	return &service.User{ID: 9, Role: service.RoleAdmin, Status: service.StatusActive}, nil
 }
@@ -68,11 +62,12 @@ func (*scopedRouteAccounts) GetAccount(_ context.Context, id int64) (*service.Ac
 		a.Platform = "anthropic"
 	}
 	if id == 5 {
-		a.Credentials["auth_mode"] = service.OpenAIAuthModePersonalAccessToken
+		a.Credentials["siwc_state"] = "verifying"
+		a.Credentials["refresh_token"] = "绝不返回的刷新令牌"
 	}
 	if id == 6 {
-		a.Credentials["auth_mode"] = service.OpenAIAuthModeAgentIdentity
-		a.Credentials["agent_private_key"] = "绝不返回的代理身份私钥"
+		a.Credentials["siwc_state"] = "consent_required"
+		a.Credentials["id_token"] = "绝不返回的身份令牌"
 	}
 	return a, nil
 }
@@ -100,7 +95,7 @@ func TestScopedAdminRegisteredRoutesEnforceDefaultDenyAndAccountScope(t *testing
 			require.NoError(t, err)
 			users := service.NewUserService(&scopedRouteUsers{}, nil, nil, nil)
 			auth := middleware.NewAdminAuthMiddleware(nil, users, settings, nil)
-			accountHandler := adminhandler.NewAccountHandler(&scopedRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			accountHandler := adminhandler.NewAccountHandler(&scopedRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			r := gin.New()
 			RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accountHandler, Setting: adminhandler.NewSettingHandler(settings, nil, nil, nil, nil, nil, nil)}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
 			RegisterPaymentRoutes(r.Group("/api/v1"), &handler.PaymentHandler{}, &handler.PaymentWebhookHandler{}, &adminhandler.PaymentHandler{}, middleware.JWTAuthMiddleware(func(c *gin.Context) { c.Next() }), auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), nil, nil, nil)
@@ -134,8 +129,8 @@ func TestScopedAdminRegisteredRoutesEnforceDefaultDenyAndAccountScope(t *testing
 				}
 				require.Equal(t, want, w.Code, tc.method+" "+tc.path+": "+w.Body.String())
 				require.NotContains(t, w.Body.String(), "绝不返回")
-				require.NotContains(t, w.Body.String(), "auth_mode")
-				require.NotContains(t, w.Body.String(), "agent_private_key")
+				require.NotContains(t, w.Body.String(), "refresh_token")
+				require.NotContains(t, w.Body.String(), "id_token")
 				if want == 200 {
 					require.Contains(t, w.Body.String(), `"group_ids":[1]`)
 				}
@@ -144,42 +139,7 @@ func TestScopedAdminRegisteredRoutesEnforceDefaultDenyAndAccountScope(t *testing
 	}
 }
 
-func TestScopedAdminRegisteredModelDefaultsRequireExplicitPermission(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	for _, allowed := range []bool{false, true} {
-		policy := adminaccess.Policy{}
-		if allowed {
-			policy.GlobalPermissions = []string{"models.defaults.read"}
-		}
-		keys := &scopedRouteKeys{}
-		settings := service.NewSettingService(&scopedRouteModelSettings{}, nil)
-		settings.SetScopedAdminKeyRepository(keys)
-		key, _, err := settings.CreateScopedAdminKey(context.Background(), service.ScopedAdminKeyInput{Name: "默认模型读取", Enabled: true, Policy: policy}, 9)
-		require.NoError(t, err)
-		users := service.NewUserService(&scopedRouteUsers{}, nil, nil, nil)
-		auth := middleware.NewAdminAuthMiddleware(nil, users, settings, nil)
-		accountHandler := adminhandler.NewAccountHandler(&scopedRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-		r := gin.New()
-		RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accountHandler, Setting: adminhandler.NewSettingHandler(settings, nil, nil, nil, nil, nil, nil)}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
-		for _, path := range []string{"/api/v1/admin/accounts/antigravity/default-model-mapping"} {
-			req := httptest.NewRequest("GET", path, nil)
-			req.Header.Set("x-api-key", key)
-			w := httptest.NewRecorder()
-			r.ServeHTTP(w, req)
-			want := 403
-			if allowed {
-				want = 200
-			}
-			require.Equal(t, want, w.Code, w.Body.String())
-			if allowed {
-				require.Contains(t, w.Body.String(), `"data":{`)
-			}
-		}
-	}
-}
-
-// 使用真实注册路由，验证旧 Key 的模型读写入口也能进入受限处理器。
-func TestScopedAdminRegisteredLegacyModelInterfaces(t *testing.T) {
+func TestScopedAdminRegisteredModelInterfaces(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, permission := range []string{"accounts.read", "accounts.models.write", "models.defaults.read"} {
 		t.Run(permission, func(t *testing.T) {
@@ -192,12 +152,12 @@ func TestScopedAdminRegisteredLegacyModelInterfaces(t *testing.T) {
 			keys := &scopedRouteKeys{}
 			settings := service.NewSettingService(nil, nil)
 			settings.SetScopedAdminKeyRepository(keys)
-			key, _, err := settings.CreateScopedAdminKey(context.Background(), service.ScopedAdminKeyInput{Name: "原模型接口", Enabled: true, Policy: policy}, 9)
+			key, _, err := settings.CreateScopedAdminKey(context.Background(), service.ScopedAdminKeyInput{Name: "账户模型接口", Enabled: true, Policy: policy}, 9)
 			require.NoError(t, err)
 			users := service.NewUserService(&scopedRouteUsers{}, nil, nil, nil)
 			auth := middleware.NewAdminAuthMiddleware(nil, users, settings, nil)
 			accounts := &scopedRouteModelAccounts{scopedRouteAccounts: scopedRouteAccounts{t: t}, t: t}
-			accountHandler := adminhandler.NewAccountHandler(accounts, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			accountHandler := adminhandler.NewAccountHandler(accounts, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			r := gin.New()
 			RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accountHandler}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
 			for _, tc := range []struct {
@@ -250,76 +210,6 @@ func (s *scopedRouteModelAccounts) ScopedAdminWrite(_ context.Context, id int64,
 	require.JSONEq(s.t, `{"credentials":{"model_mapping":{"custom-model":"upstream-model"}}}`, string(body))
 	s.writes = append(s.writes, id)
 	return &service.Account{ID: id}, nil
-}
-
-func TestScopedAdminCodexImportRouteReachesValidation(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	keys := &scopedRouteKeys{}
-	settings := service.NewSettingService(nil, nil)
-	settings.SetScopedAdminKeyRepository(keys)
-	policy := adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}}}}
-	key, _, err := settings.CreateScopedAdminKey(context.Background(), service.ScopedAdminKeyInput{Name: "导入回归", Enabled: true, Policy: policy}, 9)
-	require.NoError(t, err)
-	users := service.NewUserService(&scopedRouteUsers{}, nil, nil, nil)
-	auth := middleware.NewAdminAuthMiddleware(nil, users, settings, nil)
-	accountHandler := adminhandler.NewAccountHandler(&scopedRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	r := gin.New()
-	RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accountHandler}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
-	req := httptest.NewRequest("POST", "/api/v1/admin/accounts/import/codex-session", strings.NewReader(`{"content":"","group_ids":[2]}`))
-	req.Header.Set("x-api-key", key)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, 400, w.Code, w.Body.String())
-}
-
-type scopedRouteCodexAccounts struct {
-	service.AdminService
-	created bool
-}
-
-func (*scopedRouteCodexAccounts) ScopedAdminCodexCandidates(context.Context, service.ScopedCodexIdentity) ([]service.Account, error) {
-	return nil, nil
-}
-func (s *scopedRouteCodexAccounts) ScopedAdminCreateCodex(_ context.Context, input *service.CreateAccountInput) (*service.Account, error) {
-	s.created = true
-	return &service.Account{ID: 100, Credentials: input.Credentials}, nil
-}
-func (*scopedRouteCodexAccounts) ScopedAdminUpdateCodex(context.Context, int64, *service.UpdateAccountInput, func(*service.Account, *service.UpdateAccountInput) error) (*service.Account, error) {
-	panic("本用例不能更新已有账户")
-}
-func TestScopedAdminCodexImportAuthenticatedRoute(t *testing.T) {
-	for _, allowed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "未勾选拒绝", true: "无读取权限可导入"}[allowed], func(t *testing.T) {
-			gin.SetMode(gin.TestMode)
-			rule := adminaccess.Rule{Permissions: []string{"accounts.credentials", "accounts.schedule"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}}
-			if allowed {
-				rule.Permissions = append(rule.Permissions, "accounts.create")
-			}
-			settings := service.NewSettingService(nil, nil)
-			settings.SetScopedAdminKeyRepository(&scopedRouteKeys{})
-			key, _, err := settings.CreateScopedAdminKey(context.Background(), service.ScopedAdminKeyInput{Name: "导入鉴权", Enabled: true, Policy: adminaccess.Policy{Rules: []adminaccess.Rule{rule}}}, 9)
-			require.NoError(t, err)
-			users := service.NewUserService(&scopedRouteUsers{}, nil, nil, nil)
-			auth := middleware.NewAdminAuthMiddleware(nil, users, settings, nil)
-			api := &scopedRouteCodexAccounts{}
-			h := adminhandler.NewAccountHandler(api, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-			r := gin.New()
-			RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: h}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
-			req := httptest.NewRequest("POST", "/api/v1/admin/accounts/import/codex-session", strings.NewReader(`{"content":"{\"access_token\":\"test-private-access\",\"refresh_token\":\"test-private-refresh\"}","group_ids":[2]}`))
-			req.Header.Set("x-api-key", key)
-			w := httptest.NewRecorder()
-			r.ServeHTTP(w, req)
-			if allowed {
-				require.Equal(t, 200, w.Code, w.Body.String())
-				require.Contains(t, w.Body.String(), `"created":1`)
-			} else {
-				require.Equal(t, 403, w.Code, w.Body.String())
-			}
-			require.Equal(t, allowed, api.created)
-			require.NotContains(t, w.Body.String(), "test-private")
-		})
-	}
 }
 
 type scopedRouteProxyOptions struct {
@@ -411,10 +301,10 @@ func TestScopedAdminRegisteredRoutesExcludeForkOnlyEndpoints(t *testing.T) {
 	for _, route := range r.Routes() {
 		paths[route.Method+" "+route.Path] = true
 	}
-	for _, path := range []string{"GET /api/v1/admin/model-catalog", "GET /api/v1/admin/proxies/options", "GET /api/v1/admin/groups/:id/models-list-candidates"} {
+	for _, path := range []string{"POST /api/v1/admin/accounts/import/codex-session", "GET /api/v1/admin/model-catalog", "GET /api/v1/admin/proxies/options", "GET /api/v1/admin/groups/:id/models-list-candidates"} {
 		require.False(t, paths[path], path)
 	}
-	for _, path := range []string{"GET /api/v1/admin/proxies", "GET /api/v1/admin/proxies/all", "GET /api/v1/admin/groups/:id/model-allowlist-candidates", "POST /api/v1/admin/accounts/import/codex-session"} {
+	for _, path := range []string{"GET /api/v1/admin/proxies", "GET /api/v1/admin/proxies/all", "GET /api/v1/admin/groups/:id/model-allowlist-candidates"} {
 		require.True(t, paths[path], path)
 	}
 }

@@ -7,41 +7,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 )
 
-// defaultAllowed 定义允许透传的响应头白名单
-// 注意：以下头部由 Go HTTP 包自动处理，不应手动设置：
-//   - content-length: 由 ResponseWriter 根据实际写入数据自动设置
-//   - transfer-encoding: 由 HTTP 库根据需要自动添加/移除
-//   - connection: 由 HTTP 库管理连接复用
+// SIWC responses are decoded and re-encoded for the downstream API.
+// Only request correlation, rate limits and SDK retry hints describe both.
 var defaultAllowed = map[string]struct{}{
-	"content-type":                   {},
-	"content-encoding":               {},
-	"content-language":               {},
-	"cache-control":                  {},
-	"etag":                           {},
-	"last-modified":                  {},
-	"expires":                        {},
-	"vary":                           {},
-	"date":                           {},
-	"x-request-id":                   {},
-	"x-ratelimit-limit-requests":     {},
-	"x-ratelimit-limit-tokens":       {},
-	"x-ratelimit-remaining-requests": {},
-	"x-ratelimit-remaining-tokens":   {},
-	"x-ratelimit-reset-requests":     {},
-	"x-ratelimit-reset-tokens":       {},
-	"retry-after":                    {},
-	"location":                       {},
-	"www-authenticate":               {},
-	// Codex uses this response header to avoid estimating reasoning tokens a
-	// second time when upstream usage already includes them.
+	"content-type":         {},
+	"x-request-id":         {},
+	"x-should-retry":       {},
+	"retry-after":          {},
+	"retry-after-ms":       {},
 	"x-reasoning-included": {},
-}
-
-// hopByHopHeaders 是跳过的 hop-by-hop 头部，这些头部由 HTTP 库自动处理
-var hopByHopHeaders = map[string]struct{}{
-	"content-length":    {},
-	"transfer-encoding": {},
-	"connection":        {},
 }
 
 type CompiledHeaderFilter struct {
@@ -89,32 +63,32 @@ func FilterHeaders(src http.Header, filter *CompiledHeaderFilter) http.Header {
 	if filter == nil {
 		filter = defaultCompiledHeaderFilter
 	}
-
 	filtered := make(http.Header, len(src))
+	var requestID string
 	for key, values := range src {
-		lower := strings.ToLower(key)
-		if _, blocked := filter.forceRemove[lower]; blocked {
+		name := strings.ToLower(key)
+		if _, blocked := filter.forceRemove[name]; blocked {
 			continue
 		}
-		if _, ok := filter.allowed[lower]; !ok {
+		switch name {
+		case "authorization", "cookie", "set-cookie", "proxy-authorization", "proxy-authenticate",
+			"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "trailer", "upgrade", "location":
+			continue
+		case "x-oai-request-id":
+			if len(values) > 0 {
+				requestID = values[0]
+			}
 			continue
 		}
-		// 跳过 hop-by-hop 头部，这些由 HTTP 库自动处理
-		if _, isHopByHop := hopByHopHeaders[lower]; isHopByHop {
+		if _, allowed := filter.allowed[name]; !allowed && !strings.HasPrefix(name, "x-codex-") && !strings.HasPrefix(name, "x-ratelimit-") && !strings.HasPrefix(name, "openai-") {
 			continue
 		}
 		for _, value := range values {
 			filtered.Add(key, value)
 		}
 	}
-	return filtered
-}
-
-func WriteFilteredHeaders(dst http.Header, src http.Header, filter *CompiledHeaderFilter) {
-	filtered := FilterHeaders(src, filter)
-	for key, values := range filtered {
-		for _, value := range values {
-			dst.Add(key, value)
-		}
+	if _, blocked := filter.forceRemove["x-request-id"]; !blocked && requestID != "" && filtered.Get("X-Request-Id") == "" {
+		filtered.Set("X-Request-Id", requestID)
 	}
+	return filtered
 }

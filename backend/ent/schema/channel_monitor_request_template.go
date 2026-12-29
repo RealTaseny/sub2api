@@ -39,8 +39,7 @@ func (ChannelMonitorRequestTemplate) Fields() []ent.Field {
 			NotEmpty().
 			MaxLen(100),
 		field.Enum("provider").
-			Values("openai", "anthropic", "gemini", "grok",
-				"antigravity", "kimi", "zhipu", "deepseek", "minimax", "opencode_go", "ollama_cloud"),
+			Values("openai"),
 		field.String("api_mode").
 			Default("chat_completions").
 			MaxLen(32).
@@ -79,7 +78,6 @@ func (ChannelMonitorRequestTemplate) Edges() []ent.Edge {
 
 func (ChannelMonitorRequestTemplate) Indexes() []ent.Index {
 	return []ent.Index{
-		// 同一 provider 内 name 唯一：允许 Anthropic + OpenAI 重名 "伪装官方客户端"。
 		index.Fields("provider", "name").Unique(),
 		index.Fields("provider", "api_mode"),
 	}

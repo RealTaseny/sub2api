@@ -102,7 +102,7 @@ func TestListAvailable_InactiveGroupIDSilentlyDropped(t *testing.T) {
 		GroupIDs: []int64{1, 99},
 	}}
 	groupRepo := &stubGroupRepoForAvailable{
-		activeGroups: []Group{{ID: 1, Name: "g1", Platform: "anthropic"}},
+		activeGroups: []Group{{ID: 1, Name: "g1", Platform: "openai"}},
 	}
 	svc := newAvailableChannelService(channels, groupRepo)
 	out, err := svc.ListAvailable(context.Background())
@@ -185,7 +185,7 @@ func TestPricingNeedsFallback(t *testing.T) {
 		{"nil", nil, true},
 		{"empty struct", &ChannelModelPricing{BillingMode: BillingModeToken}, true},
 		{"all-empty intervals", &ChannelModelPricing{
-			BillingMode: BillingModeImage,
+			BillingMode: BillingModeToken,
 			Intervals:   []PricingInterval{{TierLabel: "1K"}, {TierLabel: "2K"}},
 		}, true},
 		{"flat input set", &ChannelModelPricing{InputPrice: testPtrFloat64(3e-6)}, false},
@@ -217,43 +217,28 @@ func TestSynthesizePricingFromLiteLLM_TokenMode(t *testing.T) {
 	require.NotNil(t, got.CacheReadPrice)
 }
 
-func TestSynthesizePricingFromLiteLLM_ImageGenerationMode(t *testing.T) {
-	// LiteLLM mode=image_generation 且渠道未声明模式时，按 image 合成。
-	lp := &LiteLLMModelPricing{
-		Mode:                    "image_generation",
-		OutputCostPerImageToken: 4e-5,
-	}
-	got := synthesizePricingFromLiteLLM(lp, nil)
-	require.NotNil(t, got)
-	require.Equal(t, BillingModeImage, got.BillingMode)
-	require.Nil(t, got.PerRequestPrice)
-	require.NotNil(t, got.ImageOutputPrice)
-}
-
 func TestSynthesizePricingFromLiteLLM_RespectsExistingChannelMode(t *testing.T) {
-	// admin UI 选了 per_request 但没填价：LiteLLM 数据按 per_request 合成,
+	// 按次定价没有显式价格时不能套用 token 目录中的单价。
 	// 即便 LiteLLM 标的是 chat 模式也尊重渠道选择。
 	lp := &LiteLLMModelPricing{
-		Mode:               "chat",
-		InputCostPerToken:  5e-6,
-		OutputCostPerImage: 0.04,
+		Mode:              "chat",
+		InputCostPerToken: 5e-6,
 	}
 	existing := &ChannelModelPricing{BillingMode: BillingModePerRequest}
 	got := synthesizePricingFromLiteLLM(lp, existing)
 	require.NotNil(t, got)
 	require.Equal(t, BillingModePerRequest, got.BillingMode)
-	require.NotNil(t, got.PerRequestPrice)
-	require.InDelta(t, 0.04, *got.PerRequestPrice, 1e-12)
+	require.Nil(t, got.PerRequestPrice, "Never guess a per-request price from token rates")
 }
 
 func TestFillGlobalPricingFallback_NilPricing(t *testing.T) {
 	pricingSvc := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
-		"claude-opus-4-5": {Mode: "chat", InputCostPerToken: 5e-6},
+		"gpt-large-4-5": {Mode: "chat", InputCostPerToken: 5e-6},
 	})
 	svc := &ChannelService{pricingService: pricingSvc}
 
 	models := []SupportedModel{
-		{Name: "claude-opus-4-5", Platform: "anthropic"},
+		{Name: "gpt-large-4-5", Platform: "openai"},
 	}
 	fillGlobalPricingFallback(svc.pricingService, models)
 	require.NotNil(t, models[0].Pricing)
@@ -262,30 +247,20 @@ func TestFillGlobalPricingFallback_NilPricing(t *testing.T) {
 }
 
 func TestFillGlobalPricingFallback_EmptyPricingFillsFromLiteLLM(t *testing.T) {
-	// 核心场景：admin UI 建了 pricing 条目（image 模式）但没填价，应走 LiteLLM 兜底。
 	pricingSvc := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
-		"gpt-image-1": {
-			Mode:                    "image_generation",
-			OutputCostPerImageToken: 4e-5,
-		},
+		"gpt-5.4": {Mode: "chat", InputCostPerToken: 2.5e-6, OutputCostPerToken: 15e-6, InputCostPerImageToken: 5e-6},
 	})
-	svc := &ChannelService{pricingService: pricingSvc}
-
 	models := []SupportedModel{
-		{
-			Name:     "gpt-image-1",
-			Platform: "openai",
-			Pricing: &ChannelModelPricing{
-				BillingMode: BillingModeImage,
-				Intervals:   []PricingInterval{{TierLabel: "1K"}, {TierLabel: "2K"}},
-			},
-		},
+		{Name: "gpt-5.4", Platform: PlatformOpenAI, Pricing: &ChannelModelPricing{BillingMode: BillingModeToken}},
+		{Name: "gpt-5.4-unpublished", Platform: PlatformOpenAI},
 	}
-	fillGlobalPricingFallback(svc.pricingService, models)
+	fillGlobalPricingFallback(pricingSvc, models)
 	require.NotNil(t, models[0].Pricing)
-	require.Equal(t, BillingModeImage, models[0].Pricing.BillingMode)
-	require.NotNil(t, models[0].Pricing.ImageOutputPrice)
-	require.InDelta(t, 4e-5, *models[0].Pricing.ImageOutputPrice, 1e-12)
+	require.Equal(t, BillingModeToken, models[0].Pricing.BillingMode)
+	require.InDelta(t, 2.5e-6, *models[0].Pricing.InputPrice, 1e-12)
+	require.InDelta(t, 15e-6, *models[0].Pricing.OutputPrice, 1e-12)
+	require.InDelta(t, 5e-6, *models[0].Pricing.ImageInputPrice, 1e-12)
+	require.Nil(t, models[1].Pricing)
 }
 
 func TestFillGlobalPricingFallback_KeepsExistingPrice(t *testing.T) {
@@ -300,7 +275,7 @@ func TestFillGlobalPricingFallback_KeepsExistingPrice(t *testing.T) {
 		InputPrice:  testPtrFloat64(9e-9),
 	}
 	models := []SupportedModel{
-		{Name: "served-model", Platform: "anthropic", Pricing: existing},
+		{Name: "served-model", Platform: "openai", Pricing: existing},
 	}
 	fillGlobalPricingFallback(svc.pricingService, models)
 	require.Same(t, existing, models[0].Pricing)

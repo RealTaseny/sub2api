@@ -4,9 +4,7 @@ package routes
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,7 +18,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/imroc/req/v3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,8 +26,6 @@ type scopedRouteStatisticsAccounts struct{ scopedRouteAccounts }
 func (s *scopedRouteStatisticsAccounts) GetAccount(ctx context.Context, id int64) (*service.Account, error) {
 	a, err := s.scopedRouteAccounts.GetAccount(ctx, id)
 	a.Credentials["access_token"] = "PRIVATE_TOKEN"
-	a.Credentials["chatgpt_account_id"] = "PRIVATE_ACCOUNT"
-	a.Credentials["plan_type"] = "plus"
 	return a, err
 }
 func (*scopedRouteStatisticsAccounts) GetGroup(_ context.Context, id int64) (*service.Group, error) {
@@ -90,19 +85,6 @@ func (*scopedRouteCapacityGroups) ListScopedAdminCapacityGroupIDs(context.Contex
 	return []int64{1}, nil
 }
 
-type scopedRouteReferrals struct{ queries, sends atomic.Int64 }
-
-func (s *scopedRouteReferrals) QueryEligibility(context.Context, service.OpenAIReferralCall) (*service.OpenAIReferralEligibility, error) {
-	s.queries.Add(1)
-	count := 2
-	confirm := true
-	return &service.OpenAIReferralEligibility{ShouldShow: true, RemainingSendCapacity: &count, RequiresExplicitConfirmation: &confirm}, nil
-}
-func (s *scopedRouteReferrals) SendInvite(context.Context, service.OpenAIReferralCall, string) error {
-	s.sends.Add(1)
-	return nil
-}
-
 func TestScopedAdminRegisteredStatisticsAndOpenAIRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cases := []struct {
@@ -114,25 +96,15 @@ func TestScopedAdminRegisteredStatisticsAndOpenAIRoutes(t *testing.T) {
 		{"accounts.stats.read", "POST", "/accounts/today-stats/batch", `{"account_ids":[1,1]}`, 200},
 		{"accounts.usage.read", "GET", "/accounts/1/usage", "", 200},
 		{"accounts.usage.read", "POST", "/accounts/usage/batch", `{"account_ids":[1,1]}`, 200},
-		{"openai.quota.read", "GET", "/openai/accounts/1/quota", "", 200},
-		{"openai.quota.read", "POST", "/openai/accounts/1/quota/refresh", "", 200},
-		{"openai.quota.reset", "POST", "/openai/accounts/1/reset-quota", "", 200},
-		{"openai.referrals.read", "POST", "/openai/accounts/1/referrals/refresh", "", 200},
-		{"openai.referrals.invite", "POST", "/openai/accounts/1/referrals/invite", `{"email":"friend@example.com","program_id":"codex_referral_consumer","confirmed":true}`, 200},
 		{"groups.list.read", "GET", "/groups", "", 200},
 		{"groups.capacity.read", "GET", "/groups/capacity-summary", "", 200},
-		{"openai.tokens.refresh", "POST", "/openai/refresh-token", `{}`, 400},
 	}
 	for _, tc := range cases {
 		for _, allowed := range []bool{false, true} {
 			t.Run(tc.permission+tc.path+map[bool]string{false: "/默认拒绝", true: "/显式授权"}[allowed], func(t *testing.T) {
 				policy := adminaccess.Policy{Rules: []adminaccess.Rule{{GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}, Platforms: []string{"openai"}}}}
 				if allowed {
-					if tc.permission == "openai.tokens.refresh" {
-						policy.GlobalPermissions = []string{tc.permission}
-					} else {
-						policy.Rules[0].Permissions = []string{tc.permission}
-					}
+					policy.Rules[0].Permissions = []string{tc.permission}
 				}
 				settings := service.NewSettingService(nil, nil)
 				settings.SetScopedAdminKeyRepository(&scopedRouteKeys{})
@@ -143,34 +115,9 @@ func TestScopedAdminRegisteredStatisticsAndOpenAIRoutes(t *testing.T) {
 				admin := &scopedRouteStatisticsAccounts{scopedRouteAccounts: scopedRouteAccounts{t: t}}
 				repo := &scopedRouteStatisticsRepo{admin: admin}
 				logs := &scopedRouteStatisticsLogs{}
-				referrals := &scopedRouteReferrals{}
-				var calls atomic.Int64
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					calls.Add(1)
-					w.Header().Set("Content-Type", "application/json")
-					if strings.HasSuffix(r.URL.Path, "/consume") {
-						_, _ = w.Write([]byte(`{"code":"success","windows_reset":1}`))
-					} else if strings.HasSuffix(r.URL.Path, "/credits") {
-						_, _ = w.Write([]byte(`{"available_count":0,"credits":[]}`))
-					} else {
-						_, _ = w.Write([]byte(`{"email":"PRIVATE_EMAIL","account_id":"PRIVATE_ACCOUNT","rate_limit":{"allowed":true,"primary_window":{"used_percent":25}},"rate_limit_reset_credits":{"available_count":0},"credits":{"has_credits":true,"balance":"50"}}`))
-					}
-				}))
-				defer srv.Close()
-				target, _ := url.Parse(srv.URL)
-				factory := func(string) (*req.Client, error) {
-					return req.C().WrapRoundTripFunc(func(rt req.RoundTripper) req.RoundTripFunc {
-						return func(r *req.Request) (*req.Response, error) {
-							r.URL.Scheme = target.Scheme
-							r.URL.Host = target.Host
-							return rt.RoundTrip(r)
-						}
-					}), nil
-				}
-				quota := service.NewOpenAIQuotaService(repo, nil, service.NewOpenAITokenProvider(repo, nil, nil), factory, referrals)
-				usage := service.NewAccountUsageService(repo, logs, nil, nil, nil, nil, nil, quota, service.NewUsageCache(), nil, nil)
-				accounts := adminhandler.NewAccountHandler(admin, nil, nil, nil, nil, nil, nil, usage, nil, nil, nil, nil, nil, nil)
-				openai := adminhandler.NewOpenAIOAuthHandler(nil, admin, quota, nil)
+				usage := service.NewAccountUsageService(repo, logs, nil)
+				accounts := adminhandler.NewAccountHandler(admin, nil, nil, nil, usage, nil, nil, nil, nil, nil)
+				openai := adminhandler.NewOpenAIOAuthHandler(nil, admin, nil)
 				groups := adminhandler.NewGroupHandler(admin, nil, service.NewGroupCapacityService(repo, &scopedRouteCapacityGroups{}, nil, nil, nil))
 				router := gin.New()
 				RegisterAdminRoutes(router.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accounts, OpenAIOAuth: openai, Group: groups}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
@@ -186,13 +133,7 @@ func TestScopedAdminRegisteredStatisticsAndOpenAIRoutes(t *testing.T) {
 				require.Equal(t, want, recorder.Code, recorder.Body.String())
 				require.NotContains(t, recorder.Body.String(), "PRIVATE_")
 				if !allowed {
-					require.Zero(t, calls.Load())
 					require.Zero(t, logs.reads.Load())
-					require.Zero(t, referrals.queries.Load())
-					require.Zero(t, referrals.sends.Load())
-				}
-				if tc.permission != "openai.referrals.invite" {
-					require.Zero(t, referrals.sends.Load())
 				}
 			})
 		}

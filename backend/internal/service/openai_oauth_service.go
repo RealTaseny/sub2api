@@ -2,447 +2,364 @@ package service
 
 import (
 	"context"
-	"crypto/subtle"
-	"log/slog"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
-// OpenAIOAuthService handles OpenAI OAuth authentication flows
+type OpenAIOAuthClient interface {
+	ExchangeCode(ctx context.Context, session *openai.OAuthSession, code, issuedClientID string) (*openai.TokenResponse, error)
+	RefreshToken(ctx context.Context, clientID, refreshToken, proxyURL string) (*openai.TokenResponse, error)
+	VerifyIDToken(ctx context.Context, idToken, issuedClientID, nonce, proxyURL string) (*openai.SIWCClaims, error)
+	RevokeToken(ctx context.Context, clientID, token, hint, proxyURL string) error
+}
+
+var (
+	errSIWCSession      = infraerrors.BadRequest("SIWC_INVALID_SESSION", "Invalid, expired or already used sign-in session")
+	errSIWCIdentity     = infraerrors.BadRequest("SIWC_INVALID_IDENTITY", "The ChatGPT registration or identity did not match")
+	errSIWCChanged      = infraerrors.New(http.StatusConflict, "SIWC_ACCOUNT_CHANGED", "Account changed during sign-in or refresh")
+	errSIWCVerification = infraerrors.New(http.StatusServiceUnavailable, "SIWC_VERIFICATION_UNAVAILABLE", "ChatGPT identity verification is temporarily unavailable")
+	errSIWCUpstream     = infraerrors.New(http.StatusBadGateway, "SIWC_OAUTH_FAILED", "OpenAI could not complete this authorization")
+)
+
 type OpenAIOAuthService struct {
-	sessionStore         *openai.SessionStore
-	proxyRepo            ProxyRepository
-	oauthClient          OpenAIOAuthClient
-	privacyClientFactory PrivacyClientFactory // 用于调用 chatgpt.com/backend-api（ImpersonateChrome）
+	sessionStore *openai.SessionStore
+	refresh      *OAuthRefreshAPI
+	settings     *SettingService
+	config       config.OpenAISIWCConfig
 }
 
-// NewOpenAIOAuthService creates a new OpenAI OAuth service
-func NewOpenAIOAuthService(proxyRepo ProxyRepository, oauthClient OpenAIOAuthClient) *OpenAIOAuthService {
-	return &OpenAIOAuthService{
-		sessionStore: openai.NewSessionStore(),
-		proxyRepo:    proxyRepo,
-		oauthClient:  oauthClient,
+func ProvideOpenAIOAuthService(refresh *OAuthRefreshAPI, settings *SettingService, cfg *config.Config, store *openai.SessionStore) *OpenAIOAuthService {
+	return &OpenAIOAuthService{sessionStore: store, refresh: refresh, settings: settings, config: cfg.OpenAI.SIWC}
+}
+
+func siwcSessionError(err error) error {
+	if errors.Is(err, openai.ErrSessionUnavailable) {
+		return infraerrors.ServiceUnavailable("SIWC_SESSION_UNAVAILABLE", "ChatGPT sign-in sessions are temporarily unavailable")
 	}
+	return errSIWCSession
 }
 
-// SetPrivacyClientFactory 注入 ImpersonateChrome 客户端工厂，
-// 用于调用 chatgpt.com/backend-api 获取账号信息（plan_type 等）。
-func (s *OpenAIOAuthService) SetPrivacyClientFactory(factory PrivacyClientFactory) {
-	s.privacyClientFactory = factory
-}
-
-// OpenAIAuthURLResult contains the authorization URL and session info
 type OpenAIAuthURLResult struct {
-	AuthURL   string `json:"auth_url"`
-	SessionID string `json:"session_id"`
+	AuthURL              string `json:"auth_url"`
+	SessionID            string `json:"session_id"`
+	LocalCallbackEnabled bool   `json:"local_callback_enabled"`
+	RedirectURI          string `json:"redirect_uri"`
 }
 
-// GenerateAuthURL generates an OpenAI OAuth authorization URL
-func (s *OpenAIOAuthService) GenerateAuthURL(ctx context.Context, proxyID *int64, redirectURI, platform string) (*OpenAIAuthURLResult, error) {
-	// Generate PKCE values
-	state, err := openai.GenerateState()
+func siwcAccount(account *Account) bool {
+	return account != nil && account.ID > 0 && account.IsOpenAIOAuth() && account.Status != StatusDisabled
+}
+
+func siwcClientID(id string) bool {
+	return id != "" && id != openai.SIWCDynamicClient && len(id) <= 512 && !strings.ContainsAny(id, " \n\t\r")
+}
+
+func sameProxyID(a, b *int64) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
+}
+
+func (api *OAuthRefreshAPI) proxyURL(ctx context.Context, proxyID *int64) (string, error) {
+	if proxyID == nil {
+		return "", nil
+	}
+	proxy, err := api.proxyRepo.GetByID(ctx, *proxyID)
+	if err != nil || proxy == nil || !proxy.IsActive() || proxy.IsExpired(time.Now()) {
+		return "", infraerrors.BadRequest("SIWC_PROXY_UNAVAILABLE", "The selected proxy is unavailable")
+	}
+	return proxy.URL(), nil
+}
+
+func (s *OpenAIOAuthService) GenerateAuthURL(ctx context.Context, proxyID *int64, accountID int64, consent bool) (*OpenAIAuthURLResult, error) {
+	hostID, err := s.settings.GetOpenAISIWCHostID(ctx)
 	if err != nil {
-		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_OAUTH_STATE_FAILED", "failed to generate state: %v", err)
+		return nil, err
 	}
-
-	codeVerifier, err := openai.GenerateCodeVerifier()
-	if err != nil {
-		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_OAUTH_VERIFIER_FAILED", "failed to generate code verifier: %v", err)
-	}
-
-	codeChallenge := openai.GenerateCodeChallenge(codeVerifier)
-
-	// Generate session ID
-	sessionID, err := openai.GenerateSessionID()
-	if err != nil {
-		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_OAUTH_SESSION_FAILED", "failed to generate session ID: %v", err)
-	}
-
-	// Get proxy URL if specified
-	var proxyURL string
-	if proxyID != nil {
-		proxy, err := s.proxyRepo.GetByID(ctx, *proxyID)
-		if err != nil {
-			return nil, infraerrors.Newf(http.StatusBadRequest, "OPENAI_OAUTH_PROXY_NOT_FOUND", "proxy not found: %v", err)
-		}
-		if proxy != nil {
-			proxyURL = proxy.URL()
-		}
-	}
-
-	// Use default redirect URI if not specified
-	if redirectURI == "" {
-		redirectURI = openai.DefaultRedirectURI
-	}
-	normalizedPlatform := normalizeOpenAIOAuthPlatform(platform)
-	clientID, _ := openai.OAuthClientConfigByPlatform(normalizedPlatform)
-
-	// Store session
 	session := &openai.OAuthSession{
-		State:        state,
-		CodeVerifier: codeVerifier,
-		ClientID:     clientID,
-		RedirectURI:  redirectURI,
-		ProxyURL:     proxyURL,
-		CreatedAt:    time.Now(),
+		State: openai.GenerateState(), Nonce: openai.GenerateState(), CodeVerifier: openai.GenerateCodeVerifier(),
+		ClientID: openai.SIWCDynamicClient, ExtAgentHostID: hostID, AccountID: accountID,
+		RedirectURI: fmt.Sprintf("http://127.0.0.1:%d/auth/callback", s.config.LocalCallbackPort),
+		ProxyID:     proxyID, Consent: consent, CreatedAt: time.Now(),
 	}
-	s.sessionStore.Set(sessionID, session)
-
-	// Build authorization URL
-	authURL := openai.BuildAuthorizationURLForPlatform(state, codeChallenge, redirectURI, normalizedPlatform)
-
+	var loginHint string
+	if accountID != 0 {
+		account, err := s.refresh.accountRepo.GetByID(ctx, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if !siwcAccount(account) || account.ID != accountID || (proxyID != nil && !sameProxyID(proxyID, account.ProxyID)) {
+			return nil, errSIWCChanged
+		}
+		session.ProxyID = account.ProxyID
+		session.ExpectedTokenVersion = account.GetCredentialAsInt64("_token_version")
+		// A legacy OAuth account may carry an unrelated client ID. Only a
+		// verified SIWC registration may be used for returning sign-in.
+		if account.GetCredential("ext_agent_host_id") != "" {
+			session.ExpectedClientID = account.GetCredential("client_id")
+			session.ExpectedSubject = account.GetCredential("subject")
+			if !siwcClientID(session.ExpectedClientID) || session.ExpectedSubject == "" {
+				return nil, errSIWCIdentity
+			}
+			session.ClientID = session.ExpectedClientID
+			loginHint = account.GetCredential("email")
+		}
+	}
+	session.ProxyURL, err = s.refresh.proxyURL(ctx, session.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := s.sessionStore.Create(ctx, session)
+	if err != nil {
+		return nil, siwcSessionError(err)
+	}
 	return &OpenAIAuthURLResult{
-		AuthURL:   authURL,
-		SessionID: sessionID,
+		AuthURL:   session.AuthorizationURL(s.settings.GetOpenAISiwcAgentNameHint(ctx), loginHint),
+		SessionID: id, LocalCallbackEnabled: s.config.LocalCallbackEnable, RedirectURI: session.RedirectURI,
 	}, nil
 }
 
-// OpenAIExchangeCodeInput represents the input for code exchange
 type OpenAIExchangeCodeInput struct {
-	SessionID   string
-	Code        string
-	State       string
-	RedirectURI string
-	ProxyID     *int64
+	SessionID string `json:"session_id"`
+	Code      string `json:"code"`
+	State     string `json:"state"`
+	ClientID  string `json:"client_id"`
+	Issuer    string `json:"iss"`
+	Error     string `json:"error"`
 }
 
-// OpenAITokenInfo represents the token information for OpenAI
-type OpenAITokenInfo struct {
-	AccessToken           string `json:"access_token"`
-	RefreshToken          string `json:"refresh_token"`
-	IDToken               string `json:"id_token,omitempty"`
-	ExpiresIn             int64  `json:"expires_in"`
-	ExpiresAt             int64  `json:"expires_at"`
-	ClientID              string `json:"client_id,omitempty"`
-	AuthMode              string `json:"auth_mode,omitempty"`
-	Email                 string `json:"email,omitempty"`
-	ChatGPTAccountID      string `json:"chatgpt_account_id,omitempty"`
-	ChatGPTUserID         string `json:"chatgpt_user_id,omitempty"`
-	ChatGPTAccountFedRAMP bool   `json:"chatgpt_account_is_fedramp,omitempty"`
-	OrganizationID        string `json:"organization_id,omitempty"`
-	PlanType              string `json:"plan_type,omitempty"`
-	SubscriptionExpiresAt string `json:"subscription_expires_at,omitempty"`
-	PrivacyMode           string `json:"privacy_mode,omitempty"`
+func (s *OpenAIOAuthService) SessionStatus(ctx context.Context, sessionID string) (string, error) {
+	status, err := s.sessionStore.Status(ctx, sessionID)
+	if err != nil {
+		return "", siwcSessionError(err)
+	}
+	return status, nil
 }
 
-// ExchangeCode exchanges authorization code for tokens
-func (s *OpenAIOAuthService) ExchangeCode(ctx context.Context, input *OpenAIExchangeCodeInput) (*OpenAITokenInfo, error) {
-	// Get session
-	session, ok := s.sessionStore.Get(input.SessionID)
-	if !ok {
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_SESSION_NOT_FOUND", "session not found or expired")
+// CompleteLoopback consumes only the state received by the isolated listener.
+// The authenticated administrator subsequently claims the verified result by
+// the separate session ID, never by a token returned to their browser.
+func (s *OpenAIOAuthService) CompleteLoopback(ctx context.Context, input OpenAIExchangeCodeInput) error {
+	id, session, err := s.sessionStore.ConsumeByState(ctx, input.State)
+	if err != nil {
+		return siwcSessionError(err)
 	}
-	if input.State == "" {
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_STATE_REQUIRED", "oauth state is required")
+	creds, err := s.exchange(ctx, session, input)
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCacheTimeout)
+	defer cancel()
+	if saveErr := s.sessionStore.FinishCallback(saveCtx, id, creds); saveErr != nil {
+		return siwcSessionError(saveErr)
 	}
-	if subtle.ConstantTimeCompare([]byte(input.State), []byte(session.State)) != 1 {
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_STATE", "invalid oauth state")
-	}
+	return err
+}
 
-	// Get proxy URL: prefer input.ProxyID, fallback to session.ProxyURL
-	proxyURL := session.ProxyURL
-	if input.ProxyID != nil {
-		proxy, err := s.proxyRepo.GetByID(ctx, *input.ProxyID)
+// Check once before sending a one-time code and again inside the mutation
+// lock. Neither an intervening rotation nor a proxy edit can rebind a login.
+func validateSIWCReauthBinding(session *openai.OAuthSession, current *Account) error {
+	if !siwcAccount(current) || current.ID != session.AccountID || current.GetCredentialAsInt64("_token_version") != session.ExpectedTokenVersion || !sameProxyID(current.ProxyID, session.ProxyID) {
+		return errSIWCChanged
+	}
+	if session.ExpectedClientID != "" {
+		if current.GetCredential("client_id") != session.ExpectedClientID || current.GetCredential("subject") != session.ExpectedSubject {
+			return errSIWCIdentity
+		}
+	} else if current.GetCredential("ext_agent_host_id") != "" {
+		return errSIWCChanged
+	}
+	return nil
+}
+
+func (s *OpenAIOAuthService) exchange(ctx context.Context, session *openai.OAuthSession, input OpenAIExchangeCodeInput) (map[string]any, error) {
+	if input.Error != "" || strings.TrimSpace(input.Code) == "" || session.Nonce == "" || (input.Issuer != "" && input.Issuer != openai.SIWCIssuer) {
+		return nil, errSIWCSession
+	}
+	issuedID := input.ClientID
+	if session.ExpectedClientID != "" {
+		if issuedID != "" && issuedID != session.ExpectedClientID {
+			return nil, errSIWCIdentity
+		}
+		issuedID = session.ExpectedClientID
+	}
+	if !siwcClientID(issuedID) {
+		return nil, errSIWCIdentity
+	}
+	if session.AccountID != 0 {
+		current, err := s.refresh.accountRepo.GetByID(ctx, session.AccountID)
 		if err != nil {
-			return nil, infraerrors.Newf(http.StatusBadRequest, "OPENAI_OAUTH_PROXY_NOT_FOUND", "proxy not found: %v", err)
+			return nil, err
 		}
-		if proxy != nil {
-			proxyURL = proxy.URL()
+		if err := validateSIWCReauthBinding(session, current); err != nil {
+			return nil, err
 		}
 	}
-
-	// Use redirect URI from session or input
-	redirectURI := session.RedirectURI
-	if input.RedirectURI != "" {
-		redirectURI = input.RedirectURI
-	}
-	clientID := strings.TrimSpace(session.ClientID)
-	if clientID == "" {
-		clientID = openai.ClientID
-	}
-
-	// Exchange code for token
-	tokenResp, err := s.oauthClient.ExchangeCode(ctx, input.Code, session.CodeVerifier, redirectURI, proxyURL, clientID)
+	// Interactive consent can take minutes. Never exchange a code through
+	// a disabled proxy or a different endpoint under the same proxy ID.
+	proxyURL, err := s.refresh.proxyURL(ctx, session.ProxyID)
 	if err != nil {
 		return nil, err
 	}
-
-	// Parse ID token to get user info
-	var userInfo *openai.UserInfo
-	if tokenResp.IDToken != "" {
-		claims, parseErr := openai.ParseIDToken(tokenResp.IDToken)
-		if parseErr != nil {
-			slog.Warn("openai_oauth_id_token_parse_failed", "error", parseErr)
-		} else {
-			userInfo = claims.GetUserInfo()
-		}
+	if session.ProxyURL != proxyURL {
+		return nil, errSIWCChanged
 	}
-
-	// Delete session after successful exchange
-	s.sessionStore.Delete(input.SessionID)
-
-	tokenInfo := &OpenAITokenInfo{
-		AccessToken:  tokenResp.AccessToken,
-		RefreshToken: tokenResp.RefreshToken,
-		IDToken:      tokenResp.IDToken,
-		ExpiresIn:    int64(tokenResp.ExpiresIn),
-		ExpiresAt:    time.Now().Unix() + int64(tokenResp.ExpiresIn),
-		ClientID:     clientID,
-	}
-
-	if userInfo != nil {
-		tokenInfo.Email = userInfo.Email
-		tokenInfo.ChatGPTAccountID = userInfo.ChatGPTAccountID
-		tokenInfo.ChatGPTUserID = userInfo.ChatGPTUserID
-		tokenInfo.OrganizationID = userInfo.OrganizationID
-		tokenInfo.PlanType = userInfo.PlanType
-	}
-
-	s.enrichTokenInfo(ctx, tokenInfo, proxyURL)
-
-	return tokenInfo, nil
-}
-
-// RefreshToken refreshes an OpenAI OAuth token
-func (s *OpenAIOAuthService) RefreshToken(ctx context.Context, refreshToken string, proxyURL string) (*OpenAITokenInfo, error) {
-	return s.RefreshTokenWithClientID(ctx, refreshToken, proxyURL, "")
-}
-
-// RefreshTokenWithClientID refreshes an OpenAI OAuth token with optional client_id.
-func (s *OpenAIOAuthService) RefreshTokenWithClientID(ctx context.Context, refreshToken string, proxyURL string, clientID string) (*OpenAITokenInfo, error) {
-	tokenResp, err := s.oauthClient.RefreshTokenWithClientID(ctx, refreshToken, proxyURL, clientID)
+	token, err := s.refresh.client.ExchangeCode(ctx, session, input.Code, issuedID)
 	if err != nil {
-		return nil, err
+		return nil, errSIWCUpstream
 	}
-
-	// Parse ID token to get user info
-	var userInfo *openai.UserInfo
-	if tokenResp.IDToken != "" {
-		claims, parseErr := openai.ParseIDToken(tokenResp.IDToken)
-		if parseErr != nil {
-			slog.Warn("openai_oauth_id_token_parse_failed", "error", parseErr)
-		} else {
-			userInfo = claims.GetUserInfo()
-		}
-	}
-
-	tokenInfo := &OpenAITokenInfo{
-		AccessToken:  tokenResp.AccessToken,
-		RefreshToken: tokenResp.RefreshToken,
-		IDToken:      tokenResp.IDToken,
-		ExpiresIn:    int64(tokenResp.ExpiresIn),
-		ExpiresAt:    time.Now().Unix() + int64(tokenResp.ExpiresIn),
-	}
-	if trimmed := strings.TrimSpace(clientID); trimmed != "" {
-		tokenInfo.ClientID = trimmed
-	}
-
-	if userInfo != nil {
-		tokenInfo.Email = userInfo.Email
-		tokenInfo.ChatGPTAccountID = userInfo.ChatGPTAccountID
-		tokenInfo.ChatGPTUserID = userInfo.ChatGPTUserID
-		tokenInfo.OrganizationID = userInfo.OrganizationID
-		tokenInfo.PlanType = userInfo.PlanType
-	}
-
-	s.enrichTokenInfo(ctx, tokenInfo, proxyURL)
-
-	return tokenInfo, nil
+	return s.verifyEnrollment(ctx, token, session, issuedID, "")
 }
 
-// enrichTokenInfo 通过 ChatGPT backend-api 补全 tokenInfo 并设置隐私（best-effort）。
-// 从 accounts/check 获取最新 plan_type、subscription_expires_at、email，
-// 然后尝试关闭训练数据共享。适用于所有获取/刷新 token 的路径。
-func (s *OpenAIOAuthService) enrichTokenInfo(ctx context.Context, tokenInfo *OpenAITokenInfo, proxyURL string) {
-	if tokenInfo.AccessToken == "" || s.privacyClientFactory == nil {
-		return
+func (s *OpenAIOAuthService) verifyEnrollment(ctx context.Context, token *openai.TokenResponse, session *openai.OAuthSession, issuedID, oldRefreshToken string) (map[string]any, error) {
+	if token == nil || token.IDToken == "" {
+		return nil, errSIWCIdentity
 	}
-
-	// 从 access_token JWT 中提取 orgID（poid），用于匹配正确的账号
-	orgID := tokenInfo.OrganizationID
-	if orgID == "" {
-		if atClaims, err := openai.DecodeIDToken(tokenInfo.AccessToken); err == nil && atClaims.OpenAIAuth != nil {
-			orgID = atClaims.OpenAIAuth.POID
-		}
+	claims, err := s.refresh.client.VerifyIDToken(ctx, token.IDToken, issuedID, session.Nonce, session.ProxyURL)
+	if errors.Is(err, openai.ErrSIWCOIDCUnavailable) {
+		return nil, errSIWCVerification
 	}
-	// accounts/check 命中的记录不属于个人账号时，必须改用个人订阅端点拿到期时间，
-	// 否则会把 workspace 权益的 expires_at 当成个人订阅到期日展示。
-	forcePersonalSubscriptionLookup := false
-	if info := fetchChatGPTAccountInfo(ctx, s.privacyClientFactory, tokenInfo.AccessToken, proxyURL, orgID); info != nil {
-		// chatgpt_plan_type from the ID token is the canonical personal-plan value.
-		// accounts/check is a multi-account/workspace endpoint; inactive team or
-		// business workspaces can otherwise overwrite Pro/Free with internal
-		// workspace billing plan names such as self_serve_business_usage_based.
-		appliedAccountInfoPlanType := shouldApplyChatGPTAccountInfoPlanType(tokenInfo.PlanType, info.PlanType)
-		if appliedAccountInfoPlanType {
-			tokenInfo.PlanType = info.PlanType
-		}
-		// plan_type 与 subscription_expires_at 必须描述同一份订阅。套餐取自
-		// accounts/check 时，到期时间跟着取同一条记录；套餐保留了 JWT 里的个人值时，
-		// 只有该记录确实就是个人账号才能用它的 entitlement.expires_at——poid 指向的
-		// 默认 Personal workspace 与 chatgpt_account_id 可以是两个不同的标识，
-		// 混用会显示成「个人 Pro + workspace 到期时间」。
-		if info.SubscriptionExpiresAt != "" {
-			if appliedAccountInfoPlanType || chatGPTAccountInfoBelongsToTokenAccount(tokenInfo, info) {
-				tokenInfo.SubscriptionExpiresAt = info.SubscriptionExpiresAt
-			} else {
-				forcePersonalSubscriptionLookup = true
-			}
-		}
-		if tokenInfo.Email == "" && info.Email != "" {
-			tokenInfo.Email = info.Email
-		}
+	if err != nil || claims == nil || claims.Subject == "" || (session.ExpectedSubject != "" && claims.Subject != session.ExpectedSubject) {
+		return nil, errSIWCIdentity
 	}
-	if forcePersonalSubscriptionLookup || strings.TrimSpace(tokenInfo.SubscriptionExpiresAt) == "" {
-		if expiresAt := fetchChatGPTSubscriptionExpiresAt(ctx, s.privacyClientFactory, tokenInfo.AccessToken, proxyURL, resolveChatGPTSubscriptionAccountID(tokenInfo, orgID)); expiresAt != "" {
-			tokenInfo.SubscriptionExpiresAt = expiresAt
-		}
-	}
-
-	// 尝试设置隐私（关闭训练数据共享），best-effort
-	tokenInfo.PrivacyMode = disableOpenAITraining(ctx, s.privacyClientFactory, tokenInfo.AccessToken, proxyURL)
-}
-
-func shouldApplyChatGPTAccountInfoPlanType(current, candidate string) bool {
-	return strings.TrimSpace(candidate) != "" && strings.TrimSpace(current) == ""
-}
-
-// chatGPTAccountInfoBelongsToTokenAccount 判断 accounts/check 命中的那条记录是不是
-// token 自己的个人 ChatGPT 账号。两侧任一缺 ID 时无法区分，返回 true 保持既有行为。
-func chatGPTAccountInfoBelongsToTokenAccount(tokenInfo *OpenAITokenInfo, info *ChatGPTAccountInfo) bool {
-	personalID := strings.TrimSpace(tokenInfo.ChatGPTAccountID)
-	sourceID := strings.TrimSpace(info.AccountID)
-	if personalID == "" || sourceID == "" {
-		return true
-	}
-	return strings.EqualFold(personalID, sourceID)
-}
-
-func resolveChatGPTSubscriptionAccountID(tokenInfo *OpenAITokenInfo, orgID string) string {
-	for _, candidate := range []string{
-		tokenInfo.ChatGPTAccountID,
-		tokenInfo.OrganizationID,
-		orgID,
-	} {
-		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
-// RefreshAccountToken refreshes token for an OpenAI OAuth account
-func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *Account) (*OpenAITokenInfo, error) {
-	if account.Platform != PlatformOpenAI {
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_ACCOUNT", "account is not an OpenAI account")
-	}
-	if account.Type != AccountTypeOAuth {
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_ACCOUNT_TYPE", "account is not an OAuth account")
-	}
-
-	var proxyURL string
-	if account.ProxyID != nil && s.proxyRepo != nil {
-		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
-		if err == nil && proxy != nil {
-			proxyURL = proxy.URL()
-		}
-	}
-
-	accessToken := account.GetCredential("access_token")
-	if account.IsOpenAIPersonalAccessToken() {
-		if accessToken == "" {
-			return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_CODEX_PAT_REQUIRED", "access token is required")
-		}
-		return s.ValidateCodexPersonalAccessToken(ctx, accessToken, proxyURL)
-	}
-
-	refreshToken := account.GetCredential("refresh_token")
-	if refreshToken == "" {
-		if accessToken != "" {
-			tokenInfo := &OpenAITokenInfo{
-				AccessToken:           accessToken,
-				RefreshToken:          "",
-				IDToken:               account.GetCredential("id_token"),
-				ClientID:              account.GetCredential("client_id"),
-				Email:                 account.GetCredential("email"),
-				ChatGPTAccountID:      account.GetCredential("chatgpt_account_id"),
-				ChatGPTUserID:         account.GetCredential("chatgpt_user_id"),
-				OrganizationID:        account.GetCredential("organization_id"),
-				PlanType:              account.GetCredential("plan_type"),
-				SubscriptionExpiresAt: account.GetCredential("subscription_expires_at"),
-			}
-			if expiresAt := account.GetCredentialAsTime("expires_at"); expiresAt != nil {
-				tokenInfo.ExpiresAt = expiresAt.Unix()
-				tokenInfo.ExpiresIn = int64(time.Until(*expiresAt).Seconds())
-			}
-			s.enrichTokenInfo(ctx, tokenInfo, proxyURL)
-			return tokenInfo, nil
-		}
-		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_NO_REFRESH_TOKEN", "no refresh token available")
-	}
-
-	clientID := account.GetCredential("client_id")
-	return s.RefreshTokenWithClientID(ctx, refreshToken, proxyURL, clientID)
-}
-
-// BuildAccountCredentials builds credentials map from token info
-func (s *OpenAIOAuthService) BuildAccountCredentials(tokenInfo *OpenAITokenInfo) map[string]any {
 	creds := map[string]any{
-		"access_token": tokenInfo.AccessToken,
+		"client_id": issuedID, "ext_agent_host_id": session.ExtAgentHostID, "refresh_token": oldRefreshToken,
+		"_token_version": session.ExpectedTokenVersion + 1,
 	}
-	if tokenInfo.ExpiresAt > 0 {
-		creds["expires_at"] = time.Unix(tokenInfo.ExpiresAt, 0).Format(time.RFC3339)
+	applySIWCTokens(creds, token)
+	if !validSIWCTokens(&Account{Credentials: creds}) {
+		return nil, errSIWCUpstream
 	}
-	// 仅在刷新响应返回了新的 refresh_token 时才更新，防止用空值覆盖已有令牌
-	if strings.TrimSpace(tokenInfo.RefreshToken) != "" {
-		creds["refresh_token"] = tokenInfo.RefreshToken
-	}
-
-	if tokenInfo.IDToken != "" {
-		creds["id_token"] = tokenInfo.IDToken
-	}
-	if tokenInfo.Email != "" {
-		creds["email"] = tokenInfo.Email
-	}
-	if tokenInfo.ChatGPTAccountID != "" {
-		creds["chatgpt_account_id"] = tokenInfo.ChatGPTAccountID
-	}
-	if tokenInfo.ChatGPTUserID != "" {
-		creds["chatgpt_user_id"] = tokenInfo.ChatGPTUserID
-	}
-	if tokenInfo.OrganizationID != "" {
-		creds["organization_id"] = tokenInfo.OrganizationID
-	}
-	if tokenInfo.PlanType != "" {
-		creds["plan_type"] = tokenInfo.PlanType
-	}
-	if tokenInfo.SubscriptionExpiresAt != "" {
-		creds["subscription_expires_at"] = tokenInfo.SubscriptionExpiresAt
-	}
-	if strings.TrimSpace(tokenInfo.ClientID) != "" {
-		creds["client_id"] = strings.TrimSpace(tokenInfo.ClientID)
-	}
-	if tokenInfo.AuthMode == OpenAIAuthModePersonalAccessToken {
-		creds[openAIAuthModeCredentialKey] = OpenAIAuthModePersonalAccessToken
-		creds[openAIAuthModeLegacyCredentialKey] = "personal_access_token"
-		creds["token_type"] = "Bearer"
-		creds["chatgpt_account_is_fedramp"] = tokenInfo.ChatGPTAccountFedRAMP
-	} else if tokenInfo.ChatGPTAccountFedRAMP {
-		creds["chatgpt_account_is_fedramp"] = true
-	}
-
-	return NormalizeOpenAIPersonalAccessTokenCredentials(nil, tokenInfo, creds)
+	applySIWCClaims(creds, claims)
+	return creds, nil
 }
 
-// Stop stops the session store cleanup goroutine
-func (s *OpenAIOAuthService) Stop() {
-	s.sessionStore.Stop()
+func (s *OpenAIOAuthService) consume(ctx context.Context, input OpenAIExchangeCodeInput, accountID int64, proxyID *int64) (*openai.OAuthSession, map[string]any, error) {
+	if input.SessionID == "" {
+		return nil, nil, errSIWCSession
+	}
+	if input.Code == "" && input.State == "" && input.ClientID == "" && input.Error == "" && input.Issuer == "" {
+		session, creds, err := s.sessionStore.ClaimCallback(ctx, input.SessionID, accountID)
+		if err != nil {
+			return nil, nil, siwcSessionError(err)
+		}
+		if proxyID != nil && !sameProxyID(proxyID, session.ProxyID) {
+			return nil, nil, errSIWCSession
+		}
+		return session, creds, nil
+	}
+	session, err := s.sessionStore.ConsumeByID(ctx, input.SessionID, input.State, accountID)
+	if err != nil {
+		return nil, nil, siwcSessionError(err)
+	}
+	if proxyID != nil && !sameProxyID(proxyID, session.ProxyID) {
+		return nil, nil, errSIWCSession
+	}
+	creds, err := s.exchange(ctx, session, input)
+	return session, creds, err
 }
 
-func normalizeOpenAIOAuthPlatform(platform string) string {
-	return openai.OAuthPlatformOpenAI
+// CompleteNewAccount is only for a new registration. Callers must persist the
+// returned credentials directly without exposing them in an API response.
+func (s *OpenAIOAuthService) CompleteNewAccount(ctx context.Context, input OpenAIExchangeCodeInput, proxyID *int64) (map[string]any, *int64, error) {
+	session, credentials, err := s.consume(ctx, input, 0, proxyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return credentials, session.ProxyID, nil
+}
+
+func (s *OpenAIOAuthService) CompleteReauth(ctx context.Context, accountID int64, input OpenAIExchangeCodeInput) (*Account, error) {
+	if accountID <= 0 {
+		return nil, errSIWCSession
+	}
+	session, credentials, err := s.consume(ctx, input, accountID, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.refresh.withAccountLock(ctx, accountID, "", func(ctx context.Context, current *Account) (*Account, error) {
+		if err := validateSIWCReauthBinding(session, current); err != nil {
+			return nil, err
+		}
+		return s.refresh.apply(ctx, current, credentials, map[string]any{"siwc_migration_state": "enrolled"})
+	})
+}
+
+// ImportSIWCCredentials accepts only the two inputs required to refresh. All
+// identity, permission, and expiration fields come from the live response.
+func (s *OpenAIOAuthService) ImportSIWCCredentials(ctx context.Context, clientID, refreshToken string, proxyID *int64) (map[string]any, error) {
+	if !siwcClientID(clientID) || strings.TrimSpace(refreshToken) == "" {
+		return nil, infraerrors.BadRequest("SIWC_IMPORT_INVALID", "An issued client_id and refresh_token are required")
+	}
+	proxyURL, err := s.refresh.proxyURL(ctx, proxyID)
+	if err != nil {
+		return nil, err
+	}
+	hostID, err := s.settings.GetOpenAISIWCHostID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var credentials map[string]any
+	err = s.refresh.withLock(ctx, "openai:import:"+clientID, func(ctx context.Context) error {
+		token, err := s.refresh.client.RefreshToken(ctx, clientID, refreshToken, proxyURL)
+		if err != nil {
+			return errSIWCUpstream
+		}
+		session := &openai.OAuthSession{ExtAgentHostID: hostID, ProxyURL: proxyURL}
+		credentials, err = s.verifyEnrollment(ctx, token, session, clientID, refreshToken)
+		return err
+	})
+	return credentials, err
+}
+
+func (s *OpenAIOAuthService) RevokeAccountTokens(ctx context.Context, account *Account, forget bool) error {
+	if account == nil || account.ID <= 0 {
+		return ErrAccountNotFound
+	}
+	permission := ""
+	if forget {
+		permission = "accounts.delete"
+	}
+	_, err := s.refresh.withAccountLock(ctx, account.ID, permission, func(ctx context.Context, current *Account) (*Account, error) {
+		if current.Platform != PlatformOpenAI || current.Type != AccountTypeOAuth || current.GetCredential("ext_agent_host_id") == "" {
+			return nil, ErrSIWCNotReady
+		}
+		var extra map[string]any
+		if forget {
+			extra = map[string]any{"siwc_migration_state": "unregistered"}
+		}
+		// Stop routing and invalidate the token cache even when remote
+		// revocation times out or the original proxy is unavailable.
+		updated, err := s.refresh.apply(ctx, current, clearedSIWCCredentials(current, forget), extra)
+		if err != nil {
+			return nil, err
+		}
+		token, hint := current.GetCredential("refresh_token"), "refresh_token"
+		if token == "" {
+			token, hint = current.GetCredential("access_token"), "access_token"
+		}
+		if token == "" {
+			return updated, nil
+		}
+		proxyURL, err := s.refresh.proxyURL(ctx, current.ProxyID)
+		if err == nil {
+			for attempt := range 4 {
+				if attempt > 0 && waitOAuthRetry(ctx, 500*time.Millisecond<<(attempt-1)) != nil {
+					break
+				}
+				err = s.refresh.client.RevokeToken(ctx, current.GetCredential("client_id"), token, hint, proxyURL)
+				if err == nil {
+					return updated, nil
+				}
+				var oauthErr *openai.OAuthError
+				if errors.As(err, &oauthErr) && oauthErr.Status < 500 {
+					break
+				}
+			}
+		}
+		return updated, infraerrors.New(http.StatusBadGateway, "SIWC_REVOCATION_UNCONFIRMED", "Signed out locally. Remote revocation could not be confirmed in ChatGPT.")
+	})
+	return err
 }

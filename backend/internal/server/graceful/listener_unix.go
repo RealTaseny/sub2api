@@ -13,12 +13,13 @@ const (
 	inheritedListenerFD = 3
 	inheritedCtrlReadFD = 4
 	inheritedEvtWriteFD = 5
+	inheritedCallbackFD = 6
 )
 
 // ensureStandardFDs guarantees file descriptors 0, 1, and 2 are open (pointing to
 // /dev/null if closed by a parent daemonizer) before the supervisor allocates any
 // sockets or pipes. This prevents net.Listen / os.Pipe from taking FD 0/1/2 and
-// ensures cmd.ExtraFiles always maps deterministically to FDs 3, 4, and 5.
+// ensures cmd.ExtraFiles always maps deterministically to FDs 3, 4, 5, and optionally 6.
 func ensureStandardFDs() error {
 	var extraFDs []int
 	defer func() {

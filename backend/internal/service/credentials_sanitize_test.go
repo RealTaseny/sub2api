@@ -16,12 +16,12 @@ func TestSanitizeStoredCredentials_StripsEphemeralSSOSecrets(t *testing.T) {
 		"sso-rw":            "rw",
 		"clearTextPassword": "plain",
 		"cookie":            "jar",
-		"base_url":          "https://api.x.ai",
+		"base_url":          "https://api.openai.com",
 	}
-	out := SanitizeStoredCredentials(PlatformGrok, creds)
+	out := SanitizeStoredCredentials(PlatformOpenAI, creds)
 	require.Equal(t, "at", out["access_token"])
 	require.Equal(t, "rt", out["refresh_token"])
-	require.Equal(t, "https://api.x.ai", out["base_url"])
+	require.Equal(t, "https://api.openai.com", out["base_url"])
 	require.NotContains(t, out, "password")
 	require.NotContains(t, out, "sso_token")
 	require.NotContains(t, out, "sso")
@@ -32,7 +32,7 @@ func TestSanitizeStoredCredentials_StripsEphemeralSSOSecrets(t *testing.T) {
 
 func TestSanitizeStoredCredentials_AlwaysStripsCookie(t *testing.T) {
 	// Bulk paths may pass empty platform; cookie must never persist next to tokens.
-	for _, platform := range []string{PlatformOpenAI, PlatformGrok, ""} {
+	for _, platform := range []string{PlatformOpenAI, ""} {
 		creds := map[string]any{
 			"cookie":   "session",
 			"password": "x",
@@ -46,5 +46,5 @@ func TestSanitizeStoredCredentials_AlwaysStripsCookie(t *testing.T) {
 }
 
 func TestSanitizeStoredCredentials_NilSafe(t *testing.T) {
-	require.Nil(t, SanitizeStoredCredentials(PlatformGrok, nil))
+	require.Nil(t, SanitizeStoredCredentials(PlatformOpenAI, nil))
 }

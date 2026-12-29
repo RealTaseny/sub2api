@@ -21,7 +21,7 @@ import (
 // pricingAt 与本次客户计费使用同一时刻，避免跨峰谷请求的成本与售价错位。
 // longContextPricingEnabled 表示上游是否对本次请求收取长上下文费率，用于优先级 3；
 // 由 accountStatsLongContextPricingEnabled 按账号开关得出，不受分组售价开关影响。
-// upstreamPriceFactor 是上游按实际请求端点计价的倍数（见 ForwardResult.UpstreamPriceMultiplier），用于优先级 3。
+// upstreamPriceFactor 是上游按实际请求端点计价的倍数，用于优先级 3。
 // reasoningEffort 是最终转发等级；按账号统计定价中配置的等级倍率计费。
 func resolveAccountStatsCost(
 	ctx context.Context,
@@ -79,7 +79,7 @@ func resolveAccountStatsCost(
 	return nil
 }
 
-// tryModelFilePricing 使用模型定价文件（LiteLLM/fallback）中的价格计算费用。
+// tryModelFilePricing 使用模型定价文件（LiteLLM）中的价格计算费用。
 // 与用户计费共用同一条定价管线，避免这里维护第二份"单价 × token 数"实现后，
 // 每加一个定价特性都要手工镜像一次。解析器不配置渠道或分组，保持优先级 3 的
 // 语义：只取模型定价文件，不引入自定义售价。
@@ -193,12 +193,9 @@ func findPricingForModel(pricingList []ChannelModelPricing, platform, modelLower
 	return nil
 }
 
-// isPlatformMatch 判断平台是否匹配（空平台视为不限平台）。
+// Empty platform on historical account cards meant all platforms.
 func isPlatformMatch(queryPlatform, pricingPlatform string) bool {
-	if queryPlatform == "" || pricingPlatform == "" {
-		return true
-	}
-	return queryPlatform == pricingPlatform
+	return (queryPlatform == "" || queryPlatform == PlatformOpenAI) && (pricingPlatform == "" || pricingPlatform == PlatformOpenAI)
 }
 
 // calculateStatsCost 使用给定的定价计算费用（不含任何倍率，原始费用）。
@@ -207,20 +204,22 @@ func calculateStatsCost(pricing *ChannelModelPricing, tokens UsageTokens, reques
 		return nil
 	}
 	switch pricing.BillingMode {
-	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
-		return calculatePerRequestStatsCost(pricing, requestCount)
-	default:
+	case BillingModePerRequest:
+		price := pricing.PerRequestPrice
+		contextTokens := tokens.InputTokens + tokens.CacheCreationTokens + tokens.CacheReadTokens
+		if tier := FindMatchingInterval(pricing.Intervals, contextTokens); tier != nil && tier.PerRequestPrice != nil {
+			price = tier.PerRequestPrice
+		}
+		if price == nil || *price < 0 {
+			return nil
+		}
+		cost := *price * float64(max(1, requestCount))
+		return &cost
+	case "", BillingModeToken:
 		return calculateTokenStatsCost(pricing, tokens)
-	}
-}
-
-// calculatePerRequestStatsCost 按次/图片计费。
-func calculatePerRequestStatsCost(pricing *ChannelModelPricing, requestCount int) *float64 {
-	if pricing.PerRequestPrice == nil || *pricing.PerRequestPrice <= 0 {
+	default:
 		return nil
 	}
-	cost := *pricing.PerRequestPrice * float64(requestCount)
-	return &cost
 }
 
 // calculateTokenStatsCost Token 计费。
@@ -229,7 +228,7 @@ func calculatePerRequestStatsCost(pricing *ChannelModelPricing, requestCount int
 func calculateTokenStatsCost(pricing *ChannelModelPricing, tokens UsageTokens) *float64 {
 	p := pricing
 	if len(pricing.Intervals) > 0 {
-		totalTokens := tokens.InputTokens + tokens.OutputTokens + tokens.CacheCreationTokens + tokens.CacheReadTokens
+		totalTokens := tokens.InputTokens + tokens.CacheCreationTokens + tokens.CacheReadTokens
 		if iv := FindMatchingInterval(pricing.Intervals, totalTokens); iv != nil {
 			p = &ChannelModelPricing{
 				InputPrice:         iv.InputPrice,
@@ -238,7 +237,7 @@ func calculateTokenStatsCost(pricing *ChannelModelPricing, tokens UsageTokens) *
 				CacheWrite1hPrice:  iv.CacheWrite1hPrice,
 				CacheWrite12hPrice: iv.CacheWrite12hPrice,
 				CacheReadPrice:     iv.CacheReadPrice,
-				PerRequestPrice:    iv.PerRequestPrice,
+				ImageInputPrice:    pricing.ImageInputPrice, ImageOutputPrice: pricing.ImageOutputPrice,
 			}
 		}
 	}
@@ -259,11 +258,18 @@ func calculateTokenStatsCost(pricing *ChannelModelPricing, tokens UsageTokens) *
 	if cost, ok := openAICacheCreationTTLCost(tokens, deref(p.CacheWritePrice), p.CacheWrite12hPrice); ok {
 		cacheCreationCost = cost
 	}
-	cost := float64(tokens.InputTokens)*deref(p.InputPrice) +
-		float64(tokens.OutputTokens)*deref(p.OutputPrice) +
-		cacheCreationCost +
-		float64(tokens.CacheReadTokens)*deref(p.CacheReadPrice) +
-		float64(tokens.ImageOutputTokens)*deref(p.ImageOutputPrice)
+	// Image token details are a subset of aggregate input/output tokens.
+	// Apply a separate rate only to the corresponding subset.
+	charge := func(total, images int, textPrice, imagePrice *float64) float64 {
+		if imagePrice == nil {
+			return float64(total) * deref(textPrice)
+		}
+		images = min(max(images, 0), max(total, 0))
+		return float64(total-images)*deref(textPrice) + float64(images)*(*imagePrice)
+	}
+	cost := charge(tokens.InputTokens, tokens.ImageInputTokens, p.InputPrice, p.ImageInputPrice) +
+		charge(tokens.OutputTokens, tokens.ImageOutputTokens, p.OutputPrice, p.ImageOutputPrice) +
+		cacheCreationCost + float64(tokens.CacheReadTokens)*deref(p.CacheReadPrice)
 	if cost <= 0 {
 		return nil
 	}
@@ -289,141 +295,22 @@ func applyAccountStatsCost(
 	if model == "" {
 		model = requestedModel
 	}
-	requestCount := 1
-	if usageLog != nil && usageLog.ImageCount > 0 {
-		requestCount = usageLog.ImageCount
+	if usageLog == nil {
+		return
 	}
 	serviceTier := ""
 	reasoningEffort := ""
-	if usageLog != nil && usageLog.ServiceTier != nil {
+	if usageLog.ServiceTier != nil {
 		serviceTier = *usageLog.ServiceTier
 	}
-	if usageLog != nil && usageLog.ReasoningEffort != nil {
+	if usageLog.ReasoningEffort != nil {
 		reasoningEffort = *usageLog.ReasoningEffort
 	}
 	usageLog.AccountStatsCost = resolveAccountStatsCost(
-		ctx, cs, bs, accountID, groupID, model, tokens, requestCount, totalCost, serviceTier, pricingAt, longContextPricingEnabled, upstreamPriceFactor, reasoningEffort,
+		ctx, cs, bs, accountID, groupID, model, tokens, 1, totalCost, serviceTier, pricingAt, longContextPricingEnabled, upstreamPriceFactor, reasoningEffort,
 	)
 }
 
-// applyAccountStatsCostWithTurns evaluates account stats cost per turn when a
-// single downstream request executed multiple internal turns (such as server-side
-// video_read), preventing aggregate token counts from crossing long-context tiers
-// while still charging per-request rules and ApplyPricingToAccountStats once.
-func applyAccountStatsCostWithTurns(
-	ctx context.Context,
-	usageLog *UsageLog,
-	cs *ChannelService, bs *BillingService,
-	accountID int64, groupID int64,
-	upstreamModel, requestedModel string,
-	tokens UsageTokens,
-	turnUsages []OpenAIUsage,
-	totalCost float64,
-	pricingAt time.Time,
-	longContextPricingEnabled bool,
-	upstreamPriceFactor float64,
-) {
-	if len(turnUsages) == 0 {
-		applyAccountStatsCost(
-			ctx, usageLog, cs, bs, accountID, groupID, upstreamModel, requestedModel,
-			tokens, totalCost, pricingAt, longContextPricingEnabled, upstreamPriceFactor,
-		)
-		return
-	}
-	model := upstreamModel
-	if model == "" {
-		model = requestedModel
-	}
-	if cs == nil || model == "" {
-		return
-	}
-	channel, err := cs.GetChannelForGroup(ctx, groupID)
-	if err != nil || channel == nil {
-		return
-	}
-	requestCount := 1
-	if usageLog != nil && usageLog.ImageCount > 0 {
-		requestCount = usageLog.ImageCount
-	}
-	serviceTier := ""
-	reasoningEffort := ""
-	if usageLog != nil && usageLog.ServiceTier != nil {
-		serviceTier = *usageLog.ServiceTier
-	}
-	if usageLog != nil && usageLog.ReasoningEffort != nil {
-		reasoningEffort = *usageLog.ReasoningEffort
-	}
-	platform := cs.GetGroupPlatform(ctx, groupID)
-
-	modelLower := strings.ToLower(model)
-	for _, rule := range channel.AccountStatsPricingRules {
-		if !matchAccountStatsRule(&rule, accountID, groupID) {
-			continue
-		}
-		pricing := findPricingForModel(rule.Pricing, platform, modelLower)
-		if pricing == nil {
-			continue
-		}
-		effortMult := reasoningEffortBillingMultiplier(reasoningEffort, pricing.ReasoningEffortMultipliers)
-		switch pricing.BillingMode {
-		case BillingModePerRequest, BillingModeImage, BillingModeVideo:
-			cost := calculatePerRequestStatsCost(pricing, requestCount)
-			if cost != nil {
-				*cost *= effortMult
-				usageLog.AccountStatsCost = cost
-				return
-			}
-		default:
-			var sum float64
-			var anyPositive bool
-			for _, turn := range turnUsages {
-				if c := calculateTokenStatsCost(pricing, turn.billingUsageTokens()); c != nil {
-					sum += *c * effortMult
-					anyPositive = true
-				}
-			}
-			if anyPositive && sum > 0 {
-				usageLog.AccountStatsCost = &sum
-				return
-			}
-		}
-		break
-	}
-
-	if channel.ApplyPricingToAccountStats {
-		if totalCost > 0 {
-			cost := totalCost
-			usageLog.AccountStatsCost = &cost
-		}
-		return
-	}
-
-	if bs != nil {
-		var sum float64
-		var anyPositive bool
-		for _, turn := range turnUsages {
-			turnTier := serviceTier
-			if turn.HasBillingServiceTier {
-				turnTier = turn.BillingServiceTier
-			}
-			if c := tryModelFilePricing(bs, model, turn.billingUsageTokens(), turnTier, pricingAt, longContextPricingEnabled, reasoningEffort); c != nil {
-				if upstreamPriceFactor > 0 {
-					*c *= upstreamPriceFactor
-				}
-				sum += *c
-				anyPositive = true
-			}
-		}
-		if anyPositive && sum > 0 {
-			usageLog.AccountStatsCost = &sum
-		}
-	}
-}
-
-// accountStatsLongContextPricingEnabled 判断账号统计成本是否计入长上下文阶梯。
-// 账号统计成本反映上游实际成本：OpenAI 账号由开关声明上游是否收取长上下文费率；
-// 其它平台没有该开关（accountGate 为 nil），按官方阶梯计。分组开关只决定客户售价，
-// 不参与成本判断。
 func accountStatsLongContextPricingEnabled(accountGate *bool) bool {
 	return accountGate == nil || *accountGate
 }

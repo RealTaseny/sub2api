@@ -25,7 +25,7 @@ func TestUsageUnrestrictedIncludesWeeklyWindowStart(t *testing.T) {
 		WeeklyWindowStart: &weeklyWindowStart,
 	})
 
-	handler := &GatewayHandler{}
+	handler := &OpenAIGatewayHandler{}
 	handler.usageUnrestricted(
 		c,
 		context.Background(),

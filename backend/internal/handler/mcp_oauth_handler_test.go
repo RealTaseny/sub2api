@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -432,7 +434,7 @@ func TestMCPOAuthHandlerRegistrationPersistsNothing(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	body := handlerMCPJSON(t, rec)
-	require.True(t, strings.HasPrefix(body["client_id"].(string), "mcp_client_"))
+	require.True(t, strings.HasPrefix(assertions.As[string](t, body["client_id"]), "mcp_client_"))
 	require.NotEqual(t, repo.clientID, body["client_id"])
 	require.Equal(t, []any{"https://client.example.com/cb"}, body["redirect_uris"])
 	require.Zero(t, repo.writes)
@@ -452,8 +454,8 @@ func TestMCPOAuthHandlerAdminApprovalUsesBrowserSession(t *testing.T) {
 	require.Equal(t, 1, repo.writes)
 	require.Equal(t, service.MCPScopeAdmin, repo.grant.Scope)
 	require.False(t, repo.grant.ReadOnly)
-	result := handlerMCPJSON(t, rec)["data"].(map[string]any)
-	destination, err := url.Parse(result["redirect_url"].(string))
+	result := assertions.As[map[string]any](t, handlerMCPJSON(t, rec)["data"])
+	destination, err := url.Parse(assertions.As[string](t, result["redirect_url"]))
 	require.NoError(t, err)
 	require.Equal(t, "client.example.com", destination.Host)
 	require.Equal(t, "one", destination.Query().Get("workspace"))
@@ -472,8 +474,8 @@ func TestMCPOAuthHandlerDenialSkipsStepUpAndPersistence(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Zero(t, cache.calls)
 	require.Zero(t, repo.writes)
-	result := handlerMCPJSON(t, rec)["data"].(map[string]any)
-	destination, err := url.Parse(result["redirect_url"].(string))
+	result := assertions.As[map[string]any](t, handlerMCPJSON(t, rec)["data"])
+	destination, err := url.Parse(assertions.As[string](t, result["redirect_url"]))
 	require.NoError(t, err)
 	require.Equal(t, "client.example.com", destination.Host)
 	require.Equal(t, "access_denied", destination.Query().Get("error"))

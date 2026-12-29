@@ -3,46 +3,62 @@
 package integration
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
-// =============================================================================
-// E2E Mock 模式支持
-// =============================================================================
-// 当 E2E_MOCK=true 时，使用本地 Mock 响应替代真实 API 调用。
-// 这允许在没有真实 API Key 的环境（如 CI）中验证基本的请求/响应流程。
-
-// isMockMode 检查是否启用 Mock 模式
-func isMockMode() bool {
-	return strings.EqualFold(os.Getenv("E2E_MOCK"), "true")
+func e2eSetting(t *testing.T, key string) string {
+	t.Helper()
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		t.Skipf("%s is required for this external test", key)
+	}
+	return value
 }
 
-// skipIfNoRealAPI 如果未配置真实 API Key 且不在 Mock 模式，则跳过测试
-func skipIfNoRealAPI(t *testing.T) {
+func e2eRequest(t *testing.T, method, path, credential string, payload any) *http.Response {
 	t.Helper()
-	if isMockMode() {
-		return // Mock 模式下不跳过
+	var body io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		require.NoError(t, err)
+		body = bytes.NewReader(raw)
 	}
-	claudeKey := strings.TrimSpace(os.Getenv(claudeAPIKeyEnv))
-	geminiKey := strings.TrimSpace(os.Getenv(geminiAPIKeyEnv))
-	if claudeKey == "" && geminiKey == "" {
-		t.Skip("未设置 API Key 且未启用 Mock 模式，跳过测试")
+	base := strings.TrimRight(e2eSetting(t, "BASE_URL"), "/")
+	// Cleanup of temporary keys may run after t.Context's cancellation.
+	req, err := http.NewRequestWithContext(context.Background(), method, base+path, body)
+	require.NoError(t, err)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+	}
+	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		t.Fatalf("%s %s returned HTTP %d", method, path, resp.StatusCode)
+	}
+	return resp
 }
 
-// =============================================================================
-// API Key 脱敏（Task 6.10）
-// =============================================================================
-
-// safeLogKey 安全地记录 API Key（仅显示前 8 位）
-func safeLogKey(t *testing.T, prefix string, key string) {
+func e2eJSON(t *testing.T, method, path, credential string, payload any) []byte {
 	t.Helper()
-	key = strings.TrimSpace(key)
-	if len(key) <= 8 {
-		t.Logf("%s: ***（长度: %d）", prefix, len(key))
-		return
-	}
-	t.Logf("%s: %s...（长度: %d）", prefix, key[:8], len(key))
+	resp := e2eRequest(t, method, path, credential, payload)
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.True(t, json.Valid(b), "expected a JSON response from %s", path)
+	return b
 }

@@ -36,11 +36,11 @@ func TestLoggerRecordsIngressRejectOnce(t *testing.T) {
 	t.Cleanup(func() { SetIngressRejectRecorder(nil) })
 	router := gin.New()
 	router.Use(Logger())
-	router.GET("/v1/messages", func(c *gin.Context) {
+	router.GET("/v1/responses", func(c *gin.Context) {
 		MarkIngressRejected(c, IngressRejectInvalidAPIKey)
 		c.Status(http.StatusUnauthorized)
 	})
-	request := httptest.NewRequest(http.MethodGet, "/v1/messages", nil)
+	request := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 	request.RemoteAddr = "[2001:db8:abcd:1234:ffff::1]:1234"
 	router.ServeHTTP(httptest.NewRecorder(), request)
 	recorder.mu.Lock()

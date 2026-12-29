@@ -26,7 +26,7 @@ func TestSchedulerCachePreservesRateMultiplier(t *testing.T) {
 		ID:             9001,
 		Name:           "profit-gate-rate",
 		Platform:       service.PlatformOpenAI,
-		Type:           service.AccountTypeAPIKey,
+		Type:           service.AccountTypeOAuth,
 		Status:         service.StatusActive,
 		Schedulable:    true,
 		Concurrency:    2,

@@ -32,7 +32,7 @@ func TestListModelAvailabilityCandidates_GroupQueryIgnoresTransientState(t *test
 	accounts, err := repo.ListModelAvailabilityCandidates(
 		context.Background(),
 		&groupID,
-		[]string{service.PlatformAnthropic},
+		[]string{service.PlatformOpenAI},
 		false,
 	)
 	require.NoError(t, err)

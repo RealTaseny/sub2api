@@ -181,44 +181,14 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldDailyLimitUsd,
 				group.FieldWeeklyLimitUsd,
 				group.FieldMonthlyLimitUsd,
-				group.FieldAllowImageGeneration,
-				group.FieldAllowBatchImageGeneration,
-				group.FieldImageCountBilling,
-				group.FieldImageRateIndependent,
-				group.FieldImageRateMultiplier,
-				group.FieldImagePrice1k,
-				group.FieldImagePrice2k,
-				group.FieldImagePrice4k,
-				group.FieldImagePrice8k,
-				group.FieldVideoRateIndependent,
-				group.FieldVideoRateMultiplier,
-				group.FieldVideoPrice480p,
-				group.FieldVideoPrice720p,
-				group.FieldVideoPrice1080p,
-				group.FieldVideoModelPrices,
-				group.FieldWebSearchPricePerCall,
-				group.FieldSearchPricePer1k,
-				group.FieldAudioRealtimePricePerMin,
-				group.FieldAudioTtsPricePerMillionChars,
-				group.FieldAudioSttPricePerHour,
 				group.FieldLongContextPricingEnabled,
 				group.FieldModelPricing,
-				group.FieldClaudeCodeOnly,
-				group.FieldFallbackGroupID,
-				group.FieldFallbackGroupIDOnInvalidRequest,
 				group.FieldModelRoutingEnabled,
 				group.FieldModelRouting,
-				group.FieldMcpXMLInject,
-				group.FieldSupportedModelScopes,
-				group.FieldAllowMessagesDispatch,
-				group.FieldAllowLive,
 				group.FieldForceOpenaiFast,
 				group.FieldForceOpenaiUltrafast,
 				group.FieldFreeOpenaiFast,
-				group.FieldDefaultMappedModel,
-				group.FieldMessagesDispatchModelConfig,
 				group.FieldModelAllowlist,
-				group.FieldCodexModelsManifestConfig,
 				group.FieldRpmLimit,
 				group.FieldMaxReasoningEffort,
 				group.FieldMaxReasoningEffortOverLimit,
@@ -227,14 +197,9 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldPeakStart,
 				group.FieldPeakEnd,
 				group.FieldPeakRateMultiplier,
-				// 分组利润控制：认证快照是调度门 enable 判定的直接来源，
-				// 漏选会让门静默失效；新增快照分组字段时必须同步本投影，
-				// 集成测试对账兜底。
 				group.FieldProfitControlEnabled,
 				group.FieldProfitMinMargin,
 				group.FieldProfitSafetyBuffer,
-				// OpenAI 选号从 ctx 分组读取隐私门，漏选会放行未设置隐私的账号。
-				group.FieldRequirePrivacySet,
 			)
 		}).
 		Only(ctx)
@@ -975,83 +940,67 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 	var modelPricing []service.ChannelModelPricing
 	if len(g.ModelPricing) > 0 {
 		if err := json.Unmarshal(g.ModelPricing, &modelPricing); err != nil {
-			slog.Warn("group model_pricing unmarshal failed; falling back to channel/builtin pricing",
-				"group_id", g.ID, "error", err)
+			slog.Warn("invalid stored group model_pricing", "group_id", g.ID, "error", err)
 			modelPricing = nil
 		}
+		// Historical rows may contain retired media cards or another platform.
+		// Unscoped group cards always belong to their own parent group.
+		filtered := modelPricing[:0]
+		for _, price := range modelPricing {
+			if price.Platform == "" {
+				price.Platform = g.Platform
+			}
+			if price.Platform == service.PlatformOpenAI && price.BillingMode.IsValid() {
+				filtered = append(filtered, price)
+			}
+		}
+		modelPricing = filtered
 	}
 	return &service.Group{
-		ID:                              g.ID,
-		Name:                            g.Name,
-		Description:                     derefString(g.Description),
-		I18n:                            g.I18n,
-		Platform:                        g.Platform,
-		RateMultiplier:                  g.RateMultiplier,
-		IsExclusive:                     g.IsExclusive,
-		Status:                          g.Status,
-		Hydrated:                        true,
-		DuplicateOperationID:            derefString(g.DuplicateOperationID),
-		SubscriptionType:                g.SubscriptionType,
-		DailyLimitUSD:                   g.DailyLimitUsd,
-		WeeklyLimitUSD:                  g.WeeklyLimitUsd,
-		MonthlyLimitUSD:                 g.MonthlyLimitUsd,
-		AllowImageGeneration:            g.AllowImageGeneration,
-		AllowBatchImageGeneration:       g.AllowBatchImageGeneration,
-		ImageCountBilling:               g.ImageCountBilling,
-		ImageRateIndependent:            g.ImageRateIndependent,
-		ImageRateMultiplier:             g.ImageRateMultiplier,
-		ImagePrice1K:                    g.ImagePrice1k,
-		ImagePrice2K:                    g.ImagePrice2k,
-		ImagePrice4K:                    g.ImagePrice4k,
-		ImagePrice8K:                    g.ImagePrice8k,
-		BatchImageDiscountMultiplier:    g.BatchImageDiscountMultiplier,
-		BatchImageHoldMultiplier:        g.BatchImageHoldMultiplier,
-		VideoRateIndependent:            g.VideoRateIndependent,
-		VideoRateMultiplier:             g.VideoRateMultiplier,
-		VideoPrice480P:                  g.VideoPrice480p,
-		VideoPrice720P:                  g.VideoPrice720p,
-		VideoPrice1080P:                 g.VideoPrice1080p,
-		VideoModelPrices:                service.NormalizeVideoModelPrices(g.VideoModelPrices),
-		WebSearchPricePerCall:           g.WebSearchPricePerCall,
-		SearchPricePer1k:                g.SearchPricePer1k,
-		AudioRealtimePricePerMin:        g.AudioRealtimePricePerMin,
-		AudioTTSPricePerMillionChars:    g.AudioTtsPricePerMillionChars,
-		AudioSTTPricePerHour:            g.AudioSttPricePerHour,
-		LongContextPricingEnabled:       g.LongContextPricingEnabled,
-		ModelPricing:                    modelPricing,
-		DefaultValidityDays:             g.DefaultValidityDays,
-		ClaudeCodeOnly:                  g.ClaudeCodeOnly,
-		FallbackGroupID:                 g.FallbackGroupID,
-		FallbackGroupIDOnInvalidRequest: g.FallbackGroupIDOnInvalidRequest,
-		ModelRouting:                    g.ModelRouting,
-		ModelRoutingEnabled:             g.ModelRoutingEnabled,
-		MCPXMLInject:                    g.McpXMLInject,
-		SupportedModelScopes:            g.SupportedModelScopes,
-		SortOrder:                       g.SortOrder,
-		AllowMessagesDispatch:           g.AllowMessagesDispatch,
-		AllowLive:                       g.AllowLive,
-		ForceOpenAIFast:                 g.ForceOpenaiFast,
-		ForceOpenAIUltrafast:            g.ForceOpenaiUltrafast,
-		FreeOpenAIFast:                  g.FreeOpenaiFast,
-		RequireOAuthOnly:                g.RequireOauthOnly,
-		RequirePrivacySet:               g.RequirePrivacySet,
-		DefaultMappedModel:              g.DefaultMappedModel,
-		MessagesDispatchModelConfig:     g.MessagesDispatchModelConfig,
-		ModelAllowlist:                  service.GroupModelAllowlistFromDomain(g.ModelAllowlist),
-		CodexModelsManifestConfig:       g.CodexModelsManifestConfig,
-		RPMLimit:                        g.RpmLimit,
-		MaxReasoningEffort:              g.MaxReasoningEffort,
-		MaxReasoningEffortOverLimit:     g.MaxReasoningEffortOverLimit,
-		ReasoningEffortMappings:         g.ReasoningEffortMappings,
-		PeakRateEnabled:                 g.PeakRateEnabled,
-		PeakStart:                       g.PeakStart,
-		PeakEnd:                         g.PeakEnd,
-		PeakRateMultiplier:              g.PeakRateMultiplier,
-		ProfitControlEnabled:            g.ProfitControlEnabled,
-		ProfitMinMargin:                 g.ProfitMinMargin,
-		ProfitSafetyBuffer:              g.ProfitSafetyBuffer,
-		CreatedAt:                       g.CreatedAt,
-		UpdatedAt:                       g.UpdatedAt,
+		ID:                   g.ID,
+		Name:                 g.Name,
+		Description:          derefString(g.Description),
+		I18n:                 g.I18n,
+		Platform:             g.Platform,
+		RateMultiplier:       g.RateMultiplier,
+		IsExclusive:          g.IsExclusive,
+		Status:               g.Status,
+		Hydrated:             true,
+		DuplicateOperationID: derefString(g.DuplicateOperationID),
+		SubscriptionType:     g.SubscriptionType,
+		DailyLimitUSD:        g.DailyLimitUsd,
+		WeeklyLimitUSD:       g.WeeklyLimitUsd,
+		MonthlyLimitUSD:      g.MonthlyLimitUsd,
+
+		LongContextPricingEnabled: g.LongContextPricingEnabled,
+		ModelPricing:              modelPricing,
+		DefaultValidityDays:       g.DefaultValidityDays,
+
+		ModelRouting:        g.ModelRouting,
+		ModelRoutingEnabled: g.ModelRoutingEnabled,
+
+		SupportedModelScopes: g.SupportedModelScopes,
+		SortOrder:            g.SortOrder,
+
+		ForceOpenAIFast:      g.ForceOpenaiFast,
+		ForceOpenAIUltrafast: g.ForceOpenaiUltrafast,
+		FreeOpenAIFast:       g.FreeOpenaiFast,
+
+		ModelAllowlist: service.GroupModelAllowlistFromDomain(g.ModelAllowlist),
+
+		RPMLimit:                    g.RpmLimit,
+		MaxReasoningEffort:          g.MaxReasoningEffort,
+		MaxReasoningEffortOverLimit: g.MaxReasoningEffortOverLimit,
+		ReasoningEffortMappings:     g.ReasoningEffortMappings,
+		PeakRateEnabled:             g.PeakRateEnabled,
+		PeakStart:                   g.PeakStart,
+		PeakEnd:                     g.PeakEnd,
+		PeakRateMultiplier:          g.PeakRateMultiplier,
+		ProfitControlEnabled:        g.ProfitControlEnabled,
+		ProfitMinMargin:             g.ProfitMinMargin,
+		ProfitSafetyBuffer:          g.ProfitSafetyBuffer,
+		CreatedAt:                   g.CreatedAt,
+		UpdatedAt:                   g.UpdatedAt,
 	}
 }
 

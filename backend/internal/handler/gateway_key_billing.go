@@ -35,7 +35,7 @@ type keyBillingInfoResponse struct {
 
 // KeyBillingInfo returns the token billing multiplier effective for the authenticated API key.
 // GET /v1/sub2api/billing (include=group also returns the group's display name and description).
-func (h *GatewayHandler) KeyBillingInfo(c *gin.Context) {
+func (h *OpenAIGatewayHandler) KeyBillingInfo(c *gin.Context) {
 	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
@@ -89,20 +89,12 @@ func keyBillingIncludes(c *gin.Context, section string) bool {
 	return false
 }
 
-func (h *GatewayHandler) resolveKeyBillingRate(c *gin.Context, apiKey *service.APIKey) (float64, bool) {
+func (h *OpenAIGatewayHandler) resolveKeyBillingRate(c *gin.Context, apiKey *service.APIKey) (float64, bool) {
 	groupRate := apiKey.Group.RateMultiplier
-	switch apiKey.Group.Platform {
-	case service.PlatformOpenAI, service.PlatformGrok:
-		if h.openAIGatewayService == nil {
-			return 0, false
-		}
-		return h.openAIGatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), apiKey.UserID, *apiKey.GroupID, groupRate), true
-	default:
-		if h.gatewayService == nil {
-			return 0, false
-		}
-		return h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), apiKey.UserID, *apiKey.GroupID, groupRate), true
+	if h.gatewayService == nil {
+		return 0, false
 	}
+	return h.gatewayService.ResolveUserGroupRateMultiplier(c.Request.Context(), apiKey.UserID, *apiKey.GroupID, groupRate), true
 }
 
 func buildKeyBillingInfo(apiKey *service.APIKey, resolvedRate float64, now time.Time) keyBillingInfoResponse {

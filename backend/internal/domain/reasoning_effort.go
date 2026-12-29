@@ -6,7 +6,7 @@ const (
 	ReasoningEffortMatchSuffix = "suffix"
 )
 
-// ReasoningEffortMapping rewrites one explicit OpenAI/Codex reasoning effort
+// ReasoningEffortMapping rewrites one explicit OpenAI reasoning effort
 // value to another before the group ceiling is applied. To may also be "deny"
 // to reject the request when the matching source value is present.
 //

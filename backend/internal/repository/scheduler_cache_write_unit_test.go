@@ -63,14 +63,14 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedPayloads(t *testing.T) {
 	cache, _, recorder := newSchedulerCacheMemoUnit(t, defaultSchedulerSnapshotWriteChunkSize)
 	accounts := []service.Account{
 		memoTestAccount(901, "steady"),
-		memoTestAccountOn(service.PlatformGemini, 902, "steady-gemini"),
+		memoTestAccountOn("retired", 902, "steady-gemini"),
 	}
 
 	ids, err := cache.writeAccountIDs(ctx, accounts)
 	require.NoError(t, err)
 	require.Equal(t, []int64{901, 902}, ids)
-	firstAnthropic := memoRevision(t, cache, memoAnthropicRevisionKey)
-	firstGemini := memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform(service.PlatformGemini))
+	firstAnthropic := memoRevision(t, cache, memoOpenAIRevisionKey)
+	firstGemini := memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform("retired"))
 	require.NotEmpty(t, firstAnthropic)
 
 	recorder.reset()
@@ -80,9 +80,9 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedPayloads(t *testing.T) {
 	// 记录器只保留命令名与首个参数：一次 MGET 覆盖整块旧载荷。
 	require.Equal(t, []string{"mget " + schedulerAccountKey("901")}, recorder.recorded(),
 		"unchanged payloads must not be rewritten")
-	require.Equal(t, firstAnthropic, memoRevision(t, cache, memoAnthropicRevisionKey),
+	require.Equal(t, firstAnthropic, memoRevision(t, cache, memoOpenAIRevisionKey),
 		"a stable payload must not advance its platform revision")
-	require.Equal(t, firstGemini, memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform(service.PlatformGemini)))
+	require.Equal(t, firstGemini, memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform("retired")))
 	require.Empty(t, memoRevision(t, cache, schedulerAccountMetaRevisionKey), "a stable payload must not advance the global revision")
 }
 
@@ -95,7 +95,7 @@ func TestSchedulerCacheWriteAccountIDsRewritesChangedPayloads(t *testing.T) {
 	}
 	_, err := cache.writeAccountIDs(ctx, accounts)
 	require.NoError(t, err)
-	before := memoRevision(t, cache, memoAnthropicRevisionKey)
+	before := memoRevision(t, cache, memoOpenAIRevisionKey)
 
 	changed := []service.Account{accounts[0], accounts[1]}
 	changed[1].Name = "after"
@@ -109,9 +109,9 @@ func TestSchedulerCacheWriteAccountIDsRewritesChangedPayloads(t *testing.T) {
 		"mget " + schedulerAccountKey("911"),
 		"set " + schedulerAccountKey("912"),
 		"set " + schedulerAccountMetaKey("912"),
-		"set " + memoAnthropicRevisionKey,
+		"set " + memoOpenAIRevisionKey,
 	}, recorder.recorded(), "only the changed account is rewritten; the revision shares the write batch")
-	require.NotEqual(t, before, memoRevision(t, cache, memoAnthropicRevisionKey))
+	require.NotEqual(t, before, memoRevision(t, cache, memoOpenAIRevisionKey))
 
 	cached, err := cache.GetAccount(ctx, 912)
 	require.NoError(t, err)
@@ -146,20 +146,20 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnchangedChunks(t *testing.T) {
 		"mget " + schedulerAccountKey("922"),
 		"set " + schedulerAccountKey("922"),
 		"set " + schedulerAccountMetaKey("922"),
-		"set " + memoAnthropicRevisionKey,
+		"set " + memoOpenAIRevisionKey,
 	}, recorder.recorded(), "unchanged chunks are read but not rewritten")
 }
 
 func TestSchedulerCacheWriteAccountIDsPlatformChangeAdvancesGlobalRevision(t *testing.T) {
 	ctx := context.Background()
 	cache, _, _ := newSchedulerCacheMemoUnit(t, defaultSchedulerSnapshotWriteChunkSize)
-	moved := memoTestAccountOn(service.PlatformGemini, 931, "moved")
+	moved := memoTestAccountOn("retired", 931, "moved")
 	_, err := cache.writeAccountIDs(ctx, []service.Account{moved})
 	require.NoError(t, err)
-	require.NotEmpty(t, memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform(service.PlatformGemini)))
+	require.NotEmpty(t, memoRevision(t, cache, schedulerAccountMetaRevisionKeyForPlatform("retired")))
 	require.Empty(t, memoRevision(t, cache, schedulerAccountMetaRevisionKey))
 
-	moved.Platform = service.PlatformAnthropic
+	moved.Platform = service.PlatformOpenAI
 	moved.Name = "moved-again"
 	_, err = cache.writeAccountIDs(ctx, []service.Account{moved})
 	require.NoError(t, err)
@@ -169,7 +169,7 @@ func TestSchedulerCacheWriteAccountIDsPlatformChangeAdvancesGlobalRevision(t *te
 	cached, err := cache.GetAccount(ctx, 931)
 	require.NoError(t, err)
 	require.NotNil(t, cached)
-	require.Equal(t, service.PlatformAnthropic, cached.Platform)
+	require.Equal(t, service.PlatformOpenAI, cached.Platform)
 	require.Equal(t, "moved-again", cached.Name)
 }
 
@@ -191,10 +191,10 @@ func TestSchedulerCacheWriteAccountIDsFallsBackWhenPayloadReadFails(t *testing.T
 		"mget " + schedulerAccountKey("941"),
 		"set " + schedulerAccountKey("941"),
 		"set " + schedulerAccountMetaKey("941"),
-		"set " + memoAnthropicRevisionKey,
+		"set " + memoOpenAIRevisionKey,
 	}, recorder.recorded(), "the fallback reads first, then rewrites the account unconditionally")
 
-	account.Platform = service.PlatformGemini
+	account.Platform = "retired"
 	account.Name = "moved"
 	recorder.reset()
 	_, err = cache.writeAccountIDs(ctx, []service.Account{account})
@@ -206,5 +206,5 @@ func TestSchedulerCacheWriteAccountIDsFallsBackWhenPayloadReadFails(t *testing.T
 	require.NoError(t, err)
 	cached, err := decodeCachedAccount(cachedPayload)
 	require.NoError(t, err)
-	require.Equal(t, service.PlatformGemini, cached.Platform)
+	require.Equal(t, "retired", cached.Platform)
 }

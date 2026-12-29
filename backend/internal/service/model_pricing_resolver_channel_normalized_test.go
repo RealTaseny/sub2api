@@ -45,7 +45,7 @@ func tokenPricingForModels(models []string, inputPerMillion float64) ChannelMode
 func newChannelServiceWithPricings(groupID int64, pricings []ChannelModelPricing) *ChannelService {
 	ch := Channel{
 		ID:           1,
-		Name:         "codex-channel",
+		Name:         "openai-channel",
 		Status:       StatusActive,
 		ModelPricing: pricings,
 		GroupIDs:     []int64{groupID},
@@ -123,7 +123,7 @@ func TestChannelPricing_SuffixedModelUsesNormalizedChannelPricing(t *testing.T) 
 }
 
 // 同一根因的另一种变体名：上游返回带日期后缀的模型名
-// （isCodexDateSuffix，如 gpt-5.6-luna-2026-08-01），渠道只配基名 → 仍应按渠道价计。
+// （isOpenAIModelDateSuffix，如 gpt-5.6-luna-2026-08-01），渠道只配基名 → 仍应按渠道价计。
 func TestChannelPricing_DateSuffixedModelUsesNormalizedChannelPricing(t *testing.T) {
 	log := recordUsageWithChannelPricing(t, "gpt-5.6-luna-2026-08-01", false, []ChannelModelPricing{
 		tokenPricingForModels([]string{"gpt-5.6-luna"}, channelPricingExpectedChannelCost),

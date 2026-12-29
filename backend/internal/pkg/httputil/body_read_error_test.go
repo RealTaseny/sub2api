@@ -63,7 +63,7 @@ func TestDescribeRequestBodyReadFailure(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			req, err := http.NewRequestWithContext(tc.ctx, http.MethodPost, "/v1/messages", nil)
+			req, err := http.NewRequestWithContext(tc.ctx, http.MethodPost, "/v1/responses", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestDescribeRequestBodyReadFailure(t *testing.T) {
 }
 
 func TestRequestBodyReadFailureLogFieldsArePayloadFree(t *testing.T) {
-	req, err := http.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader("secret-payload-marker"))
+	req, err := http.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader("secret-payload-marker"))
 	if err != nil {
 		t.Fatal(err)
 	}

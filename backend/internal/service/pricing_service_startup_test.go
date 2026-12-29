@@ -132,3 +132,42 @@ func TestPricingStartupBackgroundCheckKeepsLocalDataWhenHashFetchFails(t *testin
 	require.NotNil(t, p)
 	require.InDelta(t, 1e-6, p.InputCostPerToken, 1e-12)
 }
+
+func TestPricingStartupLocalOnlyNeverContactsRemote(t *testing.T) {
+	dir := t.TempDir()
+	catalog := dir + "/local.json"
+	require.NoError(t, os.WriteFile(catalog, []byte(`{"gpt-local":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":0.000004}}`), 0600))
+	remote := &failingHashRemoteClient{}
+	svc := NewPricingService(&config.Config{Pricing: config.PricingConfig{
+		DataDir: dir, FallbackFile: catalog, HashURL: "https://example.com/unused.sha256",
+	}}, remote)
+	require.NoError(t, svc.Initialize())
+	t.Cleanup(svc.Stop)
+	require.InDelta(t, 4e-6, svc.GetModelPricing("gpt-local").InputCostPerToken, 1e-12)
+	require.Nil(t, svc.GetModelPricing("gpt-local-new"))
+	require.NoFileExists(t, svc.getPricingFilePath())
+	require.Empty(t, svc.localHash)
+	require.NoError(t, os.WriteFile(catalog, []byte(`{"gpt-local":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":0.000009}}`), 0600))
+	svc.reloadIfCustomFilesChanged()
+	require.InDelta(t, 9e-6, svc.GetModelPricing("gpt-local").InputCostPerToken, 1e-12)
+	hashes, downloads := remote.counts()
+	require.Zero(t, hashes)
+	require.Zero(t, downloads)
+}
+
+func TestPricingStartupRemoteFailureDoesNotPinLocalCatalog(t *testing.T) {
+	dir := t.TempDir()
+	catalog := dir + "/local.json"
+	require.NoError(t, os.WriteFile(catalog, []byte(hotReloadCatalogJSON), 0600))
+	svc := NewPricingService(&config.Config{Pricing: config.PricingConfig{
+		DataDir: dir, RemoteURL: "https://example.com/prices.json", FallbackFile: catalog,
+	}}, &failingHashRemoteClient{})
+	t.Cleanup(svc.Stop)
+	require.ErrorContains(t, svc.Initialize(), "download failed")
+	require.NotNil(t, svc.GetModelPricing("remote-model"))
+	require.NoFileExists(t, svc.getPricingFilePath())
+	require.Empty(t, svc.localHash)
+	require.NoError(t, os.Remove(catalog))
+	svc.reloadIfCustomFilesChanged()
+	require.Nil(t, svc.GetModelPricing("remote-model"))
+}

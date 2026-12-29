@@ -35,6 +35,9 @@ func newSupervisedWorkerRuntime() (*Runtime, error) {
 	syscall.CloseOnExec(inheritedListenerFD)
 	syscall.CloseOnExec(inheritedCtrlReadFD)
 	syscall.CloseOnExec(inheritedEvtWriteFD)
+	if os.Getenv(callbackEnv) != "" {
+		syscall.CloseOnExec(inheritedCallbackFD)
+	}
 
 	rawLnFile := os.NewFile(uintptr(inheritedListenerFD), "sub2api-inherited-listener")
 	if rawLnFile == nil {

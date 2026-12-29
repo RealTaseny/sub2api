@@ -25,12 +25,7 @@ func bindGroupPlatformJSON(t *testing.T, target any, body string) error {
 }
 
 func TestGroupPlatformBinding_AllowedPlatforms(t *testing.T) {
-	allowed := []string{
-		"anthropic", "openai", "gemini", "antigravity", "grok",
-		"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "composite",
-		"typesafe",
-		"command_code", "cline", "ollama_cloud",
-	}
+	allowed := []string{"openai"}
 	for _, platform := range allowed {
 		t.Run("create_"+platform, func(t *testing.T) {
 			var req CreateGroupRequest
@@ -50,7 +45,7 @@ func TestGroupPlatformBinding_AllowedPlatforms(t *testing.T) {
 }
 
 func TestGroupPlatformBinding_RejectsInvalidPlatforms(t *testing.T) {
-	invalid := []string{
+	invalid := []string{"anthropic", "gemini", "grok", "composite", "typesafe", "opencode_go", "cline", "ollama_cloud",
 		"moonshot", // 厂商别名,不是平台标识
 		"Kimi",     // 大小写敏感
 		"openai ",  // 尾随空格
@@ -71,18 +66,4 @@ func TestGroupPlatformBinding_RejectsInvalidPlatforms(t *testing.T) {
 				"platform %q 应被 UpdateGroupRequest 拒绝", platform)
 		})
 	}
-}
-
-func TestCompositeRouteTargetPlatform_AllowsConcreteProviders(t *testing.T) {
-	for _, platform := range []string{"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud"} {
-		var req CompositeRouteRequest
-		body := fmt.Sprintf(`{"public_model":"m","target_platform":%q}`, platform)
-		require.NoError(t, bindGroupPlatformJSON(t, &req, body))
-		require.Equal(t, platform, req.TargetPlatform)
-	}
-}
-
-func TestCompositeRouteTargetPlatform_RejectsComposite(t *testing.T) {
-	var req CompositeRouteRequest
-	require.Error(t, bindGroupPlatformJSON(t, &req, `{"public_model":"m","target_platform":"composite"}`))
 }

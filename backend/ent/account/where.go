@@ -1585,26 +1585,6 @@ func ParentAccountIDNotNil() predicate.Account {
 	return predicate.Account(sql.FieldNotNull(FieldParentAccountID))
 }
 
-// QuotaDimensionEQ applies the EQ predicate on the "quota_dimension" field.
-func QuotaDimensionEQ(v QuotaDimension) predicate.Account {
-	return predicate.Account(sql.FieldEQ(FieldQuotaDimension, v))
-}
-
-// QuotaDimensionNEQ applies the NEQ predicate on the "quota_dimension" field.
-func QuotaDimensionNEQ(v QuotaDimension) predicate.Account {
-	return predicate.Account(sql.FieldNEQ(FieldQuotaDimension, v))
-}
-
-// QuotaDimensionIn applies the In predicate on the "quota_dimension" field.
-func QuotaDimensionIn(vs ...QuotaDimension) predicate.Account {
-	return predicate.Account(sql.FieldIn(FieldQuotaDimension, vs...))
-}
-
-// QuotaDimensionNotIn applies the NotIn predicate on the "quota_dimension" field.
-func QuotaDimensionNotIn(vs ...QuotaDimension) predicate.Account {
-	return predicate.Account(sql.FieldNotIn(FieldQuotaDimension, vs...))
-}
-
 // HasGroups applies the HasEdge predicate on the "groups" edge.
 func HasGroups() predicate.Account {
 	return predicate.Account(func(s *sql.Selector) {

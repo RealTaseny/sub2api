@@ -22,30 +22,30 @@ import (
 
 func TestEstimateInflightReservationCost(t *testing.T) {
 	billing := NewBillingService(&config.Config{}, nil)
-	pricing, err := billing.GetModelPricing("claude-sonnet-4-5")
+	pricing, err := billing.GetModelPricing("gpt-5.4")
 	require.NoError(t, err)
 
 	cfg := config.InflightReservationConfig{DefaultMaxTokens: 8192, MaxOutputTokens: 64000, MaxInputTokens: 1000}
 
 	// explicit max_tokens; body 400 bytes → 100 input tokens
-	cost, ok := EstimateInflightReservationCost(billing, cfg, "claude-sonnet-4-5", 400, 1000, 1)
+	cost, ok := EstimateInflightReservationCost(billing, cfg, "gpt-5.4", 400, 1000, 1)
 	require.True(t, ok)
 	require.InDelta(t, 100*pricing.InputPricePerToken+1000*pricing.OutputPricePerToken, cost, 1e-12)
 
 	// missing max_tokens → default; rate multiplier applied
-	cost, ok = EstimateInflightReservationCost(billing, cfg, "claude-sonnet-4-5", 0, 0, 2)
+	cost, ok = EstimateInflightReservationCost(billing, cfg, "gpt-5.4", 0, 0, 2)
 	require.True(t, ok)
 	require.InDelta(t, 2*8192*pricing.OutputPricePerToken, cost, 1e-12)
 
 	// caps: input and output clamped
-	cost, ok = EstimateInflightReservationCost(billing, cfg, "claude-sonnet-4-5", 1_000_000, 1_000_000, 1)
+	cost, ok = EstimateInflightReservationCost(billing, cfg, "gpt-5.4", 1_000_000, 1_000_000, 1)
 	require.True(t, ok)
 	require.InDelta(t, 1000*pricing.InputPricePerToken+64000*pricing.OutputPricePerToken, cost, 1e-12)
 
 	// free group / missing billing → fail open
-	_, ok = EstimateInflightReservationCost(billing, cfg, "claude-sonnet-4-5", 10, 10, 0)
+	_, ok = EstimateInflightReservationCost(billing, cfg, "gpt-5.4", 10, 10, 0)
 	require.False(t, ok)
-	_, ok = EstimateInflightReservationCost(nil, cfg, "claude-sonnet-4-5", 10, 10, 1)
+	_, ok = EstimateInflightReservationCost(nil, cfg, "gpt-5.4", 10, 10, 1)
 	require.False(t, ok)
 	_, ok = EstimateInflightReservationCost(billing, cfg, "", 10, 10, 1)
 	require.False(t, ok)
@@ -69,28 +69,23 @@ func TestReserveInflightBalance_SimpleModeDisabled(t *testing.T) {
 	require.False(t, svc.InflightReservationEnabled())
 }
 
-// ---------------------------------------------------------------------------
-// estimate: same model / resolver as billing
-// ---------------------------------------------------------------------------
-
-func newInflightEstimateGateway(t *testing.T, channelService *ChannelService) *GatewayService {
+func newInflightEstimateGateway(t *testing.T, channelService *ChannelService) *OpenAIGatewayService {
 	t.Helper()
 	cfg := &config.Config{}
 	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, DefaultMaxTokens: 1000, MaxInputTokens: 200000, MaxOutputTokens: 128000}
 	billing := NewBillingService(cfg, nil)
 	userGroupRateTTL := resolveUserGroupRateCacheTTL(cfg)
-	svc := &GatewayService{
-		cfg:                cfg,
-		billingService:     billing,
-		resolver:           NewModelPricingResolver(channelService, billing),
-		channelService:     channelService,
-		userGroupRateCache: gocache.New(userGroupRateTTL, 0),
+	svc := &OpenAIGatewayService{
+		cfg:            cfg,
+		billingService: billing,
+		resolver:       NewModelPricingResolver(channelService, billing),
+		channelService: channelService,
 	}
-	// Match NewGatewayService's shared resolver. Leaving it nil creates a new
+	// Match NewOpenAIGatewayService's shared resolver. Leaving it nil creates a new
 	// cache and janitor per estimate; their asynchronous finalizers distort heap
 	// measurements. This fixture needs no background expiration worker.
 	svc.userGroupRateResolver = newUserGroupRateResolver(
-		nil, svc.userGroupRateCache, userGroupRateTTL, &svc.userGroupRateSF, "service.gateway",
+		nil, gocache.New(userGroupRateTTL, 0), userGroupRateTTL, nil, "service.gateway",
 	)
 	return svc
 }
@@ -102,12 +97,12 @@ func TestInflightEstimate_ChannelAliasUsesMappedModel(t *testing.T) {
 		Status:   StatusActive,
 		GroupIDs: []int64{groupID},
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"my-alias": "claude-sonnet-4-5"},
+			"openai": {"my-alias": "gpt-5.4"},
 		},
 	}
-	cs := newTestChannelService(makeStandardRepo(ch, map[int64]string{groupID: "anthropic"}))
+	cs := newTestChannelService(makeStandardRepo(ch, map[int64]string{groupID: "openai"}))
 	svc := newInflightEstimateGateway(t, cs)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 1}}
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
 
 	// Old estimate (client model, base pricing only) → 0 → reservation bypassed.
 	_, ok := EstimateInflightReservationCost(svc.billingService, svc.cfg.Billing.InflightReservation, "my-alias", 4000, 1000, 1)
@@ -117,14 +112,14 @@ func TestInflightEstimate_ChannelAliasUsesMappedModel(t *testing.T) {
 	require.True(t, priced)
 	require.Greater(t, est, 0.0)
 
-	direct, _ := svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 4000, MaxTokens: 1000})
+	direct, _ := svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: "gpt-5.4", BodyBytes: 4000, MaxTokens: 1000})
 	require.InDelta(t, direct, est, 1e-12, "alias must be estimated as the channel-mapped billing model")
 }
 
 func TestInflightEstimate_GroupPerRequestPricing(t *testing.T) {
 	groupID := int64(20)
 	price := 0.5
-	group := &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 2, ModelPricing: []ChannelModelPricing{
+	group := &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 2, ModelPricing: []ChannelModelPricing{
 		{Models: []string{"custom-per-request"}, BillingMode: BillingModePerRequest, PerRequestPrice: &price},
 	}}
 	svc := newInflightEstimateGateway(t, nil)
@@ -153,31 +148,6 @@ func TestInflightEstimate_UnpricedIsReportedAndNonMeteredIsNot(t *testing.T) {
 	require.True(t, priced, "non-metered requests (e.g. media status lookups) are not 'unpriced'")
 	require.Zero(t, est)
 }
-
-func TestInflightEstimate_MediaKinds(t *testing.T) {
-	groupID := int64(30)
-	p4k := 0.3
-	search := 1000.0
-	group := &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1, ImagePrice4K: &p4k, SearchPricePer1k: &search}
-	svc := newInflightEstimateGateway(t, nil)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: group}
-
-	est, priced := svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: "gpt-image-1", Kind: InflightEstimateImage, Units: 2})
-	require.True(t, priced)
-	require.GreaterOrEqual(t, est, 0.6, "image estimate uses the highest size tier × n")
-
-	est, priced = svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: "grok-web-search", Kind: InflightEstimatePerRequest, SearchCalls: 1})
-	require.True(t, priced)
-	require.InDelta(t, 1.0, est, 1e-12)
-
-	est, priced = svc.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: "realtime", Kind: InflightEstimateAudio, AudioMode: "realtime", AudioUnits: 1})
-	require.True(t, priced)
-	require.Greater(t, est, 0.0)
-}
-
-// ---------------------------------------------------------------------------
-// reservation handle: hand-off to billing task, renewal
-// ---------------------------------------------------------------------------
 
 type memInflightCache struct {
 	BillingCache
@@ -348,17 +318,16 @@ func TestInflightEstimate_RequestedSourceUnpricedAliasFallsBackLikeBilling(t *te
 		GroupIDs:           []int64{groupID},
 		BillingModelSource: BillingModelSourceRequested,
 		ModelMapping: map[string]map[string]string{
-			"anthropic": {"req-alias": "claude-sonnet-4-5"},
+			"openai": {"req-alias": "gpt-5.4"},
 		},
 	}
-	cs := newTestChannelService(makeStandardRepo(ch, map[int64]string{groupID: "anthropic"}))
+	cs := newTestChannelService(makeStandardRepo(ch, map[int64]string{groupID: "openai"}))
 	svc := newInflightEstimateGateway(t, cs)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 1}}
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
 	ctx := context.Background()
 
-	billed := svc.billableModelWithFallback(ctx, apiKey, "req-alias", "claude-sonnet-4-5", "req-alias")
-	require.Equal(t, "claude-sonnet-4-5", billed, "precondition: billing falls back to the mapped model")
-
+	billed := svc.ResolveChannelMapping(ctx, groupID, "req-alias").MappedModel
+	require.Equal(t, "gpt-5.4", billed)
 	est, priced := svc.EstimateInflightReservation(ctx, apiKey, InflightEstimateRequest{Model: "req-alias", BodyBytes: 4000, MaxTokens: 1000})
 	require.True(t, priced)
 	require.Greater(t, est, 0.0)
@@ -371,12 +340,12 @@ func TestInflightEstimate_RequestedSourceUnpricedAliasFallsBackLikeBilling(t *te
 func TestInflightEstimate_AccountLevelMappingFallsBackLikeBilling(t *testing.T) {
 	groupID := int64(31)
 	svc := newInflightEstimateGateway(t, nil)
-	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(groupID, PlatformAnthropic): {
-		{ID: 1, Platform: PlatformAnthropic, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"acct-alias-31": "claude-sonnet-4-5"}}},
-		{ID: 2, Platform: PlatformAnthropic, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"acct-alias-31": "claude-opus-4-1"}}},
+	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(groupID, PlatformOpenAI): {
+		{ID: 1, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "model_mapping": map[string]any{"acct-alias-31": "gpt-5.4"}}},
+		{ID: 2, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "model_mapping": map[string]any{"acct-alias-31": "gpt-5.5"}}},
 	}}}
 	attachInflightSnapshot(svc, snap)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 1}}
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
 	ctx := context.Background()
 
 	_, ok := EstimateInflightReservationCost(svc.billingService, svc.cfg.Billing.InflightReservation, "acct-alias-31", 4000, 1000, 1)
@@ -386,10 +355,8 @@ func TestInflightEstimate_AccountLevelMappingFallsBackLikeBilling(t *testing.T) 
 	require.True(t, priced)
 	req := InflightEstimateRequest{BodyBytes: 4000, MaxTokens: 1000}
 	best := 0.0
-	for _, upstream := range []string{"claude-sonnet-4-5", "claude-opus-4-1"} {
-		billed := svc.billableModelWithFallback(ctx, apiKey, "acct-alias-31", upstream, "acct-alias-31")
-		require.Equal(t, upstream, billed, "precondition: billing charges the account-mapped model")
-		req.Model = billed
+	for _, upstream := range []string{"gpt-5.4", "gpt-5.5"} {
+		req.Model = upstream
 		c, _ := svc.EstimateInflightReservation(ctx, apiKey, req)
 		require.Greater(t, c, 0.0)
 		best = math.Max(best, c)
@@ -438,7 +405,7 @@ func (r *inflightCountingAccountRepo) ListSchedulableByGroupID(ctx context.Conte
 	return nil, nil
 }
 
-func attachInflightSnapshot(svc *GatewayService, snap *inflightSnapshotCacheStub) *inflightCountingAccountRepo {
+func attachInflightSnapshot(svc *OpenAIGatewayService, snap *inflightSnapshotCacheStub) *inflightCountingAccountRepo {
 	repo := &inflightCountingAccountRepo{}
 	svc.accountRepo = repo
 	svc.schedulerSnapshot = NewSchedulerSnapshotService(snap, nil, repo, nil, svc.cfg)
@@ -464,15 +431,15 @@ func TestInflightEstimate_AccountMappingNoDBAndBoundedMemory(t *testing.T) {
 
 	groupID := int64(40)
 	svc := newInflightEstimateGateway(t, nil)
-	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(groupID, PlatformAnthropic): {
-		{ID: 1, Platform: PlatformAnthropic, Credentials: map[string]any{"model_mapping": map[string]any{"acct-alias-40": "claude-sonnet-4-5"}}},
+	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(groupID, PlatformOpenAI): {
+		{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "model_mapping": map[string]any{"acct-alias-40": "gpt-5.4"}}},
 	}}}
 	repo := attachInflightSnapshot(svc, snap)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 1}}
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
 	ctx := context.Background()
 
 	for i := 0; i < 100; i++ {
-		_, priced := svc.EstimateInflightReservation(ctx, apiKey, InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 4000, MaxTokens: 1000})
+		_, priced := svc.EstimateInflightReservation(ctx, apiKey, InflightEstimateRequest{Model: "gpt-5.4", BodyBytes: 4000, MaxTokens: 1000})
 		require.True(t, priced)
 	}
 	require.Zero(t, snap.reads.Load(), "priced models must never trigger account-mapping lookup")
@@ -497,35 +464,32 @@ func TestInflightEstimate_AccountMappingNoDBAndBoundedMemory(t *testing.T) {
 }
 
 // 无分组 API Key：使用调度器的未分组账号池，估算与计费回退的账号映射模型同口径。
-func TestInflightEstimate_NoGroupKeyUsesUngroupedAccountMapping(t *testing.T) {
+func TestInflightEstimate_NoGroupKeyDoesNotUseUngroupedAccountMapping(t *testing.T) {
 	svc := newInflightEstimateGateway(t, nil)
-	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(0, PlatformAnthropic): {
-		{ID: 1, Platform: PlatformAnthropic, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"acct-alias-nog": "claude-opus-4-1"}}},
+	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(0, PlatformOpenAI): {
+		{ID: 1, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "model_mapping": map[string]any{"acct-alias-nog": "gpt-5.5"}}},
 	}}}
 	attachInflightSnapshot(svc, snap)
 	apiKey := &APIKey{User: &User{ID: 1}}
 	ctx := context.Background()
 
 	est, priced := svc.EstimateInflightReservation(ctx, apiKey, InflightEstimateRequest{Model: "acct-alias-nog", BodyBytes: 4000, MaxTokens: 1000})
-	require.True(t, priced)
-	direct, ok := svc.EstimateInflightReservation(ctx, apiKey, InflightEstimateRequest{Model: "claude-opus-4-1", BodyBytes: 4000, MaxTokens: 1000})
-	require.True(t, ok)
-	require.InDelta(t, direct, est, 1e-12)
+	require.False(t, priced)
+	require.Zero(t, est)
 }
 
-// 管理员新增账号映射后立即生效（不缓存负结果）。
 func TestInflightEstimate_AccountMappingNoNegativeCaching(t *testing.T) {
 	groupID := int64(41)
 	svc := newInflightEstimateGateway(t, nil)
 	snap := &inflightSnapshotCacheStub{byBucket: map[string][]Account{}}
 	attachInflightSnapshot(svc, snap)
-	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 1}}
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
 	ctx := context.Background()
 	req := InflightEstimateRequest{Model: "acct-alias-41", BodyBytes: 4000, MaxTokens: 1000}
 
 	_, priced := svc.EstimateInflightReservation(ctx, apiKey, req)
 	require.False(t, priced)
-	snap.set(groupID, PlatformAnthropic, []Account{{ID: 9, Platform: PlatformAnthropic, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"acct-*": "claude-sonnet-4-5"}}}})
+	snap.set(groupID, PlatformOpenAI, []Account{{ID: 9, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready", "model_mapping": map[string]any{"acct-*": "gpt-5.4"}}}})
 	est, priced := svc.EstimateInflightReservation(ctx, apiKey, req)
 	require.True(t, priced, "new mapping (incl. wildcard) visible on next request")
 	require.Greater(t, est, 0.0)

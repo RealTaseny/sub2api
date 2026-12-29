@@ -1,7 +1,7 @@
 package service
 
 // SanitizeStoredCredentials strips secrets that must never be persisted on the
-// account credentials map after conversion to OAuth tokens (Grok Web SSO / password).
+// account credentials map after conversion to OAuth tokens .
 // Call from admin create/update/import/apply-oauth paths.
 //
 // Cookie is always stripped: bulk paths may pass an empty platform label, and

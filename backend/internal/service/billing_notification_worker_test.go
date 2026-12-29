@@ -59,7 +59,7 @@ func (s *notificationCancellationSettings) GetMultiple(ctx context.Context, _ []
 
 func TestBalanceNotifyStopCancelsSettingsReads(t *testing.T) {
 	settings := &notificationCancellationSettings{started: make(chan context.Context, 1)}
-	s := NewBalanceNotifyService(NewEmailService(settings, nil), settings, nil)
+	s := NewBalanceNotifyService(NewEmailService(settings, nil), settings)
 	t.Cleanup(s.Stop)
 	s.submitUsageNotifications(&postUsageBillingParams{
 		Cost: &CostBreakdown{ActualCost: 1},

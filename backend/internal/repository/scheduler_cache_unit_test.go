@@ -4,7 +4,6 @@ package repository
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -40,8 +39,8 @@ func TestSchedulerCacheWriteAccountIDsSkipsUnencodableTimes(t *testing.T) {
 	invalidTime := time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 	accountIDs, err := cache.writeAccountIDs(ctx, []service.Account{
-		{ID: 111, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey},
-		{ID: 112, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, ExpiresAt: &invalidTime},
+		{ID: 111, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth},
+		{ID: 112, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, ExpiresAt: &invalidTime},
 	})
 	require.NoError(t, err)
 	require.Equal(t, []int64{111}, accountIDs)
@@ -59,7 +58,7 @@ func TestSchedulerCacheSetAccountClearsUnencodablePayload(t *testing.T) {
 	ctx := context.Background()
 	cache := newSchedulerCacheUnit(t)
 
-	account := service.Account{ID: 113, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	account := service.Account{ID: 113, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 	require.NoError(t, cache.SetAccount(ctx, &account))
 
 	invalidTime := time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -74,7 +73,7 @@ func TestSchedulerCacheSetAccountClearsUnencodablePayload(t *testing.T) {
 func TestSchedulerCacheUpdateLastUsedClearsUnencodablePayload(t *testing.T) {
 	ctx := context.Background()
 	cache := newSchedulerCacheUnit(t)
-	account := service.Account{ID: 114, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	account := service.Account{ID: 114, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 	require.NoError(t, cache.SetAccount(ctx, &account))
 
 	invalidTime := time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -95,11 +94,11 @@ func TestSchedulerCacheSnapshotAccountIDReusePreservesPayloadAndMembers(t *testi
 		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Credentials: map[string]any{"model_mapping": map[string]any{"z": "last", "a": "first"}},
-		Extra:       map[string]any{"mixed_scheduling": true},
+		Extra:       map[string]any{"admin_paused": false},
 		GroupIDs:    []int64{17},
 	}
-	validTwo := service.Account{ID: 702, Name: "second", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
-	invalid := service.Account{ID: 799, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, ExpiresAt: &invalidTime}
+	validTwo := service.Account{ID: 702, Name: "second", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
+	invalid := service.Account{ID: 799, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, ExpiresAt: &invalidTime}
 	accounts := []service.Account{validOne, invalid, validTwo, validOne}
 
 	single := service.SchedulerBucket{GroupID: 17, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
@@ -154,11 +153,11 @@ func TestSchedulerCacheSetSnapshotMatchesIDPublishing(t *testing.T) {
 		Platform:    service.PlatformOpenAI,
 		Type:        service.AccountTypeOAuth,
 		Credentials: map[string]any{"model_mapping": map[string]any{"source": "target"}},
-		Extra:       map[string]any{"mixed_scheduling": true},
+		Extra:       map[string]any{"admin_paused": false},
 		GroupIDs:    []int64{21},
 	}
-	validTwo := service.Account{ID: 722, Name: "second", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
-	invalid := service.Account{ID: 799, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, ExpiresAt: &invalidTime}
+	validTwo := service.Account{ID: 722, Name: "second", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
+	invalid := service.Account{ID: 799, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, ExpiresAt: &invalidTime}
 	accounts := []service.Account{validOne, invalid, validTwo, validOne}
 
 	normal := service.SchedulerBucket{GroupID: 21, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
@@ -281,13 +280,15 @@ func TestMarshalSchedulerCacheAccountKeepsEncodingJSONWireFormat(t *testing.T) {
 		{name: "nested maps and escaping", account: service.Account{
 			ID:          803,
 			Credentials: map[string]any{"model_mapping": map[string]any{"z": "<last>", "a": "&first"}},
-			Extra:       map[string]any{"mixed_scheduling": true},
+			Extra:       map[string]any{"admin_paused": false},
 		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			full, meta, err := marshalSchedulerCacheAccount(tc.account)
 			require.NoError(t, err)
+			tc.account.Credentials = filterSchedulerCredentials(tc.account.Credentials)
+			tc.account.Extra = filterSchedulerExtra(tc.account.Extra)
 			wantFull, err := json.Marshal(tc.account)
 			require.NoError(t, err)
 			wantMeta, err := json.Marshal(buildSchedulerMetadataAccount(tc.account))
@@ -298,138 +299,10 @@ func TestMarshalSchedulerCacheAccountKeepsEncodingJSONWireFormat(t *testing.T) {
 	}
 }
 
-func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
-	account := service.Account{
-		ID:       42,
-		Platform: service.PlatformOpenAI,
-		Type:     service.AccountTypeOAuth,
-		Extra: map[string]any{
-			"openai_oauth_responses_websockets_v2_enabled": true,
-			"openai_oauth_responses_websockets_v2_mode":    service.OpenAIWSIngressModePassthrough,
-			"openai_ws_force_http":                         true,
-			"openai_responses_mode":                        "force_chat_completions",
-			"openai_responses_supported":                   false,
-			"codex_fingerprint_mode":                       "session",
-			"codex_fingerprint_seed":                       "11111111-1111-4111-8111-111111111111",
-			"mixed_scheduling":                             true,
-			"unused_large_field":                           "drop-me",
-		},
-	}
-
-	got := buildSchedulerMetadataAccount(account)
-
-	require.Equal(t, true, got.Extra["openai_oauth_responses_websockets_v2_enabled"])
-	require.Equal(t, service.OpenAIWSIngressModePassthrough, got.Extra["openai_oauth_responses_websockets_v2_mode"])
-	require.Equal(t, true, got.Extra["openai_ws_force_http"])
-	require.Equal(t, "force_chat_completions", got.Extra["openai_responses_mode"])
-	require.Equal(t, false, got.Extra["openai_responses_supported"])
-	require.Equal(t, "session", got.Extra["codex_fingerprint_mode"])
-	require.Equal(t, "11111111-1111-4111-8111-111111111111", got.Extra["codex_fingerprint_seed"])
-	require.Equal(t, true, got.Extra["mixed_scheduling"])
-	require.Nil(t, got.Extra["unused_large_field"])
-}
-
-func TestBuildSchedulerMetadataAccount_KeepsGrokMediaEligibility(t *testing.T) {
-	t.Run("explicit override", func(t *testing.T) {
-		account := service.Account{
-			ID:       43,
-			Platform: service.PlatformGrok,
-			Type:     service.AccountTypeOAuth,
-			Extra: map[string]any{
-				service.GrokMediaEligibleExtraKey: false,
-				"unused_large_field":              "drop-me",
-			},
-		}
-
-		got := buildSchedulerMetadataAccount(account)
-
-		eligible, reason := got.GrokMediaGenerationEligibility()
-		require.False(t, eligible)
-		require.Equal(t, "override_disabled", reason)
-		require.Equal(t, false, got.Extra[service.GrokMediaEligibleExtraKey])
-		require.Nil(t, got.Extra["unused_large_field"])
-	})
-
-	t.Run("forbidden billing observation", func(t *testing.T) {
-		account := service.Account{
-			ID:       44,
-			Platform: service.PlatformGrok,
-			Type:     service.AccountTypeOAuth,
-			Extra: map[string]any{
-				"grok_billing_snapshot": map[string]any{
-					"status_code":         200,
-					"weekly_status_code":  403,
-					"monthly_status_code": 200,
-				},
-			},
-		}
-
-		got := buildSchedulerMetadataAccount(account)
-
-		eligible, reason := got.GrokMediaGenerationEligibility()
-		require.False(t, eligible)
-		require.Equal(t, "billing_forbidden", reason)
-		require.NotNil(t, got.Extra["grok_billing_snapshot"])
-	})
-}
-
-func TestBuildSchedulerMetadataAccount_ProjectsGrokSubscriptionTier(t *testing.T) {
-	jwt := func(tier int) string {
-		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"tier":%d}`, tier))) + ".signature"
-	}
-
-	cases := []struct {
-		name         string
-		platform     string
-		token        string
-		saved        string
-		wantTier     string
-		wantEligible bool
-	}{
-		{"paid_live_jwt", service.PlatformGrok, jwt(7), "free", "supergrok_plus", true},
-		{"paid_saved_tier", service.PlatformGrok, "", "supergrok_plus", "supergrok_plus", true},
-		{"live_free_downgrade", service.PlatformGrok, jwt(0), "supergrok_plus", "free", false},
-		{"live_basic_downgrade", service.PlatformGrok, jwt(2), "supergrok_plus", "x_basic", false},
-		{"unclassified_billing", service.PlatformGrok, "", "", "", false},
-		{"malformed_token_fallback", service.PlatformGrok, "invalid", "supergrok_plus", "supergrok_plus", true},
-		{"other_platform_unchanged", service.PlatformOpenAI, jwt(7), "supergrok_plus", "", false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			account := service.Account{
-				Platform: tc.platform,
-				Type:     service.AccountTypeOAuth,
-				Credentials: map[string]any{
-					"access_token":      tc.token,
-					"refresh_token":     "never-copy",
-					"subscription_tier": tc.saved,
-				},
-				Extra: map[string]any{
-					"grok_billing_snapshot": map[string]any{
-						"status_code":         200,
-						"monthly_limit_cents": 0,
-					},
-				},
-			}
-
-			meta := buildSchedulerMetadataAccount(account)
-
-			require.Equal(t, tc.wantTier, meta.GetCredential("subscription_tier"))
-			require.NotContains(t, meta.Credentials, "access_token")
-			require.NotContains(t, meta.Credentials, "refresh_token")
-
-			eligible, _ := meta.GrokMediaGenerationEligibility()
-			require.Equal(t, tc.wantEligible, eligible)
-			require.Equal(t, tc.saved, account.GetCredential("subscription_tier"), "projection must not mutate original credentials")
-		})
-	}
-}
-
 func TestBuildSchedulerMetadataAccount_KeepsSlimGroupMembership(t *testing.T) {
 	account := service.Account{
 		ID:       42,
-		Platform: service.PlatformAnthropic,
+		Platform: service.PlatformOpenAI,
 		GroupIDs: []int64{7, 9, 7, 0},
 		AccountGroups: []service.AccountGroup{
 			{
@@ -466,185 +339,10 @@ func TestBuildSchedulerMetadataAccount_KeepsSlimGroupMembership(t *testing.T) {
 	require.Nil(t, got.Groups)
 }
 
-func TestBuildSchedulerMetadataAccount_KeepsQuotaAutoPauseFields(t *testing.T) {
-	account := service.Account{
-		ID: 88,
-		Extra: map[string]any{
-			"codex_5h_used_percent":        12.34,
-			"codex_7d_used_percent":        56.78,
-			"codex_5h_reset_at":            "2026-05-29T10:00:00Z",
-			"codex_7d_reset_at":            "2026-06-01T10:00:00Z",
-			"codex_5h_reset_after_seconds": 300,
-			"codex_7d_reset_after_seconds": 600,
-			"codex_usage_updated_at":       "2026-05-29T09:00:00Z",
-			"auto_pause_5h_threshold":      0.95,
-			"auto_pause_7d_threshold":      0.96,
-			"auto_pause_5h_disabled":       true,
-			"auto_pause_7d_disabled":       false,
-		},
-	}
-
-	got := buildSchedulerMetadataAccount(account)
-
-	require.Equal(t, 12.34, got.Extra["codex_5h_used_percent"])
-	require.Equal(t, 56.78, got.Extra["codex_7d_used_percent"])
-	require.Equal(t, "2026-05-29T10:00:00Z", got.Extra["codex_5h_reset_at"])
-	require.Equal(t, "2026-06-01T10:00:00Z", got.Extra["codex_7d_reset_at"])
-	require.Equal(t, 300, got.Extra["codex_5h_reset_after_seconds"])
-	require.Equal(t, 600, got.Extra["codex_7d_reset_after_seconds"])
-	require.Equal(t, "2026-05-29T09:00:00Z", got.Extra["codex_usage_updated_at"])
-	require.Equal(t, 0.95, got.Extra["auto_pause_5h_threshold"])
-	require.Equal(t, 0.96, got.Extra["auto_pause_7d_threshold"])
-	require.Equal(t, true, got.Extra["auto_pause_5h_disabled"])
-	require.Equal(t, false, got.Extra["auto_pause_7d_disabled"])
-}
-
-// 候选过滤读的是 Redis 元数据投影；自动用卡的开关、阈值和卡状态缺失时，
-// 卡可用的 OpenAI 号会在暂停阈值处被一刀切停调，放行到用卡阈值的逻辑永远不生效。
-func TestSchedulerMetadataPayload_KeepsOpenAIAutoResetCreditFields(t *testing.T) {
-	checkedAt := time.Now().UTC().Format(time.RFC3339)
-	account := service.Account{
-		ID:          40,
-		Platform:    service.PlatformOpenAI,
-		Type:        service.AccountTypeOAuth,
-		Status:      service.StatusActive,
-		Schedulable: true,
-		Extra: map[string]any{
-			"codex_7d_used_percent":                          90.0,
-			service.OpenAIAutoResetCreditEnabledExtraKey:     true,
-			service.OpenAIAutoResetCredit5hThresholdExtraKey: 0.95,
-			service.OpenAIAutoResetCredit7dThresholdExtraKey: 0.98,
-			service.OpenAIAutoResetCredit5hDisabledExtraKey:  true,
-			service.OpenAIAutoResetCredit7dDisabledExtraKey:  true,
-			service.OpenAIAutoResetCreditStateExtraKey: map[string]any{
-				"status":          service.OpenAIAutoResetStatusAvailable,
-				"available_count": 3,
-				"checked_at":      checkedAt,
-				"trigger_window":  "7d",
-			},
-		},
-	}
-
-	_, metaPayload, err := marshalSchedulerCacheAccount(account)
-	require.NoError(t, err)
-	var cached service.Account
-	require.NoError(t, json.Unmarshal(metaPayload, &cached))
-
-	config := service.ResolveOpenAIAutoResetCreditConfig(&cached)
-	require.True(t, config.Enabled)
-	require.Equal(t, 0.95, config.Threshold5h)
-	require.Equal(t, 0.98, config.Threshold7d)
-	require.True(t, config.Disabled5h)
-	require.True(t, config.Disabled7d)
-
-	state, ok := cached.Extra[service.OpenAIAutoResetCreditStateExtraKey].(map[string]any)
-	require.True(t, ok, "卡状态必须进入调度投影")
-	require.Equal(t, service.OpenAIAutoResetStatusAvailable, state["status"])
-	require.EqualValues(t, 3, state["available_count"])
-	require.Equal(t, checkedAt, state["checked_at"])
-}
-
-func TestBuildSchedulerMetadataAccount_KeepsQuotaStateForCachedAccounts(t *testing.T) {
-	now := time.Now().UTC()
-	activeStart := now.Add(-time.Hour).Format(time.RFC3339)
-	expiredDailyStart := now.Add(-25 * time.Hour).Format(time.RFC3339)
-	expiredWeeklyStart := now.Add(-8 * 24 * time.Hour).Format(time.RFC3339)
-	weeklyResetDay := float64(now.AddDate(0, 0, 1).Weekday())
-
-	cases := []struct {
-		name          string
-		platform      string
-		typ           string
-		extra         map[string]any
-		quotaExceeded bool
-	}{
-		{
-			name: "anthropic api key total quota exhausted", platform: service.PlatformAnthropic, typ: service.AccountTypeAPIKey,
-			extra: map[string]any{"quota_limit": 10.0, "quota_used": 10.0}, quotaExceeded: true,
-		},
-		{
-			name: "gemini api key rolling daily quota exhausted", platform: service.PlatformGemini, typ: service.AccountTypeAPIKey,
-			extra: map[string]any{
-				"quota_daily_limit": 20.0, "quota_daily_used": 20.0,
-				"quota_daily_start": activeStart, "quota_daily_reset_mode": "rolling",
-			}, quotaExceeded: true,
-		},
-		{
-			name: "gemini api key expired rolling daily window", platform: service.PlatformGemini, typ: service.AccountTypeAPIKey,
-			extra: map[string]any{
-				"quota_daily_limit": 20.0, "quota_daily_used": 20.0,
-				"quota_daily_start": expiredDailyStart, "quota_daily_reset_mode": "rolling",
-			},
-		},
-		{
-			name: "bedrock fixed weekly quota exhausted", platform: service.PlatformAnthropic, typ: service.AccountTypeBedrock,
-			extra: map[string]any{
-				"quota_weekly_limit": 30.0, "quota_weekly_used": 30.0, "quota_weekly_start": activeStart,
-				"quota_weekly_reset_mode": "fixed", "quota_weekly_reset_day": weeklyResetDay,
-				"quota_weekly_reset_hour": 0.0, "quota_reset_timezone": "UTC",
-			}, quotaExceeded: true,
-		},
-		{
-			name: "bedrock expired fixed weekly window", platform: service.PlatformAnthropic, typ: service.AccountTypeBedrock,
-			extra: map[string]any{
-				"quota_weekly_limit": 30.0, "quota_weekly_used": 30.0, "quota_weekly_start": expiredWeeklyStart,
-				"quota_weekly_reset_mode": "fixed", "quota_weekly_reset_day": weeklyResetDay,
-				"quota_weekly_reset_hour": 0.0, "quota_reset_timezone": "UTC",
-			},
-		},
-	}
-	for i, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			extra := make(map[string]any, len(tc.extra)+1)
-			for key, value := range tc.extra {
-				extra[key] = value
-			}
-			extra["unrelated"] = "drop me"
-			account := service.Account{
-				ID: int64(46690 + i), Platform: tc.platform, Type: tc.typ, Extra: extra,
-				Status: service.StatusActive, Schedulable: true,
-			}
-			cache := newSchedulerCacheUnit(t)
-			ctx := context.Background()
-			bucket := service.SchedulerBucket{GroupID: int64(46690 + i), Platform: tc.platform, Mode: service.SchedulerModeSingle}
-			token, err := cache.CaptureBucketWriteToken(ctx, bucket)
-			require.NoError(t, err)
-			require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
-
-			snapshot, hit, err := cache.GetSnapshot(ctx, bucket)
-			require.NoError(t, err)
-			require.True(t, hit)
-			require.Len(t, snapshot, 1)
-			cached := snapshot[0]
-			require.Equal(t, tc.extra, cached.Extra)
-			require.NotContains(t, cached.Extra, "unrelated")
-			require.Equal(t, tc.quotaExceeded, cached.IsQuotaExceeded())
-			require.Equal(t, !tc.quotaExceeded, cached.IsSchedulable())
-		})
-	}
-}
-
-func TestBuildSchedulerMetadataAccount_KeepsOpenAIImageSizeTiers(t *testing.T) {
-	account := service.Account{
-		ID:       91,
-		Platform: service.PlatformOpenAI,
-		Type:     service.AccountTypeAPIKey,
-		Extra: map[string]any{
-			service.AccountExtraOpenAIImageSizeTiers: []any{"4K"},
-			"unused_large_field":                     "drop-me",
-		},
-	}
-
-	got := buildSchedulerMetadataAccount(account)
-
-	require.Equal(t, []string{"4K"}, got.OpenAIImageSizeTiers())
-	require.Nil(t, got.Extra["unused_large_field"])
-}
-
 func TestBuildSchedulerMetadataAccount_KeepsModelRateLimits(t *testing.T) {
 	account := service.Account{
 		ID:       90,
-		Platform: service.PlatformAntigravity,
+		Platform: service.PlatformOpenAI,
 		Extra: map[string]any{
 			"model_rate_limits": map[string]any{
 				"gemini-3-flash": map[string]any{
@@ -667,41 +365,12 @@ func TestBuildSchedulerMetadataAccount_KeepsModelRateLimits(t *testing.T) {
 	require.Nil(t, got.Extra["unused_large_field"])
 }
 
-func TestBuildSchedulerMetadataAccount_KeepsSparkShadowRoutingIdentity(t *testing.T) {
-	parentID := int64(100)
-	account := service.Account{
-		ID:              200,
-		Platform:        service.PlatformOpenAI,
-		Type:            service.AccountTypeOAuth,
-		ParentAccountID: &parentID,
-		QuotaDimension:  service.QuotaDimensionSpark,
-		Credentials: map[string]any{
-			"model_mapping": map[string]any{
-				"gpt-5.3-codex-spark": "gpt-5.3-codex-spark",
-			},
-			"compact_model_mapping": map[string]any{
-				"gpt-5.4": "gpt-5.4-openai-compact",
-			},
-			"access_token": "drop-me",
-		},
-	}
-
-	got := buildSchedulerMetadataAccount(account)
-
-	require.NotNil(t, got.ParentAccountID)
-	require.Equal(t, parentID, *got.ParentAccountID)
-	require.Equal(t, service.QuotaDimensionSpark, got.QuotaDimension)
-	require.Equal(t, map[string]any{"gpt-5.3-codex-spark": "gpt-5.3-codex-spark"}, got.Credentials["model_mapping"])
-	require.Equal(t, map[string]any{"gpt-5.4": "gpt-5.4-openai-compact"}, got.Credentials["compact_model_mapping"])
-	require.Nil(t, got.Credentials["access_token"])
-}
-
 func TestSchedulerCacheBucketRetirementFencesWritersAndReopen(t *testing.T) {
 	ctx := context.Background()
 	cache, mr := newSchedulerCacheUnitWithRedis(t)
 	bucket := service.SchedulerBucket{GroupID: 41, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
 	otherBucket := service.SchedulerBucket{GroupID: 42, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
-	account := service.Account{ID: 4101, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	account := service.Account{ID: 4101, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 
 	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
 	require.NoError(t, err)
@@ -713,7 +382,7 @@ func TestSchedulerCacheBucketRetirementFencesWritersAndReopen(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrSchedulerBucketWriteFenced)
 	_, err = cache.rdb.Get(ctx, schedulerBucketKey(schedulerVersionPrefix, otherBucket)).Result()
 	require.ErrorIs(t, err, redis.Nil)
-	otherAccount := service.Account{ID: 4201, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	otherAccount := service.Account{ID: 4201, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 	otherToken, err := cache.CaptureBucketWriteToken(ctx, otherBucket)
 	require.NoError(t, err)
 	require.NoError(t, cache.SetSnapshot(ctx, otherBucket, otherToken, []service.Account{otherAccount}))
@@ -799,8 +468,8 @@ func TestSchedulerCacheBucketRetirementFencesWritersAndReopen(t *testing.T) {
 func TestSchedulerCacheActivationIsFencedAfterRetire(t *testing.T) {
 	ctx := context.Background()
 	cache := newSchedulerCacheUnit(t)
-	bucket := service.SchedulerBucket{GroupID: 51, Platform: service.PlatformAnthropic, Mode: service.SchedulerModeMixed}
-	account := service.Account{ID: 5101, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey}
+	bucket := service.SchedulerBucket{GroupID: 51, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeMixed}
+	account := service.Account{ID: 5101, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 
 	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
 	require.NoError(t, err)
@@ -836,7 +505,7 @@ func TestSchedulerCacheConcurrentReopenReturnsSameToken(t *testing.T) {
 	ctx := context.Background()
 	cache := newSchedulerCacheUnit(t)
 	bucket := service.SchedulerBucket{GroupID: 53, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeForced}
-	account := service.Account{ID: 5301, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	account := service.Account{ID: 5301, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth}
 
 	oldToken, err := cache.CaptureBucketWriteToken(ctx, bucket)
 	require.NoError(t, err)
@@ -870,8 +539,8 @@ func TestSchedulerCacheConcurrentReopenReturnsSameToken(t *testing.T) {
 func TestSchedulerCacheReopenExpiresPreviousActiveSnapshot(t *testing.T) {
 	ctx := context.Background()
 	cache, mr := newSchedulerCacheUnitWithRedis(t)
-	bucket := service.SchedulerBucket{GroupID: 52, Platform: service.PlatformGemini, Mode: service.SchedulerModeForced}
-	account := service.Account{ID: 5201, Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey}
+	bucket := service.SchedulerBucket{GroupID: 52, Platform: "retired", Mode: service.SchedulerModeForced}
+	account := service.Account{ID: 5201, Platform: "retired", Type: service.AccountTypeOAuth}
 
 	oldToken, err := cache.CaptureBucketWriteToken(ctx, bucket)
 	require.NoError(t, err)
@@ -1168,7 +837,7 @@ func schedulerCacheBenchmarkAccounts(size int) []service.Account {
 		"large_value":   largeValue,
 	}
 	extra := map[string]any{
-		"mixed_scheduling": true,
+		"admin_paused": false,
 		"model_rate_limits": map[string]any{
 			"z-model": map[string]any{"rate_limit_reset_at": "2026-07-16T00:00:00Z"},
 			"a-model": map[string]any{"rate_limit_reset_at": "2026-07-16T00:00:00Z"},
@@ -1195,75 +864,6 @@ func schedulerCacheBenchmarkAccounts(size int) []service.Account {
 	return accounts
 }
 
-// 调度投影必须保留 OpenAI 透传开关。
-//
-// 候选过滤走 ListSchedulableAccounts，读的是 buildSchedulerMetadataAccount 产出的精简投影；
-// Account.IsModelSupported 又靠 extra 上的透传开关短路 model_mapping 白名单（#4936）。
-// 一旦投影把开关裁掉、却保留了白名单，透传账号在选号阶段就会退回白名单判定并被误判成
-// model_not_supported，而转发阶段（读完整账号）仍按透传工作 —— 表现为"单独测这个账号能通、
-// 走网关却报 no available accounts"。#4936 修的是判定逻辑，这里守的是喂给判定的输入。
-func TestBuildSchedulerMetadataAccount_KeepsOpenAIPassthroughForModelGate(t *testing.T) {
-	for _, key := range []string{"openai_passthrough", "openai_oauth_passthrough"} {
-		t.Run(key, func(t *testing.T) {
-			account := service.Account{
-				ID:       383,
-				Platform: service.PlatformOpenAI,
-				Type:     service.AccountTypeOAuth,
-				Credentials: map[string]any{
-					// 账号从白名单模式切到透传后常见的残留映射，未列出请求的模型。
-					"model_mapping": map[string]any{"gpt-5.5": "gpt-5.5"},
-					"access_token":  "drop-me",
-				},
-				Extra: map[string]any{key: true},
-			}
-			require.True(t, account.IsModelSupported("gpt-5.6-sol"),
-				"前置条件：透传账号本应放行白名单外的模型")
-
-			meta := buildSchedulerMetadataAccount(account)
-
-			// 走一遍真实的序列化/反序列化路径（写入 sched:meta 再由 decodeCachedAccount 读回）。
-			payload, err := json.Marshal(meta)
-			require.NoError(t, err)
-			var restored service.Account
-			require.NoError(t, json.Unmarshal(payload, &restored))
-
-			require.Equal(t, true, restored.Extra[key])
-			require.True(t, restored.IsOpenAIPassthroughEnabled())
-			require.True(t, restored.IsModelSupported("gpt-5.6-sol"),
-				"投影裁掉透传开关会让透传账号在候选过滤阶段被误判为 model_not_supported")
-			// 白名单本身仍需保留：非透传账号依赖它做模型门。
-			require.Equal(t, map[string]any{"gpt-5.5": "gpt-5.5"}, restored.Credentials["model_mapping"])
-		})
-	}
-}
-
-// 透传账号显式开启"按模型筛选"后，候选过滤同样读的是本投影；裁掉
-// openai_passthrough_model_filter 会让账号在选号阶段退回"透传放行全部模型"，
-// 而模型列表等读完整账号的路径仍按白名单收窄，两边口径分裂。
-func TestBuildSchedulerMetadataAccount_KeepsOpenAIPassthroughModelFilter(t *testing.T) {
-	account := service.Account{
-		ID:       8748,
-		Platform: service.PlatformOpenAI,
-		Type:     service.AccountTypeAPIKey,
-		Credentials: map[string]any{
-			"model_mapping": map[string]any{"qwen3.8-max": "qwen3.8-max"},
-			"api_key":       "drop-me",
-		},
-		Extra: map[string]any{"openai_passthrough": true, "openai_passthrough_model_filter": true},
-	}
-	require.False(t, account.IsModelSupported("gpt-6.1-sol"), "前置条件：开启筛选的透传账号应拒绝白名单外模型")
-
-	payload, err := json.Marshal(buildSchedulerMetadataAccount(account))
-	require.NoError(t, err)
-	var restored service.Account
-	require.NoError(t, json.Unmarshal(payload, &restored))
-
-	require.Equal(t, true, restored.Extra["openai_passthrough_model_filter"])
-	require.True(t, restored.IsOpenAIPassthroughModelFilterEnabled())
-	require.False(t, restored.IsModelSupported("gpt-6.1-sol"))
-	require.True(t, restored.IsModelSupported("qwen3.8-max"))
-}
-
 // 调度投影必须保留账号的 RPM 配置。
 //
 // 候选过滤走 ListSchedulableAccounts，读的是 buildSchedulerMetadataAccount 产出的精简投影；
@@ -1275,7 +875,7 @@ func TestBuildSchedulerMetadataAccount_KeepsRPMFieldsForRPMGate(t *testing.T) {
 	newAccount := func(extra map[string]any) service.Account {
 		return service.Account{
 			ID:       7225,
-			Platform: service.PlatformAnthropic,
+			Platform: service.PlatformOpenAI,
 			Type:     service.AccountTypeOAuth,
 			Extra:    extra,
 		}

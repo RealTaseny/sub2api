@@ -22,7 +22,7 @@ func TestAdminFullAccessRouteBoundary(t *testing.T) {
 		{"/api/v1/admin/settings/admin-api-keys/:id/rotate", false},
 		{"/api/v1/admin/settings/admin-api-key/regenerate", false},
 		{"/api/v1/user/profile", false},
-		{"/v1/messages", false},
+		{"/v1/responses", false},
 		{"", false},
 	} {
 		if got := RouteAllowed(policy, "POST", tc.path); got != tc.allowed {

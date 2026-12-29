@@ -124,7 +124,6 @@ func TestNormalizeQuantizesEveryMonetaryField(t *testing.T) {
 		SubscriptionCost:    raw,
 		APIKeyQuotaCost:     raw,
 		APIKeyRateLimitCost: raw,
-		AccountQuotaCost:    raw,
 	}
 	cmd.Normalize()
 
@@ -133,7 +132,6 @@ func TestNormalizeQuantizesEveryMonetaryField(t *testing.T) {
 		"SubscriptionCost":    cmd.SubscriptionCost,
 		"APIKeyQuotaCost":     cmd.APIKeyQuotaCost,
 		"APIKeyRateLimitCost": cmd.APIKeyRateLimitCost,
-		"AccountQuotaCost":    cmd.AccountQuotaCost,
 	} {
 		require.LessOrEqual(t, decimalPlaces(got), int32(UsageBillingMonetaryScale), name)
 	}

@@ -405,20 +405,6 @@ func (_c *AccountCreate) SetNillableParentAccountID(v *int64) *AccountCreate {
 	return _c
 }
 
-// SetQuotaDimension sets the "quota_dimension" field.
-func (_c *AccountCreate) SetQuotaDimension(v account.QuotaDimension) *AccountCreate {
-	_c.mutation.SetQuotaDimension(v)
-	return _c
-}
-
-// SetNillableQuotaDimension sets the "quota_dimension" field if the given value is not nil.
-func (_c *AccountCreate) SetNillableQuotaDimension(v *account.QuotaDimension) *AccountCreate {
-	if v != nil {
-		_c.SetQuotaDimension(*v)
-	}
-	return _c
-}
-
 // AddGroupIDs adds the "groups" edge to the Group entity by IDs.
 func (_c *AccountCreate) AddGroupIDs(ids ...int64) *AccountCreate {
 	_c.mutation.AddGroupIDs(ids...)
@@ -577,10 +563,6 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultSchedulable
 		_c.mutation.SetSchedulable(v)
 	}
-	if _, ok := _c.mutation.QuotaDimension(); !ok {
-		v := account.DefaultQuotaDimension
-		_c.mutation.SetQuotaDimension(v)
-	}
 	return nil
 }
 
@@ -648,14 +630,6 @@ func (_c *AccountCreate) check() error {
 	if v, ok := _c.mutation.SessionWindowStatus(); ok {
 		if err := account.SessionWindowStatusValidator(v); err != nil {
 			return &ValidationError{Name: "session_window_status", err: fmt.Errorf(`ent: validator failed for field "Account.session_window_status": %w`, err)}
-		}
-	}
-	if _, ok := _c.mutation.QuotaDimension(); !ok {
-		return &ValidationError{Name: "quota_dimension", err: errors.New(`ent: missing required field "Account.quota_dimension"`)}
-	}
-	if v, ok := _c.mutation.QuotaDimension(); ok {
-		if err := account.QuotaDimensionValidator(v); err != nil {
-			return &ValidationError{Name: "quota_dimension", err: fmt.Errorf(`ent: validator failed for field "Account.quota_dimension": %w`, err)}
 		}
 	}
 	return nil
@@ -796,10 +770,6 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionWindowStatus(); ok {
 		_spec.SetField(account.FieldSessionWindowStatus, field.TypeString, value)
 		_node.SessionWindowStatus = &value
-	}
-	if value, ok := _c.mutation.QuotaDimension(); ok {
-		_spec.SetField(account.FieldQuotaDimension, field.TypeEnum, value)
-		_node.QuotaDimension = value
 	}
 	if nodes := _c.mutation.GroupsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -1419,18 +1389,6 @@ func (u *AccountUpsert) ClearParentAccountID() *AccountUpsert {
 	return u
 }
 
-// SetQuotaDimension sets the "quota_dimension" field.
-func (u *AccountUpsert) SetQuotaDimension(v account.QuotaDimension) *AccountUpsert {
-	u.Set(account.FieldQuotaDimension, v)
-	return u
-}
-
-// UpdateQuotaDimension sets the "quota_dimension" field to the value that was provided on create.
-func (u *AccountUpsert) UpdateQuotaDimension() *AccountUpsert {
-	u.SetExcluded(account.FieldQuotaDimension)
-	return u
-}
-
 // UpdateNewValues updates the mutable fields using the new values that were set on create.
 // Using this option is equivalent to using:
 //
@@ -2033,20 +1991,6 @@ func (u *AccountUpsertOne) UpdateParentAccountID() *AccountUpsertOne {
 func (u *AccountUpsertOne) ClearParentAccountID() *AccountUpsertOne {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearParentAccountID()
-	})
-}
-
-// SetQuotaDimension sets the "quota_dimension" field.
-func (u *AccountUpsertOne) SetQuotaDimension(v account.QuotaDimension) *AccountUpsertOne {
-	return u.Update(func(s *AccountUpsert) {
-		s.SetQuotaDimension(v)
-	})
-}
-
-// UpdateQuotaDimension sets the "quota_dimension" field to the value that was provided on create.
-func (u *AccountUpsertOne) UpdateQuotaDimension() *AccountUpsertOne {
-	return u.Update(func(s *AccountUpsert) {
-		s.UpdateQuotaDimension()
 	})
 }
 
@@ -2818,20 +2762,6 @@ func (u *AccountUpsertBulk) UpdateParentAccountID() *AccountUpsertBulk {
 func (u *AccountUpsertBulk) ClearParentAccountID() *AccountUpsertBulk {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearParentAccountID()
-	})
-}
-
-// SetQuotaDimension sets the "quota_dimension" field.
-func (u *AccountUpsertBulk) SetQuotaDimension(v account.QuotaDimension) *AccountUpsertBulk {
-	return u.Update(func(s *AccountUpsert) {
-		s.SetQuotaDimension(v)
-	})
-}
-
-// UpdateQuotaDimension sets the "quota_dimension" field to the value that was provided on create.
-func (u *AccountUpsertBulk) UpdateQuotaDimension() *AccountUpsertBulk {
-	return u.Update(func(s *AccountUpsert) {
-		s.UpdateQuotaDimension()
 	})
 }
 

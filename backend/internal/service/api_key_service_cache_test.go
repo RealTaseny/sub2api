@@ -13,7 +13,6 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -152,7 +151,7 @@ func (s *authCacheStub) SetDailyUsageExpiry(ctx context.Context, apiKey string, 
 
 func (s *authCacheStub) GetAuthCache(ctx context.Context, key string) (*APIKeyAuthCacheEntry, error) {
 	if s.getAuthCache == nil {
-		return nil, redis.Nil
+		return nil, errors.New("cache miss")
 	}
 	return s.getAuthCache(ctx, key)
 }
@@ -206,16 +205,13 @@ func TestAPIKeyService_GetByKey_UsesL2Cache(t *testing.T) {
 				Concurrency: 3,
 			},
 			Group: &APIKeyAuthGroupSnapshot{
-				ID:                  groupID,
-				Name:                "g",
-				Platform:            PlatformAnthropic,
-				Status:              StatusActive,
-				SubscriptionType:    SubscriptionTypeStandard,
-				RateMultiplier:      1,
-				ModelRoutingEnabled: true,
-				ModelRouting: map[string][]int64{
-					"claude-opus-*": {1, 2},
-				},
+				ID:               groupID,
+				Name:             "g",
+				Platform:         PlatformOpenAI,
+				Status:           StatusActive,
+				SubscriptionType: SubscriptionTypeStandard,
+				RateMultiplier:   1,
+				ForceOpenAIFast:  true,
 			},
 		},
 	}
@@ -228,54 +224,7 @@ func TestAPIKeyService_GetByKey_UsesL2Cache(t *testing.T) {
 	require.Equal(t, int64(1), apiKey.ID)
 	require.Equal(t, int64(2), apiKey.User.ID)
 	require.Equal(t, groupID, apiKey.Group.ID)
-	require.True(t, apiKey.Group.ModelRoutingEnabled)
-	require.Equal(t, map[string][]int64{"claude-opus-*": {1, 2}}, apiKey.Group.ModelRouting)
-}
-
-func TestAPIKeyService_SnapshotRoundTrip_PreservesMessagesDispatchModelConfig(t *testing.T) {
-	svc := NewAPIKeyService(nil, nil, nil, nil, nil, nil, &config.Config{})
-	groupID := int64(9)
-	apiKey := &APIKey{
-		ID:      1,
-		UserID:  2,
-		GroupID: &groupID,
-		Key:     "k-roundtrip",
-		Name:    "Audit Key",
-		Status:  StatusActive,
-		User: &User{
-			ID:          2,
-			Status:      StatusActive,
-			Role:        RoleUser,
-			Balance:     10,
-			Concurrency: 3,
-		},
-		Group: &Group{
-			ID:                    groupID,
-			Name:                  "openai",
-			Platform:              PlatformOpenAI,
-			Status:                StatusActive,
-			SubscriptionType:      SubscriptionTypeStandard,
-			RateMultiplier:        1,
-			AllowMessagesDispatch: true,
-			DefaultMappedModel:    "gpt-5.4",
-			MessagesDispatchModelConfig: OpenAIMessagesDispatchModelConfig{
-				OpusMappedModel:   "gpt-5.4-nano",
-				SonnetMappedModel: "gpt-5.3-codex",
-				HaikuMappedModel:  "gpt-5.4-mini",
-				ExactModelMappings: map[string]string{
-					"claude-sonnet-4.5": "gpt-5.4-nano",
-				},
-			},
-		},
-	}
-
-	snapshot := svc.snapshotFromAPIKey(context.Background(), apiKey)
-	roundTrip := svc.snapshotToAPIKey(apiKey.Key, snapshot)
-
-	require.NotNil(t, roundTrip)
-	require.Equal(t, apiKey.Name, roundTrip.Name)
-	require.NotNil(t, roundTrip.Group)
-	require.Equal(t, apiKey.Group.MessagesDispatchModelConfig, roundTrip.Group.MessagesDispatchModelConfig)
+	require.True(t, apiKey.Group.ForceOpenAIFast)
 }
 
 func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testing.T) {
@@ -296,8 +245,8 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 		},
 		Group: &Group{
 			ID:                          groupID,
-			Name:                        "composite",
-			Platform:                    PlatformComposite,
+			Name:                        "openai",
+			Platform:                    PlatformOpenAI,
 			Status:                      StatusActive,
 			SubscriptionType:            SubscriptionTypeStandard,
 			RateMultiplier:              1,
@@ -314,13 +263,13 @@ func TestAPIKeyService_SnapshotRoundTrip_PreservesReasoningEffortPolicy(t *testi
 
 	require.NotNil(t, roundTrip)
 	require.NotNil(t, roundTrip.Group)
-	require.Equal(t, PlatformComposite, roundTrip.Group.Platform)
+	require.Equal(t, PlatformOpenAI, roundTrip.Group.Platform)
 	require.Equal(t, "medium", roundTrip.Group.MaxReasoningEffort)
 	require.Equal(t, ReasoningEffortOverLimitDeny, roundTrip.Group.MaxReasoningEffortOverLimit)
 	require.Equal(t, apiKey.Group.ReasoningEffortMappings, roundTrip.Group.ReasoningEffortMappings)
 }
 
-func TestAPIKeyService_GetByKey_IgnoresLegacyAuthCacheSnapshotWithoutMessagesDispatchConfig(t *testing.T) {
+func TestAPIKeyService_GetByKey_IgnoresLegacyAuthCacheSnapshotWithoutVersion(t *testing.T) {
 	cache := &authCacheStub{}
 	var repoCalls int32
 	repo := &authRepoStub{
@@ -340,18 +289,13 @@ func TestAPIKeyService_GetByKey_IgnoresLegacyAuthCacheSnapshotWithoutMessagesDis
 					Concurrency: 3,
 				},
 				Group: &Group{
-					ID:                    groupID,
-					Name:                  "openai",
-					Platform:              PlatformOpenAI,
-					Status:                StatusActive,
-					Hydrated:              true,
-					SubscriptionType:      SubscriptionTypeStandard,
-					RateMultiplier:        1,
-					AllowMessagesDispatch: true,
-					DefaultMappedModel:    "gpt-5.4",
-					MessagesDispatchModelConfig: OpenAIMessagesDispatchModelConfig{
-						OpusMappedModel: "gpt-5.4-nano",
-					},
+					ID:               groupID,
+					Name:             "openai",
+					Platform:         PlatformOpenAI,
+					Status:           StatusActive,
+					Hydrated:         true,
+					SubscriptionType: SubscriptionTypeStandard,
+					RateMultiplier:   1,
 				},
 			}, nil
 		},
@@ -379,14 +323,12 @@ func TestAPIKeyService_GetByKey_IgnoresLegacyAuthCacheSnapshotWithoutMessagesDis
 					Concurrency: 3,
 				},
 				Group: &APIKeyAuthGroupSnapshot{
-					ID:                    groupID,
-					Name:                  "openai",
-					Platform:              PlatformOpenAI,
-					Status:                StatusActive,
-					SubscriptionType:      SubscriptionTypeStandard,
-					RateMultiplier:        1,
-					AllowMessagesDispatch: true,
-					DefaultMappedModel:    "gpt-5.4",
+					ID:               groupID,
+					Name:             "openai",
+					Platform:         PlatformOpenAI,
+					Status:           StatusActive,
+					SubscriptionType: SubscriptionTypeStandard,
+					RateMultiplier:   1,
 				},
 			},
 		}, nil
@@ -396,7 +338,7 @@ func TestAPIKeyService_GetByKey_IgnoresLegacyAuthCacheSnapshotWithoutMessagesDis
 	require.NoError(t, err)
 	require.Equal(t, int32(1), atomic.LoadInt32(&repoCalls))
 	require.NotNil(t, apiKey.Group)
-	require.Equal(t, "gpt-5.4-nano", apiKey.Group.MessagesDispatchModelConfig.OpusMappedModel)
+	require.True(t, apiKey.Group.Hydrated)
 }
 
 func TestAPIKeyService_GetByKey_NegativeCache(t *testing.T) {
@@ -447,7 +389,7 @@ func TestAPIKeyService_GetByKey_CacheMissStoresL2(t *testing.T) {
 	}
 	svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, cfg)
 	cache.getAuthCache = func(ctx context.Context, key string) (*APIKeyAuthCacheEntry, error) {
-		return nil, redis.Nil
+		return nil, errors.New("cache miss")
 	}
 
 	apiKey, err := svc.GetByKey(context.Background(), "k2")
@@ -570,7 +512,7 @@ func TestAPIKeyService_GetByKey_CachesNegativeOnRepoMiss(t *testing.T) {
 	}
 	svc := NewAPIKeyService(repo, nil, nil, nil, nil, cache, cfg)
 	cache.getAuthCache = func(ctx context.Context, key string) (*APIKeyAuthCacheEntry, error) {
-		return nil, redis.Nil
+		return nil, errors.New("cache miss")
 	}
 
 	_, err := svc.GetByKey(context.Background(), "missing")
@@ -586,7 +528,7 @@ func TestAPIKeyService_GetByKeyRejectsInvalidLengthBeforeCaches(t *testing.T) {
 	var cacheCalls atomic.Int32
 	cache := &authCacheStub{getAuthCache: func(context.Context, string) (*APIKeyAuthCacheEntry, error) {
 		cacheCalls.Add(1)
-		return nil, redis.Nil
+		return nil, errors.New("cache miss")
 	}}
 	repo := &authRepoStub{getByKeyForAuth: func(context.Context, string) (*APIKey, error) {
 		t.Fatal("invalid credential reached repository")

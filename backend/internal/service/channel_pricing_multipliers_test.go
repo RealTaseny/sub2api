@@ -79,7 +79,7 @@ func TestChannelOverridePreservesCatalogFastRatioByDefault(t *testing.T) {
 	require.InDelta(t, 18, pricing.OutputPricePerTokenPriority, 1e-12)
 }
 
-func TestAnthropicFastUsesDefaultMultiplierWithoutCatalogTier(t *testing.T) {
+func TestFastUsesDefaultMultiplierWithoutCatalogTier(t *testing.T) {
 	pricing := &ModelPricing{InputPricePerToken: 5e-6, OutputPricePerToken: 25e-6}
 	cost := (&BillingService{}).computeTokenBreakdown(pricing, UsageTokens{
 		InputTokens: 1_000_000, OutputTokens: 1_000_000,
@@ -90,18 +90,16 @@ func TestAnthropicFastUsesDefaultMultiplierWithoutCatalogTier(t *testing.T) {
 }
 
 func TestBuiltInModelFastDefaults(t *testing.T) {
-	service := &BillingService{fallbackPrices: make(map[string]*ModelPricing)}
-	service.initFallbackPricing()
+	service := &BillingService{builtinPrices: make(map[string]*ModelPricing)}
+	service.initOpenAIPricing()
 
 	for _, tt := range []struct {
 		model string
 		want  float64
 	}{
 		{model: "gpt-5.5", want: 2.5},
-		{model: "claude-opus-4.8", want: 2},
-		{model: "claude-opus-5", want: 2},
 	} {
-		pricing := service.fallbackPrices[tt.model]
+		pricing := service.builtinPrices[tt.model]
 		require.NotNil(t, pricing)
 		require.InDelta(t, tt.want, pricing.InputPricePerTokenPriority/pricing.InputPricePerToken, 1e-12)
 		require.InDelta(t, tt.want, pricing.OutputPricePerTokenPriority/pricing.OutputPricePerToken, 1e-12)
@@ -159,54 +157,13 @@ func TestIntervalPricePreservesDefaultFastRatio(t *testing.T) {
 	require.InDelta(t, 14, pricing.InputPricePerTokenPriority, 1e-12)
 }
 
-func TestAnthropicSpeedServiceTier(t *testing.T) {
-	account := &Account{Platform: PlatformAnthropic}
-
-	for _, model := range []string{"claude-opus-5", "claude-opus-4-8", "claude-opus-4.8"} {
-		tier := anthropicSpeedServiceTier(account, "fast", model)
-		require.NotNil(t, tier, "model %s should bill as fast", model)
-		require.Equal(t, "fast", *tier)
-	}
-
-	require.Nil(t, anthropicSpeedServiceTier(&Account{Platform: PlatformOpenAI}, "fast", "claude-opus-5"))
-	require.Nil(t, anthropicSpeedServiceTier(account, "standard", "claude-opus-5"))
-}
-
-// fast mode 不存在于这些模型/承载上，即便客户端传了 speed=fast 也不能计 2x。
-func TestAnthropicSpeedServiceTierRejectsUnsupportedTargets(t *testing.T) {
-	account := &Account{Platform: PlatformAnthropic}
-
-	for _, model := range []string{
-		"claude-opus-4-7",  // fast mode 已被移除
-		"claude-opus-4-6",  //
-		"claude-opus-4-5",  // 不能被 "opus-5" 规则误判
-		"claude-sonnet-5",  // 非 Opus
-		"claude-haiku-4-5", //
-		"",                 //
-	} {
-		require.Nil(t, anthropicSpeedServiceTier(account, "fast", model),
-			"model %q must not bill as fast", model)
-	}
-
-	bedrock := &Account{Platform: PlatformAnthropic, Type: AccountTypeBedrock}
-	require.Nil(t, anthropicSpeedServiceTier(bedrock, "fast", "claude-opus-5"))
-}
-
-func TestAnthropicSpeedModelPrefersMappedUpstreamModel(t *testing.T) {
-	parsed := &ParsedRequest{Model: "claude-opus-5"}
-	require.Equal(t, "claude-opus-4-7", anthropicSpeedModel(parsed, &ForwardResult{
-		UpstreamModel: "claude-opus-4-7",
-	}))
-	require.Equal(t, "claude-opus-5", anthropicSpeedModel(parsed, &ForwardResult{}))
-}
-
 func TestMultiplierOnlyIntervalIsValid(t *testing.T) {
 	require.NoError(t, ValidateIntervals([]PricingInterval{{
 		MinTokens:       199999,
 		InputMultiplier: pricingMultiplier(2),
 	}}, BillingModeToken))
 	require.NoError(t, checkIntervalsHavePrices(ChannelModelPricing{
-		Models: []string{"grok-4.6"},
+		Models: []string{"gpt-5.6-sol"},
 		Intervals: []PricingInterval{{
 			MinTokens:       199999,
 			InputMultiplier: pricingMultiplier(2),

@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/domain"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/tidwall/gjson"
@@ -62,14 +60,8 @@ type channelModelKey struct {
 	model    string // lowercase
 }
 
-// normalizeChannelPricingModelName makes Anthropic's dot and hyphen spelling
-// differences equivalent in channel pricing cache keys.
 func normalizeChannelPricingModelName(model string) string {
-	model = strings.ToLower(strings.TrimSpace(model))
-	if strings.HasPrefix(model, "claude-") {
-		model = strings.ReplaceAll(model, ".", "-")
-	}
-	return model
+	return strings.ToLower(strings.TrimSpace(model))
 }
 
 // channelGroupPlatformKey 通配符定价缓存键
@@ -227,12 +219,11 @@ func newEmptyChannelCache() *channelCache {
 }
 
 // expandPricingToCache 将渠道的模型定价展开到缓存（按分组+平台维度）。
-// 各平台严格独立：antigravity 分组只匹配 antigravity 定价，不会匹配 anthropic/gemini 的定价。
 // 查找时通过 lookupPricingAcrossPlatforms() 在本平台内查找。
 func expandPricingToCache(cache *channelCache, ch *Channel, gid int64, platform string) {
 	for j := range ch.ModelPricing {
 		pricing := &ch.ModelPricing[j]
-		if !isPlatformPricingMatch(platform, pricing.Platform) {
+		if !isPlatformPricingMatch(platform, pricing.Platform) || !pricing.BillingMode.IsValid() {
 			continue // 跳过非本平台的定价
 		}
 		// 使用定价条目的原始平台作为缓存 key，防止跨平台同名模型冲突
@@ -254,26 +245,22 @@ func expandPricingToCache(cache *channelCache, ch *Channel, gid int64, platform 
 }
 
 // expandMappingToCache 将渠道的模型映射展开到缓存（按分组+平台维度）。
-// 各平台严格独立：antigravity 分组只匹配 antigravity 映射。
 func expandMappingToCache(cache *channelCache, ch *Channel, gid int64, platform string) {
-	for _, mappingPlatform := range matchingPlatforms(platform) {
-		platformMapping, ok := ch.ModelMapping[mappingPlatform]
-		if !ok {
-			continue
-		}
-		// 使用映射条目的原始平台作为缓存 key，防止跨平台同名映射冲突
-		gpKey := channelGroupPlatformKey{groupID: gid, platform: mappingPlatform}
-		for src, dst := range platformMapping {
-			if strings.HasSuffix(src, "*") {
-				prefix := strings.ToLower(strings.TrimSuffix(src, "*"))
-				cache.wildcardMappingByGP[gpKey] = append(cache.wildcardMappingByGP[gpKey], &wildcardMappingEntry{
-					prefix: prefix,
-					target: dst,
-				})
-			} else {
-				key := channelModelKey{groupID: gid, platform: mappingPlatform, model: strings.ToLower(src)}
-				cache.mappingByGroupModel[key] = dst
-			}
+	if platform != PlatformOpenAI {
+		return
+	}
+	platformMapping := ch.ModelMapping[platform]
+	gpKey := channelGroupPlatformKey{groupID: gid, platform: platform}
+	for src, dst := range platformMapping {
+		if strings.HasSuffix(src, "*") {
+			prefix := strings.ToLower(strings.TrimSuffix(src, "*"))
+			cache.wildcardMappingByGP[gpKey] = append(cache.wildcardMappingByGP[gpKey], &wildcardMappingEntry{
+				prefix: prefix,
+				target: dst,
+			})
+		} else {
+			key := channelModelKey{groupID: gid, platform: platform, model: strings.ToLower(src)}
+			cache.mappingByGroupModel[key] = dst
 		}
 	}
 }
@@ -344,8 +331,11 @@ func populateChannelCache(channels []Channel, groupPlatforms map[int64]string) *
 		ch := &channels[i]
 		cache.byID[ch.ID] = ch
 		for _, gid := range ch.GroupIDs {
-			cache.channelByGroupID[gid] = ch
 			platform := groupPlatforms[gid]
+			if platform != PlatformOpenAI {
+				continue
+			}
+			cache.channelByGroupID[gid] = ch
 			expandPricingToCache(cache, ch, gid, platform)
 			expandMappingToCache(cache, ch, gid, platform)
 		}
@@ -356,38 +346,8 @@ func populateChannelCache(channels []Channel, groupPlatforms map[int64]string) *
 
 // invalidateCache 使缓存失效，让下次读取时自然重建
 
-// isPlatformPricingMatch 判断定价条目的平台是否匹配分组平台。
-// Concrete platforms stay isolated; composite groups may carry concrete-provider
-// pricing rows that are selected by the request's resolved target platform.
 func isPlatformPricingMatch(groupPlatform, pricingPlatform string) bool {
-	if groupPlatform == PlatformComposite {
-		return isConcreteRequestPlatform(pricingPlatform)
-	}
-	return groupPlatform == pricingPlatform
-}
-
-// matchingPlatforms 返回分组平台对应的可匹配平台列表。
-// Concrete platforms return themselves; composite is a configuration-time
-// fallback used before a request target has been resolved.
-func matchingPlatforms(groupPlatform string) []string {
-	if groupPlatform == PlatformComposite {
-		return domain.CompositePrecedencePlatformIDs()
-	}
-	return []string{groupPlatform}
-}
-
-func channelLookupPlatform(ctx context.Context, groupPlatform string) string {
-	if ctx != nil {
-		if forcePlatform, ok := ctx.Value(ctxkey.ForcePlatform).(string); ok && strings.TrimSpace(forcePlatform) != "" {
-			return strings.TrimSpace(forcePlatform)
-		}
-		if groupPlatform == PlatformComposite {
-			if platform, ok := ResolvedTargetPlatformFromContext(ctx); ok {
-				return platform
-			}
-		}
-	}
-	return groupPlatform
+	return groupPlatform == PlatformOpenAI && pricingPlatform == PlatformOpenAI
 }
 
 // InvalidateCache 失效并重建渠道缓存。
@@ -462,36 +422,19 @@ func (c *channelCache) matchWildcardMapping(groupID int64, platform, modelLower 
 // 各平台严格独立，只在本平台内查找（先精确匹配，再通配符）。
 func lookupPricingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string) *ChannelModelPricing {
 	modelLower = normalizeChannelPricingModelName(modelLower)
-	for _, p := range matchingPlatforms(groupPlatform) {
-		key := channelModelKey{groupID: groupID, platform: p, model: modelLower}
-		if pricing, ok := cache.pricingByGroupModel[key]; ok {
-			return pricing
-		}
+	key := channelModelKey{groupID: groupID, platform: groupPlatform, model: modelLower}
+	if pricing, ok := cache.pricingByGroupModel[key]; ok {
+		return pricing
 	}
-	// 精确查找全部失败，依次尝试通配符匹配
-	for _, p := range matchingPlatforms(groupPlatform) {
-		if pricing := cache.matchWildcard(groupID, p, modelLower); pricing != nil {
-			return pricing
-		}
-	}
-	return nil
+	return cache.matchWildcard(groupID, groupPlatform, modelLower)
 }
 
-// lookupMappingAcrossPlatforms 在分组平台内查找模型映射。
-// 逻辑与 lookupPricingAcrossPlatforms 相同：先精确查找，再通配符。
 func lookupMappingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string) string {
-	for _, p := range matchingPlatforms(groupPlatform) {
-		key := channelModelKey{groupID: groupID, platform: p, model: modelLower}
-		if mapped, ok := cache.mappingByGroupModel[key]; ok {
-			return mapped
-		}
+	key := channelModelKey{groupID: groupID, platform: groupPlatform, model: modelLower}
+	if mapped, ok := cache.mappingByGroupModel[key]; ok {
+		return mapped
 	}
-	for _, p := range matchingPlatforms(groupPlatform) {
-		if mapped := cache.matchWildcardMapping(groupID, p, modelLower); mapped != "" {
-			return mapped
-		}
-	}
-	return ""
+	return cache.matchWildcardMapping(groupID, groupPlatform, modelLower)
 }
 
 // GetChannelForGroup 获取分组关联的渠道（热路径 O(1)）
@@ -578,7 +521,7 @@ func (s *ChannelService) lookupGroupChannel(ctx context.Context, groupID int64) 
 	return &channelLookup{
 		cache:    cache,
 		channel:  ch,
-		platform: channelLookupPlatform(ctx, cache.groupPlatform[groupID]),
+		platform: cache.groupPlatform[groupID],
 	}, nil
 }
 
@@ -646,7 +589,6 @@ func (s *ChannelService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 }
 
 // resolveMapping 基于已查找的渠道信息解析模型映射。
-// antigravity 分组依次尝试所有匹配平台，确保跨平台同名映射各自独立。
 func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappingResult {
 	return resolveMappingForPlatform(lk, groupID, lk.platform, model)
 }
@@ -671,7 +613,7 @@ func resolveMappingForPlatform(lk *channelLookup, groupID int64, platform, model
 
 // checkRestricted 基于已查找的渠道信息检查模型是否被限制。
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
-// （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
+// （精确名 → OpenAI 已知别名），避免基础名渠道价能计费却被模型限制误拦截。
 func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
 	return checkRestrictedForPlatform(lk, groupID, lk.platform, model)
 }
@@ -680,17 +622,8 @@ func checkRestrictedForPlatform(lk *channelLookup, groupID int64, platform, mode
 	if !lk.channel.RestrictModels {
 		return false
 	}
-	modelLower := strings.ToLower(strings.TrimSpace(model))
-	if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, modelLower) != nil {
-		return false
-	}
-	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, strings.ToLower(normalized)) != nil {
-			return false
-		}
-	}
-	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, strings.ToLower(stripped)) != nil {
+	for _, name := range pricingModelNames(model) {
+		if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, name) != nil {
 			return false
 		}
 	}
@@ -739,6 +672,11 @@ func validateChannelConfig(pricing []ChannelModelPricing, mapping map[string]map
 // validatePricingEntries 校验定价条目（冲突检测 + 区间校验 + 计费模式校验），
 // 同时用于主渠道定价和 account_stats_pricing_rules 的内部定价。
 func validatePricingEntries(pricing []ChannelModelPricing) error {
+	for _, p := range pricing {
+		if p.Platform != PlatformOpenAI {
+			return infraerrors.BadRequest("INVALID_PLATFORM", "Channel pricing requires the OpenAI platform")
+		}
+	}
 	if err := validateNoConflictingModels(pricing); err != nil {
 		return err
 	}
@@ -809,7 +747,7 @@ func validateAccountStatsPricingRules(rules []AccountStatsPricingRule) error {
 	return nil
 }
 
-// validatePricingBillingMode 校验计费模式配置：按次/图片模式必须配价格或区间，所有价格字段不能为负，区间至少有一个价格字段。
+// validatePricingBillingMode 校验计费模式配置：按次模式必须配价格或区间，所有价格字段不能为负，区间至少有一个价格字段。
 func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 	for _, p := range pricing {
 		if err := checkBillingModeRequirements(p); err != nil {
@@ -826,11 +764,14 @@ func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 }
 
 func checkBillingModeRequirements(p ChannelModelPricing) error {
-	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
+	if !p.BillingMode.IsValid() {
+		return infraerrors.BadRequest("INVALID_BILLING_MODE", "Billing mode must be token or per_request")
+	}
+	if p.BillingMode == BillingModePerRequest {
 		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
 			return infraerrors.BadRequest(
 				"BILLING_MODE_MISSING_PRICE",
-				"per-request price or intervals required for per_request/image billing mode",
+				"per-request price or intervals required for per_request billing mode",
 			)
 		}
 	}
@@ -874,6 +815,9 @@ func checkPricesNotNegative(p ChannelModelPricing) error {
 
 func checkIntervalsHavePrices(p ChannelModelPricing) error {
 	for _, iv := range p.Intervals {
+		if p.BillingMode == BillingModePerRequest && iv.PerRequestPrice == nil {
+			return infraerrors.BadRequest("INTERVAL_MISSING_PRICE", "per_request interval requires a per-request price")
+		}
 		if iv.InputPrice == nil && iv.OutputPrice == nil &&
 			iv.CacheWritePrice == nil && iv.CacheWrite1hPrice == nil && iv.CacheWrite12hPrice == nil && iv.CacheReadPrice == nil &&
 			iv.PerRequestPrice == nil && iv.InputMultiplier == nil &&
@@ -1034,7 +978,7 @@ func (s *ChannelService) applyUpdateInput(ctx context.Context, channel *Channel,
 		channel.BillingModelSource = input.BillingModelSource
 	}
 	if input.FeaturesConfig != nil {
-		channel.FeaturesConfig = mergeWebSearchEmulationDimensions(channel.FeaturesConfig, input.FeaturesConfig)
+		channel.FeaturesConfig = input.FeaturesConfig
 	}
 	if input.ApplyPricingToAccountStats != nil {
 		channel.ApplyPricingToAccountStats = *input.ApplyPricingToAccountStats
@@ -1045,70 +989,18 @@ func (s *ChannelService) applyUpdateInput(ctx context.Context, channel *Channel,
 	return nil
 }
 
-// checkGroupConflicts 检查待关联的分组是否已属于其他渠道。
-// channelID 为当前渠道 ID（Create 时传 0）。
-// mergeWebSearchEmulationDimensions keeps the per-platform dimensions of
-// features_config.web_search_emulation across channel updates.
-//
-// Why: the key is a map keyed by platform ("anthropic", "openai", ...), but
-// UpdateChannel replaces features_config as a whole block. A client that only
-// knows about a subset of platforms (the admin UI used to submit the anthropic
-// dimension only) therefore erased every other platform's setting on each save —
-// silently disabling web search emulation for openai/command_code/... channels.
-//
-// Rules:
-//   - key present in the request: request dimensions win, missing dimensions are
-//     inherited from the current value;
-//   - key absent from the request: the whole key is inherited, so clients that do
-//     not know the feature cannot wipe it;
-//   - explicit empty object {} or null: treated as "clear" and replaces the value.
-//
-// Other features_config keys keep the historical whole-block replacement
-// semantics. No generic deep merge is performed: nested objects are replaced as
-// a unit so deleting a dimension stays expressible.
-func mergeWebSearchEmulationDimensions(existing, incoming map[string]any) map[string]any {
-	if incoming == nil {
-		return nil
-	}
-	current, _ := existing[featureKeyWebSearchEmulation].(map[string]any)
-	rawIncoming, present := incoming[featureKeyWebSearchEmulation]
-	incomingDims, incomingIsMap := rawIncoming.(map[string]any)
-
-	if !present && len(current) > 0 {
-		return withWebSearchEmulationKey(incoming, current)
-	}
-	if !incomingIsMap || len(current) == 0 || len(incomingDims) == 0 {
-		return incoming
-	}
-
-	merged := make(map[string]any, len(incomingDims)+len(current))
-	for platform, value := range current {
-		merged[platform] = value
-	}
-	for platform, value := range incomingDims {
-		merged[platform] = value
-	}
-	return withWebSearchEmulationKey(incoming, merged)
-}
-
-// withWebSearchEmulationKey returns a copy of incoming whose
-// web_search_emulation key points at a copy of value.
-func withWebSearchEmulationKey(incoming, value map[string]any) map[string]any {
-	out := make(map[string]any, len(incoming)+1)
-	for key, item := range incoming {
-		out[key] = item
-	}
-	copied := make(map[string]any, len(value))
-	for platform, item := range value {
-		copied[platform] = item
-	}
-	out[featureKeyWebSearchEmulation] = copied
-	return out
-}
-
 func (s *ChannelService) checkGroupConflicts(ctx context.Context, channelID int64, groupIDs []int64) error {
 	if len(groupIDs) == 0 {
 		return nil
+	}
+	platforms, err := s.repo.GetGroupPlatforms(ctx, groupIDs)
+	if err != nil {
+		return fmt.Errorf("check channel groups: %w", err)
+	}
+	for _, id := range groupIDs {
+		if platforms[id] != PlatformOpenAI {
+			return ErrGroupNotFound
+		}
 	}
 	conflicting, err := s.repo.GetGroupsInOtherChannels(ctx, channelID, groupIDs)
 	if err != nil {
@@ -1180,7 +1072,7 @@ func (s *ChannelService) List(ctx context.Context, params pagination.PaginationP
 
 // modelEntry 表示一个模型模式条目（用于冲突检测）
 type modelEntry struct {
-	pattern  string // 原始模式（如 "claude-*" 或 "claude-opus-4"）
+	pattern  string // 原始模式（如 "gpt-*" 或 "gpt-5.4"）
 	prefix   string // lowercase 前缀（通配符去掉 *，精确名保持原样）
 	wildcard bool
 }
@@ -1210,7 +1102,6 @@ func toModelEntry(pattern string) modelEntry {
 // toPricingModelEntry 将模型名转换为 modelEntry（用于模型定价的冲突检测）。
 //
 // 与 toModelEntry 的区别：定价缓存的键走 normalizeChannelPricingModelName
-// （额外做 TrimSpace，并把 claude-* 的 "." 换成 "-"），冲突检测必须用同一套归一化，
 // 否则两个校验时看着不同、写进缓存后键相同的定价会互相静默覆盖。
 func toPricingModelEntry(pattern string) modelEntry {
 	// 先剥通配符再归一化，与 expandPricingToCache 的处理顺序保持一致
@@ -1242,6 +1133,9 @@ func validateNoConflictingModels(pricingList []ChannelModelPricing) error {
 // validateNoConflictingMappings 检查模型映射中是否有冲突的源模式
 func validateNoConflictingMappings(mapping map[string]map[string]string) error {
 	for platform, platformMapping := range mapping {
+		if platform != PlatformOpenAI {
+			return infraerrors.BadRequest("INVALID_PLATFORM", "Channel mappings require the OpenAI platform")
+		}
 		entries := make([]modelEntry, 0, len(platformMapping))
 		for src := range platformMapping {
 			entries = append(entries, toModelEntry(src))

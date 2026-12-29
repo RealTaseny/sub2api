@@ -32,20 +32,11 @@ func (r *keyBillingUserGroupRateRepo) GetByUserAndGroup(_ context.Context, userI
 	return r.rate, r.err
 }
 
-func newKeyBillingHandler(repo service.UserGroupRateRepository) *GatewayHandler {
-	return &GatewayHandler{
-		gatewayService:       newKeyBillingGatewayService(repo),
-		openAIGatewayService: newKeyBillingOpenAIGatewayService(repo),
+func newKeyBillingHandler(repo service.UserGroupRateRepository) *OpenAIGatewayHandler {
+	return &OpenAIGatewayHandler{
+		gatewayService: newKeyBillingOpenAIGatewayService(repo),
 	}
 }
-
-func newKeyBillingGatewayService(repo service.UserGroupRateRepository) *service.GatewayService {
-	return service.NewGatewayService(
-		nil, nil, nil, nil, nil, nil, repo, nil, nil, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-	)
-}
-
 func newKeyBillingOpenAIGatewayService(repo service.UserGroupRateRepository) *service.OpenAIGatewayService {
 	return service.NewOpenAIGatewayService(
 		nil, nil, nil, nil, nil, repo, nil, nil, nil, nil, nil,
@@ -231,7 +222,7 @@ func TestGatewayHandlerKeyBillingInfoErrorsAreSafe(t *testing.T) {
 			GroupID: &groupID,
 			Group:   &service.Group{ID: groupID, RateMultiplier: 1},
 		})
-		(&GatewayHandler{}).KeyBillingInfo(c)
+		(&OpenAIGatewayHandler{}).KeyBillingInfo(c)
 		require.Equal(t, http.StatusInternalServerError, w.Code)
 	})
 
@@ -252,60 +243,35 @@ func TestGatewayHandlerKeyBillingInfoErrorsAreSafe(t *testing.T) {
 }
 
 func TestGatewayHandlerKeyBillingInfoSharesBillingResolverCacheByPlatform(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		platform string
-		openAI   bool
-	}{
-		{name: "anthropic", platform: service.PlatformAnthropic},
-		{name: "openai", platform: service.PlatformOpenAI, openAI: true},
-		{name: "grok", platform: service.PlatformGrok, openAI: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			groupID := int64(7)
-			oldRate, newRate := 0.5, 1.8
-			repo := &keyBillingUserGroupRateRepo{rate: &oldRate}
-			gatewayService := newKeyBillingGatewayService(repo)
-			openAIGatewayService := newKeyBillingOpenAIGatewayService(repo)
-			h := &GatewayHandler{
-				gatewayService:       gatewayService,
-				openAIGatewayService: openAIGatewayService,
-			}
-			apiKey := &service.APIKey{
-				UserID:  11,
-				GroupID: &groupID,
-				Group: &service.Group{
-					ID:             groupID,
-					Platform:       tc.platform,
-					RateMultiplier: 0.75,
-				},
-			}
-
-			if tc.openAI {
-				require.Equal(t, oldRate, openAIGatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier))
-			} else {
-				require.Equal(t, oldRate, gatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier))
-			}
-			repo.rate = &newRate
-
-			for range 2 {
-				c, w := newKeyBillingContext(apiKey)
-				h.KeyBillingInfo(c)
-				require.Equal(t, http.StatusOK, w.Code)
-				var got keyBillingInfoResponse
-				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
-				require.Equal(t, oldRate, got.ResolvedRateMultiplier)
-				require.Equal(t, oldRate, got.EffectiveRateMultiplier)
-			}
-
-			var billedRate float64
-			if tc.openAI {
-				billedRate = openAIGatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier)
-			} else {
-				billedRate = gatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier)
-			}
-			require.Equal(t, oldRate, billedRate)
-			require.Equal(t, 1, repo.lookupCalls)
-		})
+	groupID := int64(7)
+	oldRate, newRate := 0.5, 1.8
+	repo := &keyBillingUserGroupRateRepo{rate: &oldRate}
+	gatewayService := newKeyBillingOpenAIGatewayService(repo)
+	h := &OpenAIGatewayHandler{gatewayService: gatewayService}
+	apiKey := &service.APIKey{
+		UserID:  11,
+		GroupID: &groupID,
+		Group: &service.Group{
+			ID:             groupID,
+			Platform:       service.PlatformOpenAI,
+			RateMultiplier: 0.75,
+		},
 	}
+
+	require.Equal(t, oldRate, gatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier))
+	repo.rate = &newRate
+
+	for range 2 {
+		c, w := newKeyBillingContext(apiKey)
+		h.KeyBillingInfo(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		var got keyBillingInfoResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		require.Equal(t, oldRate, got.ResolvedRateMultiplier)
+		require.Equal(t, oldRate, got.EffectiveRateMultiplier)
+	}
+
+	billedRate := gatewayService.ResolveUserGroupRateMultiplier(context.Background(), apiKey.UserID, groupID, apiKey.Group.RateMultiplier)
+	require.Equal(t, oldRate, billedRate)
+	require.Equal(t, 1, repo.lookupCalls)
 }

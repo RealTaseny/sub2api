@@ -17,11 +17,11 @@ func TestAdminService_CreateGroup_NormalizesI18n(t *testing.T) {
 	svc := &adminServiceImpl{groupRepo: repo}
 
 	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
-		Name:           "Claude Code - 标准",
-		Platform:       PlatformAnthropic,
+		Name:           "GPT Code - 标准",
+		Platform:       PlatformOpenAI,
 		RateMultiplier: 1.0,
 		I18n: GroupI18n{
-			"en": {Name: " Claude Code - Standard ", Description: "Pro + Max pool"},
+			"en": {Name: " GPT Code - Standard ", Description: "Pro + Max pool"},
 			"zh": {},
 		},
 	})
@@ -29,7 +29,7 @@ func TestAdminService_CreateGroup_NormalizesI18n(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, repo.created)
 	require.Equal(t, GroupI18n{
-		"en": {Name: "Claude Code - Standard", Description: "Pro + Max pool"},
+		"en": {Name: "GPT Code - Standard", Description: "Pro + Max pool"},
 	}, repo.created.I18n)
 }
 
@@ -39,7 +39,7 @@ func TestAdminService_CreateGroup_RejectsInvalidI18nLocale(t *testing.T) {
 
 	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
 		Name:           "g",
-		Platform:       PlatformAnthropic,
+		Platform:       PlatformOpenAI,
 		RateMultiplier: 1.0,
 		I18n:           GroupI18n{"en_US": {Name: "x"}},
 	})
@@ -57,7 +57,7 @@ func TestAdminService_CreateGroup_RejectsCaseCollidingI18nLocales(t *testing.T) 
 
 	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
 		Name:           "默认",
-		Platform:       PlatformAnthropic,
+		Platform:       PlatformOpenAI,
 		RateMultiplier: 1.0,
 		I18n:           GroupI18n{"en": {Name: "English A"}, "EN": {Name: "English B"}},
 	})
@@ -72,7 +72,7 @@ func TestAdminService_CreateGroup_RejectsCaseCollidingI18nLocales(t *testing.T) 
 func TestAdminService_UpdateGroup_I18n(t *testing.T) {
 	newExisting := func() *Group {
 		return &Group{
-			ID: 1, Name: "标准", Platform: PlatformAnthropic, Status: StatusActive, RateMultiplier: 1,
+			ID: 1, Name: "标准", Platform: PlatformOpenAI, Status: StatusActive, RateMultiplier: 1,
 			I18n: GroupI18n{"en": {Name: "Standard"}},
 		}
 	}
@@ -140,7 +140,7 @@ func TestAdminService_UpdateGroup_I18n(t *testing.T) {
 
 func TestCloneGroupForDuplicate_DropsNameTranslations(t *testing.T) {
 	source := &Group{
-		ID: 7, Name: "标准", Platform: PlatformAnthropic,
+		ID: 7, Name: "标准", Platform: PlatformOpenAI,
 		I18n: GroupI18n{"en": {Name: "Standard", Description: "Pro + Max pool"}},
 	}
 

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -20,7 +18,6 @@ func TestRequestMaxOutputTokens(t *testing.T) {
 	require.Equal(t, 1024, requestMaxOutputTokens([]byte(`{"max_tokens":1024}`)))
 	require.Equal(t, 2048, requestMaxOutputTokens([]byte(`{"max_completion_tokens":2048}`)))
 	require.Equal(t, 4096, requestMaxOutputTokens([]byte(`{"max_output_tokens":4096}`)))
-	require.Equal(t, 512, requestMaxOutputTokens([]byte(`{"generationConfig":{"maxOutputTokens":512}}`)))
 	require.Equal(t, 0, requestMaxOutputTokens([]byte(`{"max_tokens":"x"}`)))
 	require.Equal(t, 0, requestMaxOutputTokens([]byte(`{}`)))
 }
@@ -161,44 +158,4 @@ func TestWrapUsageRecordTaskContext_HandsReservationToBillingTask(t *testing.T) 
 	require.Equal(t, 1, cache.count())
 	abandon2()
 	require.Equal(t, 0, cache.count())
-}
-
-// 新接入的端点（独立 web_search）：在途预留超过余额时拒绝，且不残留预留。
-func TestWebSearch_RejectsWhenInflightExceedsBalance(t *testing.T) {
-	cache := newHandlerInflightCache(1.5)
-	cfg := &config.Config{}
-	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
-	billingCache := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
-	t.Cleanup(billingCache.Stop)
-	billing := service.NewBillingService(cfg, nil)
-	gw := service.NewGatewayService(
-		nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, billing, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, service.NewModelPricingResolver(nil, billing), nil, nil, nil,
-	)
-	h := &GatewayHandler{gatewayService: gw, billingCacheService: billingCache}
-
-	groupID := int64(3)
-	perK := 1000.0 // $1 per search
-	apiKey := &service.APIKey{
-		ID: 9, User: &service.User{ID: 42, Balance: 1.5}, GroupID: &groupID,
-		Group: &service.Group{ID: groupID, Platform: service.PlatformGrok, RateMultiplier: 1, SearchPricePer1k: &perK},
-	}
-
-	// Another in-flight request of this user already holds $1.
-	held, err := billingCache.ReserveInflight(context.Background(), apiKey.User, apiKey.Group, nil, 1.0)
-	require.NoError(t, err)
-	defer held.HandlerDone()
-
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/web_search", bytes.NewBufferString(`{"query":"sub2api"}`))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Set(string(middleware2.ContextKeyAPIKey), apiKey)
-
-	h.WebSearch(c)
-
-	require.NotEqual(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Body.String(), "balance")
-	require.Equal(t, 1, cache.count(), "rejected request must not leave a reservation behind")
 }

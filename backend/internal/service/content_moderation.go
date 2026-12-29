@@ -52,12 +52,8 @@ const (
 	ContentModerationModelFilterInclude = "include"
 	ContentModerationModelFilterExclude = "exclude"
 
-	ContentModerationProtocolAnthropicMessages = "anthropic_messages"
-	ContentModerationProtocolOpenAIResponses   = "openai_responses"
-	ContentModerationProtocolOpenAIChat        = "openai_chat_completions"
-	ContentModerationProtocolGemini            = "gemini"
-	ContentModerationProtocolOpenAIImages      = "openai_images"
-	ContentModerationProtocolTypeSafeSystemOne = "typesafe_systemone"
+	ContentModerationProtocolOpenAIResponses = "openai_responses"
+	ContentModerationProtocolOpenAIChat      = "openai_chat_completions"
 
 	defaultContentModerationBaseURL   = "https://api.openai.com"
 	defaultContentModerationModel     = "omni-moderation-latest"
@@ -142,12 +138,11 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Engine   string                         `json:"engine,omitempty"`
-	TypeSafe *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled  bool                           `json:"enabled"`
-	Mode     string                         `json:"mode"`
-	BaseURL  string                         `json:"base_url"`
-	Model    string                         `json:"model"`
+	Engine  string `json:"engine,omitempty"`
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	BaseURL string `json:"base_url"`
+	Model   string `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -1214,7 +1209,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		}
 		if cfg.RecordNonHits {
 			log := s.buildLog(input, cfg, ContentModerationActionError, false, "", 0, nil, content.ExcerptText(), &latency, queueDelay, err.Error())
-			log.EngineMeta = moderationAttemptMeta(cfg, content)
+			log.EngineMeta = &ContentModerationEngineMeta{Engine: moderationEngine(cfg.Engine)}
 			_ = s.repo.CreateLog(ctx, log)
 		}
 		return allow
@@ -2059,9 +2054,7 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 }
 
 func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
-	if cfg.Engine == ContentModerationEngineTypeSafe {
-		return s.callTypeSafeModeration(ctx, cfg, apiKey, input, httpStatus)
-	}
+
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	endpoint, err := url.JoinPath(base, "/v1/moderations")
 	if err != nil {
@@ -2478,9 +2471,7 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 		return nil
 	}
 	clone := *cfg
-	if cfg.TypeSafe != nil {
-		clone.TypeSafe = cfg.engineProfile(ContentModerationEngineTypeSafe)
-	}
+
 	clone.ProxyID = cloneInt64Ptr(cfg.ProxyID)
 	clone.APIKeys = append([]string(nil), cfg.APIKeys...)
 	clone.GroupIDs = append([]int64(nil), cfg.GroupIDs...)
@@ -3521,3 +3512,5 @@ func (s *ContentModerationService) sendCyberPolicyEmail(ctx context.Context, log
 	subject := fmt.Sprintf("[%s] 网络安全策略拦截 / Cyber Policy Notice", sanitizeEmailHeader(siteName))
 	return s.emailService.SendEmail(ctx, log.UserEmail, subject, buildCyberPolicyNoticeEmailBody(siteName, log))
 }
+
+const maxModerationCategoryRunes = 64

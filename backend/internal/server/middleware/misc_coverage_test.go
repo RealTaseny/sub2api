@@ -72,28 +72,6 @@ func TestRequestBodyLimit_LimitsBody(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 }
 
-func TestForcePlatform_SetsContextAndGinValue(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	r := gin.New()
-	r.Use(ForcePlatform("anthropic"))
-	r.GET("/t", func(c *gin.Context) {
-		require.True(t, HasForcePlatform(c))
-		v, ok := GetForcePlatformFromContext(c)
-		require.True(t, ok)
-		require.Equal(t, "anthropic", v)
-
-		ctxV := c.Request.Context().Value(ctxkey.ForcePlatform)
-		require.Equal(t, "anthropic", ctxV)
-		c.Status(http.StatusOK)
-	})
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/t", nil)
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-}
-
 func TestAuthSubjectHelpers_RoundTrip(t *testing.T) {
 	c := &gin.Context{}
 	c.Set(string(ContextKeyUser), AuthSubject{UserID: 1, Concurrency: 2})

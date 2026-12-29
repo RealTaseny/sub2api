@@ -39,12 +39,12 @@ func TestLoggerIngressRejectSamplingIsBoundedAndSummarySkipsOpsSink(t *testing.T
 	sink := initMiddlewareTestLogger(t)
 	router := gin.New()
 	router.Use(Logger())
-	router.GET("/v1/messages", func(c *gin.Context) {
+	router.GET("/v1/models", func(c *gin.Context) {
 		MarkIngressRejected(c, IngressRejectInvalidAPIKey)
 		c.Status(http.StatusUnauthorized)
 	})
 	for i := 0; i < 20; i++ {
-		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/messages", nil))
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 	}
 	var accessEvents, summaries int
 	for _, event := range sink.list() {

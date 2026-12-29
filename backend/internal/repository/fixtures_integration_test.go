@@ -8,7 +8,6 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
-	dbaccount "github.com/Wei-Shaw/sub2api/ent/account"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -74,7 +73,7 @@ func mustCreateGroup(t *testing.T, client *dbent.Client, g *service.Group) *serv
 	ctx := context.Background()
 
 	if g.Platform == "" {
-		g.Platform = service.PlatformAnthropic
+		g.Platform = service.PlatformOpenAI
 	}
 	if g.Status == "" {
 		g.Status = service.StatusActive
@@ -94,11 +93,9 @@ func mustCreateGroup(t *testing.T, client *dbent.Client, g *service.Group) *serv
 		SetForceOpenaiUltrafast(g.ForceOpenAIUltrafast).
 		SetFreeOpenaiFast(g.FreeOpenAIFast).
 		SetModelAllowlist(service.DomainGroupModelAllowlist(g.ModelAllowlist)).
-		SetCodexModelsManifestConfig(g.CodexModelsManifestConfig).
 		SetProfitControlEnabled(g.ProfitControlEnabled).
 		SetProfitMinMargin(g.ProfitMinMargin).
-		SetProfitSafetyBuffer(g.ProfitSafetyBuffer).
-		SetRequirePrivacySet(g.RequirePrivacySet)
+		SetProfitSafetyBuffer(g.ProfitSafetyBuffer)
 	if g.Description != "" {
 		create.SetDescription(g.Description)
 	}
@@ -177,7 +174,7 @@ func mustCreateAccount(t *testing.T, client *dbent.Client, a *service.Account) *
 	ctx := context.Background()
 
 	if a.Platform == "" {
-		a.Platform = service.PlatformAnthropic
+		a.Platform = service.PlatformOpenAI
 	}
 	if a.Type == "" {
 		a.Type = service.AccountTypeOAuth
@@ -196,6 +193,9 @@ func mustCreateAccount(t *testing.T, client *dbent.Client, a *service.Account) *
 	}
 	if a.Credentials == nil {
 		a.Credentials = map[string]any{}
+	}
+	if _, ok := a.Credentials["siwc_state"]; !ok && a.Platform == service.PlatformOpenAI && a.Type == service.AccountTypeOAuth {
+		a.Credentials["siwc_state"] = "ready"
 	}
 	if a.Extra == nil {
 		a.Extra = map[string]any{}
@@ -245,9 +245,6 @@ func mustCreateAccount(t *testing.T, client *dbent.Client, a *service.Account) *
 	}
 	if a.ParentAccountID != nil {
 		create.SetParentAccountID(*a.ParentAccountID)
-	}
-	if a.QuotaDimension != "" {
-		create.SetQuotaDimension(dbaccount.QuotaDimension(a.QuotaDimension))
 	}
 
 	created, err := create.Save(ctx)
@@ -331,48 +328,6 @@ func mustCreateApiKey(t *testing.T, client *dbent.Client, k *service.APIKey) *se
 	k.CreatedAt = created.CreatedAt
 	k.UpdatedAt = created.UpdatedAt
 	return k
-}
-
-func mustCreateRedeemCode(t *testing.T, client *dbent.Client, c *service.RedeemCode) *service.RedeemCode {
-	t.Helper()
-	ctx := context.Background()
-
-	if c.Status == "" {
-		c.Status = service.StatusUnused
-	}
-	if c.Type == "" {
-		c.Type = service.RedeemTypeBalance
-	}
-	if c.Code == "" {
-		c.Code = "rc-" + time.Now().Format("150405.000000")
-	}
-
-	create := client.RedeemCode.Create().
-		SetCode(c.Code).
-		SetType(c.Type).
-		SetValue(c.Value).
-		SetStatus(c.Status).
-		SetNotes(c.Notes).
-		SetValidityDays(c.ValidityDays)
-	if c.UsedBy != nil {
-		create.SetUsedBy(*c.UsedBy)
-	}
-	if c.UsedAt != nil {
-		create.SetUsedAt(*c.UsedAt)
-	}
-	if c.GroupID != nil {
-		create.SetGroupID(*c.GroupID)
-	}
-	if !c.CreatedAt.IsZero() {
-		create.SetCreatedAt(c.CreatedAt)
-	}
-
-	created, err := create.Save(ctx)
-	require.NoError(t, err, "create redeem code")
-
-	c.ID = created.ID
-	c.CreatedAt = created.CreatedAt
-	return c
 }
 
 func mustCreateSubscription(t *testing.T, client *dbent.Client, s *service.UserSubscription) *service.UserSubscription {

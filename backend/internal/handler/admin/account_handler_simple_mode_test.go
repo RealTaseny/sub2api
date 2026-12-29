@@ -58,7 +58,7 @@ func (s *simpleModeAccountService) BulkUpdateAccounts(ctx context.Context, input
 func (s *simpleModeAccountService) ValidateAccountGroupBindings(_ context.Context, groupIDs []int64) error {
 	for _, id := range groupIDs {
 		for i := range s.groups {
-			if s.groups[i].ID == id && s.groups[i].Platform == service.PlatformComposite {
+			if s.groups[i].ID == id && s.groups[i].Platform == "composite" {
 				return infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups cannot be bound in simple mode")
 			}
 		}
@@ -68,10 +68,10 @@ func (s *simpleModeAccountService) ValidateAccountGroupBindings(_ context.Contex
 
 func TestAccountHandlerSimpleModeUsesMinimalGroupReferences(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	richGroup := &service.Group{ID: 7, Name: "basic", Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 9, IsExclusive: true, SubscriptionType: service.SubscriptionTypeSubscription, RPMLimit: 99}
-	historicalComposite := &service.Group{ID: 9, Name: "historical composite", Platform: service.PlatformComposite, Status: service.StatusActive}
+	richGroup := &service.Group{ID: 7, Name: "basic", Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: 9, IsExclusive: true, SubscriptionType: service.SubscriptionTypeSubscription, RPMLimit: 99}
+	historicalComposite := &service.Group{ID: 9, Name: "historical composite", Platform: "composite", Status: service.StatusActive}
 	account := service.Account{
-		ID: 3, Name: "account", Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Status: service.StatusActive,
+		ID: 3, Name: "account", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive,
 		GroupIDs: []int64{7, 9},
 		Groups:   []*service.Group{richGroup, historicalComposite},
 		AccountGroups: []service.AccountGroup{
@@ -81,7 +81,7 @@ func TestAccountHandlerSimpleModeUsesMinimalGroupReferences(t *testing.T) {
 	}
 	svc := &simpleModeAccountService{stubAdminService: newStubAdminService(), account: account}
 	svc.accounts = []service.Account{account}
-	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	h.cfg = &config.Config{RunMode: config.RunModeSimple}
 	r := gin.New()
 	r.GET("/accounts", h.List)
@@ -96,7 +96,7 @@ func TestAccountHandlerSimpleModeUsesMinimalGroupReferences(t *testing.T) {
 	}{
 		{http.MethodGet, "/accounts", ""},
 		{http.MethodGet, "/accounts/3", ""},
-		{http.MethodPost, "/accounts", `{"name":"account","platform":"anthropic","type":"apikey","credentials":{"key":"x"}}`},
+		{http.MethodPost, "/accounts", `{"name":"account","platform":"openai","type":"oauth","credentials":{"model_mapping":{"x":"gpt-6"}}}`},
 		{http.MethodPut, "/accounts/3", `{"name":"account"}`},
 	}
 	for _, tt := range tests {
@@ -136,16 +136,16 @@ func TestAccountHandlerSimpleModeUsesMinimalGroupReferences(t *testing.T) {
 }
 
 func TestAccountHandlerSimpleModeLitePreservesCompactShapeAndETag(t *testing.T) {
-	richGroup := &service.Group{ID: 7, Name: "basic", Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 9}
-	historicalComposite := &service.Group{ID: 9, Name: "historical composite", Platform: service.PlatformComposite, Status: service.StatusActive}
+	richGroup := &service.Group{ID: 7, Name: "basic", Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: 9}
+	historicalComposite := &service.Group{ID: 9, Name: "historical composite", Platform: "composite", Status: service.StatusActive}
 	account := service.Account{
-		ID: 3, Name: "account", Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Status: service.StatusActive,
+		ID: 3, Name: "account", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive,
 		GroupIDs: []int64{7, 9}, Groups: []*service.Group{richGroup, historicalComposite},
 		AccountGroups: []service.AccountGroup{{AccountID: 3, GroupID: 7, Group: richGroup}, {AccountID: 3, GroupID: 9, Group: historicalComposite}},
 	}
 	svc := &simpleModeAccountService{stubAdminService: newStubAdminService(), account: account}
 	svc.accounts = []service.Account{account}
-	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	h.cfg = &config.Config{RunMode: config.RunModeSimple}
 	r := gin.New()
 	r.GET("/accounts", h.List)
@@ -175,14 +175,14 @@ func TestAccountHandlerSimpleModeLitePreservesCompactShapeAndETag(t *testing.T) 
 func TestAccountHandlerSimpleModeRejectsCompositeGroupBindingsBeforeWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tt := range []struct{ name, method, path, body string }{
-		{"create", http.MethodPost, "/accounts", `{"name":"account","platform":"anthropic","type":"apikey","credentials":{"key":"x"},"group_ids":[9]}`},
+		{"create", http.MethodPost, "/accounts", `{"name":"account","platform":"openai","type":"oauth","credentials":{"model_mapping":{"x":"gpt-6"}},"group_ids":[9]}`},
 		{"update", http.MethodPut, "/accounts/3", `{"group_ids":[9]}`},
 		{"bulk", http.MethodPost, "/accounts/bulk-update", `{"account_ids":[3],"group_ids":[9]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := &simpleModeAccountService{stubAdminService: newStubAdminService()}
-			svc.groups = []service.Group{{ID: 7, Platform: service.PlatformAnthropic}, {ID: 9, Platform: service.PlatformComposite}}
-			h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			svc.groups = []service.Group{{ID: 7, Platform: service.PlatformOpenAI}, {ID: 9, Platform: "composite"}}
+			h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			h.cfg = &config.Config{RunMode: config.RunModeSimple}
 			r := gin.New()
 			r.POST("/accounts", h.Create)
@@ -202,37 +202,22 @@ func TestAccountHandlerSimpleModeRejectsCompositeGroupBindingsBeforeWrites(t *te
 
 func TestAccountHandlerSimpleModePreservesBasicGroupBinding(t *testing.T) {
 	svc := &simpleModeAccountService{stubAdminService: newStubAdminService(), account: service.Account{ID: 3}}
-	svc.groups = []service.Group{{ID: 7, Platform: service.PlatformAnthropic}}
-	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc.groups = []service.Group{{ID: 7, Platform: service.PlatformOpenAI}}
+	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	h.cfg = &config.Config{RunMode: config.RunModeSimple}
 	r := gin.New()
 	r.POST("/accounts", h.Create)
 	res := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/accounts", bytes.NewBufferString(`{"name":"account","platform":"anthropic","type":"apikey","credentials":{"key":"x"},"group_ids":[7]}`))
+	req := httptest.NewRequest(http.MethodPost, "/accounts", bytes.NewBufferString(`{"name":"account","platform":"openai","type":"oauth","credentials":{"model_mapping":{"x":"gpt-6"}},"group_ids":[7]}`))
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(res, req)
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 	require.Equal(t, 1, svc.createCalls)
 }
 
-func TestAccountHandlerSimpleModeBatchPrevalidatesAllGroupsAtomically(t *testing.T) {
-	svc := &simpleModeAccountService{stubAdminService: newStubAdminService()}
-	svc.groups = []service.Group{{ID: 7, Platform: service.PlatformAnthropic}, {ID: 9, Platform: service.PlatformComposite}}
-	h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	h.cfg = &config.Config{RunMode: config.RunModeSimple}
-	r := gin.New()
-	r.POST("/accounts/batch", h.BatchCreate)
-	res := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/accounts/batch", bytes.NewBufferString(`{"accounts":[{"name":"first","platform":"anthropic","type":"apikey","credentials":{"key":"x"},"group_ids":[7]},{"name":"second","platform":"anthropic","type":"apikey","credentials":{"key":"y"},"group_ids":[9]}]}`))
-	req.Header.Set("Content-Type", "application/json")
-	r.ServeHTTP(res, req)
-	require.Equal(t, http.StatusBadRequest, res.Code, res.Body.String())
-	require.Zero(t, svc.createCalls)
-}
-
 func TestAccountHandlerAdvancedModeKeepsFullGroupReferences(t *testing.T) {
 	group := &service.Group{ID: 7, Name: "advanced", RateMultiplier: 9, SubscriptionType: service.SubscriptionTypeSubscription}
-	h := NewAccountHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := NewAccountHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	raw, err := json.Marshal(h.buildAccountResponseWithRuntime(context.Background(), &service.Account{Groups: []*service.Group{group}}))
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"rate_multiplier":9`)

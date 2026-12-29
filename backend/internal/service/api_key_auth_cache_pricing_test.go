@@ -16,10 +16,10 @@ func TestAPIKeyAuthSnapshotGroupPricingRoundtrip(t *testing.T) {
 		ID: 82, UserID: 40, GroupID: &groupID, Key: "sk-pricing-roundtrip", Status: StatusActive,
 		User: &User{ID: 40, Status: StatusActive},
 		Group: &Group{
-			ID: groupID, Name: "pricing-roundtrip", Platform: PlatformAnthropic, Status: StatusActive,
+			ID: groupID, Name: "pricing-roundtrip", Platform: PlatformOpenAI, Status: StatusActive,
 			LongContextPricingEnabled: true,
 			ModelPricing: []ChannelModelPricing{{
-				Models: []string{"claude-sonnet-*"}, BillingMode: BillingModeToken,
+				Models: []string{"gpt-*"}, BillingMode: BillingModeToken,
 				InputPrice: &inputPrice, OutputPrice: &outputPrice,
 			}},
 		},
@@ -38,11 +38,11 @@ func TestAPIKeyAuthSnapshotGroupPricingRoundtrip(t *testing.T) {
 	require.True(t, materialized.Group.LongContextPricingEnabled)
 	require.Equal(t, apiKey.Group.ModelPricing, materialized.Group.ModelPricing)
 
-	billing := &BillingService{fallbackPrices: map[string]*ModelPricing{
-		"claude-sonnet-4": {InputPricePerToken: 3e-6, OutputPricePerToken: 15e-6},
+	billing := &BillingService{builtinPrices: map[string]*ModelPricing{
+		"gpt-5.4": {InputPricePerToken: 3e-6, OutputPricePerToken: 15e-6},
 	}}
 	resolver := NewModelPricingResolver(nil, billing)
-	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "claude-sonnet-4", Group: materialized.Group})
+	resolved := resolver.Resolve(context.Background(), PricingInput{Model: "gpt-5.4", Group: materialized.Group})
 	require.Equal(t, PricingSourceGroup, resolved.Source)
 	require.True(t, resolved.longContextPricingEnabled)
 	require.InDelta(t, inputPrice, resolved.BasePricing.InputPricePerToken, 1e-12)

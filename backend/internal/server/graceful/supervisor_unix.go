@@ -250,9 +250,29 @@ func RunSupervisor(cfg SupervisorConfig) int {
 		return exePath
 	}
 
+	// Keep one loopback socket per configured port across overlapping
+	// generations. Only this event loop mutates the worker-to-listener map.
+	callbacks := make(callbackListeners)
+	defer callbacks.close()
 	spawn := func(targetLn net.Listener, skipSlotCleanup bool) (*managedWorker, error) {
+		var callback net.Listener
+		if cfg.ResolveSIWCCallbackPort != nil {
+			var err error
+			callback, err = callbacks.acquire(cfg.ResolveSIWCCallbackPort())
+			if err != nil {
+				return nil, err
+			}
+		}
 		generation++
-		return spawnWorkerProcess(resolveTargetBinary(), exePath, cfg.Args, targetLn, generation, skipSlotCleanup, evtCh, exitCh)
+		worker, err := spawnWorkerProcess(resolveTargetBinary(), exePath, cfg.Args, targetLn, callback, generation, skipSlotCleanup, evtCh, exitCh)
+		if err != nil {
+			callbacks.releaseUnused(callback)
+			return nil, err
+		}
+		if callback != nil {
+			callbacks[worker.pid] = callback
+		}
+		return worker, nil
 	}
 
 	scheduleCrashRespawn := func(lastErr error) (shouldExit bool, code int) {
@@ -565,6 +585,7 @@ func RunSupervisor(cfg SupervisorConfig) int {
 			}
 
 		case ex := <-exitCh:
+			callbacks.release(ex.pid)
 			if w, ok := draining[ex.pid]; ok {
 				w.closeCtrl()
 				delete(draining, ex.pid)
@@ -657,6 +678,7 @@ func spawnWorkerProcess(
 	entrypointPath string,
 	args []string,
 	ln net.Listener,
+	callback net.Listener,
 	generation int,
 	skipSlotCleanup bool,
 	evtCh chan<- workerEvent,
@@ -667,6 +689,15 @@ func spawnWorkerProcess(
 		return nil, err
 	}
 
+	var callbackFile *os.File
+	if callback != nil {
+		callbackFile, err = dupListenerFile(callback)
+		if err != nil {
+			_ = lnFile.Close()
+			return nil, err
+		}
+		defer func() { _ = callbackFile.Close() }()
+	}
 	ctrlRead, ctrlWrite, err := os.Pipe()
 	if err != nil {
 		_ = lnFile.Close()
@@ -689,6 +720,12 @@ func spawnWorkerProcess(
 	cmd.ExtraFiles = []*os.File{lnFile, ctrlRead, evtWrite}
 
 	env := sysutil.CleanSupervisorEnv(os.Environ())
+	callbackAddress := ""
+	if callbackFile != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, callbackFile)
+		callbackAddress = callback.Addr().String()
+	}
+	env = setOrReplaceEnv(env, callbackEnv, callbackAddress)
 	env = setOrReplaceEnv(env, sysutil.ExecutablePathEnv, entrypointPath)
 	env = append(env,
 		WorkerEnv+"=1",

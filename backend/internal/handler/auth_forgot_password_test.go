@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -163,7 +165,7 @@ func startLocalSMTPCaptureServer(t *testing.T) (host string, port int, captured 
 							writeLine("250 OK")
 							continue
 						}
-						dataBuf.WriteString(line)
+						_, _ = dataBuf.WriteString(line)
 						continue
 					}
 					upper := strings.ToUpper(trimmed)
@@ -191,7 +193,7 @@ func startLocalSMTPCaptureServer(t *testing.T) (host string, port int, captured 
 		}
 	}()
 
-	tcpAddr := ln.Addr().(*net.TCPAddr)
+	tcpAddr := assertions.As[*net.TCPAddr](t, ln.Addr())
 	return tcpAddr.IP.String(), tcpAddr.Port, msgCh
 }
 

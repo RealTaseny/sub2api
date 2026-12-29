@@ -101,27 +101,6 @@ func (s *ContentModerationService) resolveExcludedAccountsView(
 	return out, nil
 }
 
-type accountModerationHookContextKey struct{}
-
-// WithAccountModerationHook 为在 service 层内部选号的入口（如 Live WebRTC）挂载按选定账户审计回调。
-func WithAccountModerationHook(ctx context.Context, hook func(accountID int64) error) context.Context {
-	if ctx == nil || hook == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, accountModerationHookContextKey{}, hook)
-}
-
-func checkAccountModerationHook(ctx context.Context, accountID int64) error {
-	if ctx == nil || accountID <= 0 {
-		return nil
-	}
-	hook, ok := ctx.Value(accountModerationHookContextKey{}).(func(int64) error)
-	if !ok || hook == nil {
-		return nil
-	}
-	return hook(accountID)
-}
-
 // IsAccountExcluded 使用进程内原子快照以 O(1) 判断目标上游账户是否处于全局排除列表（零查库）。
 func (s *ContentModerationService) IsAccountExcluded(ctx context.Context, accountID int64) bool {
 	if s == nil || accountID <= 0 {

@@ -15,6 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type bulkActionGroupRepo struct{ service.GroupRepository }
+
+func (bulkActionGroupRepo) GetByID(_ context.Context, id int64) (*service.Group, error) {
+	return &service.Group{ID: id, Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeSubscription}, nil
+}
+
 type bulkActionHandlerSubscriptionRepo struct {
 	service.UserSubscriptionRepository
 	sub         *service.UserSubscription
@@ -92,7 +98,7 @@ func TestSubscriptionBulkAction_ReplaysPartialResultWithoutRepeatingExtension(t 
 	t.Cleanup(func() { service.SetDefaultIdempotencyCoordinator(nil) })
 	expiresAt := time.Now().AddDate(0, 0, 30)
 	repo := &bulkActionHandlerSubscriptionRepo{sub: &service.UserSubscription{ID: 1, UserID: 1, GroupID: 10, ExpiresAt: expiresAt}}
-	svc := service.NewSubscriptionService(nil, repo, nil, nil, nil)
+	svc := service.NewSubscriptionService(bulkActionGroupRepo{}, repo, nil, nil, nil)
 	t.Cleanup(svc.Stop)
 	h := NewSubscriptionHandler(svc)
 	router := gin.New()
@@ -138,7 +144,7 @@ func TestSubscriptionBulkAction_ClientCancellationStillPersistsReplay(t *testing
 		bulkActionHandlerSubscriptionRepo: &bulkActionHandlerSubscriptionRepo{sub: &service.UserSubscription{ID: 1, UserID: 1, GroupID: 10, ExpiresAt: expiresAt}},
 		cancelRequest:                     cancel,
 	}
-	svc := service.NewSubscriptionService(nil, repo, nil, nil, nil)
+	svc := service.NewSubscriptionService(bulkActionGroupRepo{}, repo, nil, nil, nil)
 	t.Cleanup(svc.Stop)
 	router := gin.New()
 	path := "/api/v1/admin/subscriptions/bulk-action"

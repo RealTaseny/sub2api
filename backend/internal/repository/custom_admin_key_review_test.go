@@ -44,8 +44,9 @@ func TestScopedAdminReviewGroupPriorityAndStatus(t *testing.T) {
 	cache := &scopedReviewSchedulerCache{accounts: make(map[int64]*service.Account)}
 	repo := NewAdminAccountRepository(client, db, cache)
 	groups := NewAdminGroupRepository(client, db)
-	admin := service.NewAdminService(nil, nil, groups, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	scoped := admin.(service.ScopedAdminAccounts)
+	admin := service.NewAdminService(nil, nil, groups, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	scoped, ok := admin.(service.ScopedAdminAccounts)
+	require.True(t, ok)
 	ctx := context.Background()
 	a, err := client.Group.Create().SetName("授权组").Save(ctx)
 	require.NoError(t, err)
@@ -53,12 +54,12 @@ func TestScopedAdminReviewGroupPriorityAndStatus(t *testing.T) {
 	require.NoError(t, err)
 	c, err := client.Group.Create().SetName("新增授权组").Save(ctx)
 	require.NoError(t, err)
-	account, err := admin.CreateAccount(ctx, &service.CreateAccountInput{Name: "共享账户", Platform: "openai", Type: "apikey", Credentials: map[string]any{"api_key": "test"}, GroupIDs: []int64{a.ID, b.ID}, Concurrency: 1, Priority: 1})
+	account, err := admin.CreateAccount(ctx, &service.CreateAccountInput{Name: "共享账户", Platform: "openai", Type: "oauth", Credentials: map[string]any{"siwc_state": "ready"}, GroupIDs: []int64{a.ID, b.ID}, Concurrency: 1, Priority: 1})
 	require.NoError(t, err)
 	originalTime := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	_, err = db.Exec(`UPDATE account_groups SET priority=73,created_at=$2 WHERE group_id=$1`, b.ID, originalTime)
 	require.NoError(t, err)
-	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.groups", "accounts.status"}, GroupIDs: []int64{a.ID, c.ID}, AccountTypes: []string{"apikey"}}}}}
+	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.groups", "accounts.status"}, GroupIDs: []int64{a.ID, c.ID}, AccountTypes: []string{"oauth"}}}}}
 	ctx = adminaccess.WithPrincipal(ctx, principal)
 	t.Run("非法状态不得落库", func(t *testing.T) {
 		for _, raw := range []string{`"garbage"`, `""`, `null`, `12`, `" active "`} {
@@ -86,33 +87,24 @@ func TestScopedAdminReviewGroupPriorityAndStatus(t *testing.T) {
 			require.True(t, originalTime.Equal(created), "未授权关联不应被重建")
 		}
 	})
-	t.Run("受限创建绑定与失败回滚", func(t *testing.T) {
-		createCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{a.ID, 999999}, AccountTypes: []string{"apikey"}}}}})
-		for _, groupID := range []int64{a.ID, 999999} {
-			var fields map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(`{"name":"创建验收-%d","platform":"openai","type":"apikey","credentials":{"api_key":"test"},"group_ids":[%d]}`, groupID, groupID)), &fields))
-			created, createErr := scoped.ScopedAdminWrite(createCtx, 0, "", fields, nil)
-			if groupID == a.ID {
-				require.NoError(t, createErr)
-				stored, getErr := repo.GetByID(createCtx, created.ID)
-				require.NoError(t, getErr)
-				require.Equal(t, []int64{a.ID}, stored.GroupIDs)
-			} else {
-				require.Error(t, createErr)
-				var count int
-				require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE name=$1`, fmt.Sprintf("创建验收-%d", groupID)).Scan(&count))
-				require.Zero(t, count)
-			}
+	t.Run("历史写凭据权限不能创建或替换 SIWC 登记", func(t *testing.T) {
+		createCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{a.ID, b.ID}, AccountTypes: []string{"oauth"}}}}})
+		for _, id := range []int64{0, account.ID} {
+			_, err := scoped.ScopedAdminWrite(createCtx, id, "", map[string]json.RawMessage{"name": []byte(`"untrusted"`), "credentials": []byte(`{"refresh_token":"invalid"}`)}, nil)
+			require.Equal(t, 400, infraerrors.Code(err))
 		}
+		var count int
+		require.NoError(t, db.QueryRow(`SELECT count(*) FROM accounts WHERE name='untrusted' OR credentials ? 'refresh_token'`).Scan(&count))
+		require.Zero(t, count)
 	})
 	t.Run("删除提交后立即清缓存且失败保留缓存", func(t *testing.T) {
 		_, err := db.Exec(`CREATE TABLE scheduled_test_plans(account_id BIGINT);
   CREATE FUNCTION reject_review_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '模拟提交失败'; RETURN NULL; END $$;
   CREATE CONSTRAINT TRIGGER reject_review_delete AFTER UPDATE ON accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.name='删除回滚' AND NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION reject_review_delete();`)
 		require.NoError(t, err)
-		deleteCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.delete"}, GroupIDs: []int64{a.ID}, AccountTypes: []string{"apikey"}}}}})
+		deleteCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.delete"}, GroupIDs: []int64{a.ID}, AccountTypes: []string{"oauth"}}}}})
 		for _, name := range []string{"删除回滚", "删除成功"} {
-			created, err := admin.CreateAccount(context.Background(), &service.CreateAccountInput{Name: name, Platform: "openai", Type: "apikey", Credentials: map[string]any{"api_key": "test"}, GroupIDs: []int64{a.ID}, Concurrency: 1, Priority: 1})
+			created, err := admin.CreateAccount(context.Background(), &service.CreateAccountInput{Name: name, Platform: "openai", Type: "oauth", Credentials: map[string]any{"siwc_state": "ready"}, GroupIDs: []int64{a.ID}, Concurrency: 1, Priority: 1})
 			require.NoError(t, err)
 			cache.accounts[created.ID] = created
 			cache.beforeDelete = func(id int64) {

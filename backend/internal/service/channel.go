@@ -14,14 +14,14 @@ type BillingMode string
 const (
 	BillingModeToken      BillingMode = "token"       // 按 token 区间计费
 	BillingModePerRequest BillingMode = "per_request" // 按次计费（支持上下文窗口分层）
-	BillingModeImage      BillingMode = "image"       // 图片计费（当前按次，预留 token 计费）
-	BillingModeVideo      BillingMode = "video"       // 视频生成计费（按视频生成次数）
+	BillingModeImage      BillingMode = "image"       // 历史图片账单筛选
+	BillingModeVideo      BillingMode = "video"       // 历史视频账单筛选
 )
 
 // IsValid 检查 BillingMode 是否为合法值
 func (m BillingMode) IsValid() bool {
 	switch m {
-	case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, "":
+	case BillingModeToken, BillingModePerRequest, "":
 		return true
 	}
 	return false
@@ -55,7 +55,7 @@ type Channel struct {
 	BillingModelSource string         // "requested", "upstream", "channel_mapped", or "response_model"
 	RestrictModels     bool           // 是否限制模型（仅允许定价列表中的模型）
 	Features           string         // 渠道特性描述（JSON 数组），用于支付页面展示
-	FeaturesConfig     map[string]any // 渠道功能配置（如 web search emulation）
+	FeaturesConfig     map[string]any // 渠道功能配置（如 expose_response_model）
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 
@@ -90,7 +90,7 @@ type AccountStatsPricingRule struct {
 type ChannelModelPricing struct {
 	ID                         int64               `json:"id,omitempty"`
 	ChannelID                  int64               `json:"channel_id,omitempty"`
-	Platform                   string              `json:"platform"` // 所属平台（anthropic/openai/gemini/...）
+	Platform                   string              `json:"platform"` // 所属平台（OpenAI）
 	Models                     []string            `json:"models"`
 	BillingMode                BillingMode         `json:"billing_mode"`
 	InputPrice                 *float64            `json:"input_price"`
@@ -126,7 +126,7 @@ type ChannelTimePricingPeriod struct {
 	Multiplier float64 `json:"multiplier"`
 }
 
-// PricingInterval 定价区间（token 区间 / 按次分层 / 图片分辨率分层）
+// PricingInterval 定价区间（token 区间 / 按次分层）
 type PricingInterval struct {
 	ID                   int64     `json:"id,omitempty"`
 	PricingID            int64     `json:"pricing_id,omitempty"`
@@ -172,6 +172,9 @@ func (c *Channel) GetModelPricing(model string) *ChannelModelPricing {
 	modelLower := strings.ToLower(model)
 
 	for i := range c.ModelPricing {
+		if c.ModelPricing[i].Platform != PlatformOpenAI || !c.ModelPricing[i].BillingMode.IsValid() {
+			continue
+		}
 		for _, m := range c.ModelPricing[i].Models {
 			if strings.ToLower(m) == modelLower {
 				cp := c.ModelPricing[i].Clone()
@@ -199,17 +202,6 @@ func FindMatchingInterval(intervals []PricingInterval, totalTokens int) *Pricing
 // GetIntervalForContext 根据总 context token 数查找匹配的区间。
 func (p *ChannelModelPricing) GetIntervalForContext(totalTokens int) *PricingInterval {
 	return FindMatchingInterval(p.Intervals, totalTokens)
-}
-
-// GetTierByLabel 根据标签查找层级（用于 per_request / image 模式）
-func (p *ChannelModelPricing) GetTierByLabel(label string) *PricingInterval {
-	labelLower := strings.ToLower(label)
-	for i := range p.Intervals {
-		if strings.ToLower(p.Intervals[i].TierLabel) == labelLower {
-			return &p.Intervals[i]
-		}
-	}
-	return nil
 }
 
 // Clone 返回 ChannelModelPricing 的拷贝（切片和映射独立，价格指针字段共享，调用方只读安全）
@@ -288,30 +280,6 @@ func (c *Channel) Clone() *Channel {
 	return &cp
 }
 
-// IsWebSearchEmulationEnabled 返回该渠道是否为指定平台启用了 web search 模拟。
-func (c *Channel) IsWebSearchEmulationEnabled(platform string) bool {
-	if c == nil || c.FeaturesConfig == nil {
-		return false
-	}
-	wse, ok := c.FeaturesConfig[featureKeyWebSearchEmulation].(map[string]any)
-	if !ok {
-		return false
-	}
-	enabled, ok := wse[platform].(bool)
-	return ok && enabled
-}
-
-// IsBedrockCCCompatEnabled 返回该渠道是否启用了 Bedrock CC 兼容模式。
-// 一旦启用，该渠道下所有请求都会应用 CC 兼容转换，不区分账号 platform。
-func (c *Channel) IsBedrockCCCompatEnabled(platform string) bool {
-	if c == nil || c.FeaturesConfig == nil {
-		return false
-	}
-	// 直接检查 bedrock_cc_compat 开关，不再检查 platform 子字段
-	enabled, ok := c.FeaturesConfig[featureKeyBedrockCCCompat].(bool)
-	return ok && enabled
-}
-
 // featureKeyExposeResponseModel is the Channel.FeaturesConfig key that lets
 // regular users see the final upstream response model in their usage records.
 const featureKeyExposeResponseModel = "expose_response_model"
@@ -339,18 +307,12 @@ func deepCopyFeaturesConfig(src map[string]any) map[string]any {
 	return dst
 }
 
-// ValidateIntervals 校验区间列表的合法性。
-//
-// mode 决定区间语义：
-//   - BillingModeToken（含空值）：区间是上下文 token 数分段 (min, max]，
-//     按 MinTokens 排序后无重叠，无界区间（MaxTokens=nil）必须是最后一个。
-//   - BillingModePerRequest / BillingModeImage：区间是按 tier_label
-//     (1K/2K/4K 等) 分层，匹配走 label 不依赖 min/max，因此跳过区间重叠
-//     与 last-unlimited 校验，仅做单条字段自洽（min/max/价格非负）检查。
-//
-// 通用规则：MinTokens >= 0；MaxTokens 若非 nil 则 > 0 且 > MinTokens；
-// 所有价格字段 >= 0。
+// Both token and per-request billing select the interval (min, max] using
+// input context length. A tier label is for display only.
 func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
+	if !mode.IsValid() {
+		return fmt.Errorf("unsupported billing mode %q", mode)
+	}
 	if len(intervals) == 0 {
 		return nil
 	}
@@ -366,10 +328,6 @@ func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
 		}
 	}
 
-	// per_request / image 模式按 tier_label 匹配，不做 token 区间重叠校验
-	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
-		return nil
-	}
 	return validateIntervalOverlap(sorted)
 }
 
@@ -476,8 +434,8 @@ const wildcardSuffix = "*"
 
 // splitWildcardSuffix 将模型模式拆分为 (prefix, isWildcard)。
 //
-//	"claude-opus-*"  → ("claude-opus-", true)
-//	"claude-opus-4"  → ("claude-opus-4", false)
+//	"gpt-*"  → ("gpt-", true)
+//	"gpt-4"  → ("gpt-4", false)
 //	"*"              → ("", true)
 //
 // 注意：返回的 prefix 保持原始大小写，由调用方按需 ToLower。
@@ -496,7 +454,7 @@ func (c *Channel) GetModelPricingByPlatform(platform, model string) *ChannelMode
 	}
 	modelLower := strings.ToLower(model)
 	for i := range c.ModelPricing {
-		if c.ModelPricing[i].Platform != platform {
+		if platform != PlatformOpenAI || c.ModelPricing[i].Platform != platform || !c.ModelPricing[i].BillingMode.IsValid() {
 			continue
 		}
 		for _, m := range c.ModelPricing[i].Models {
@@ -523,12 +481,15 @@ type platformPricingIndex struct {
 
 // buildPricingIndex 对渠道的定价列表做一次扫描，按 platform 聚合为查找索引。
 // 索引值是定价条目的 Clone 指针，调用方可安全按需返回副本而不污染缓存。
-// 通配符后缀条目（如 "claude-*"）不被索引（它们是模式，不是具体模型名）。
+// 通配符后缀条目（如 "gpt-*"）不被索引（它们是模式，不是具体模型名）。
 // 同一平台中以大小写不敏感方式去重，先出现者保留原始大小写。
 func buildPricingIndex(pricings []ChannelModelPricing) map[string]*platformPricingIndex {
 	idx := make(map[string]*platformPricingIndex)
 	for i := range pricings {
 		p := pricings[i]
+		if p.Platform != PlatformOpenAI || !p.BillingMode.IsValid() {
+			continue
+		}
 		pidx, ok := idx[p.Platform]
 		if !ok {
 			pidx = &platformPricingIndex{
@@ -563,7 +524,7 @@ func buildPricingIndex(pricings []ChannelModelPricing) map[string]*platformPrici
 //   - 精确 src → target：显示名 = src（用户视角），定价用 target 在同 platform 定价里查
 //     （mapping 改写后实际计费的是 target；这是用户感知的"实际花费"）。
 //     target 为空或为通配符时退化为按 src 自查。
-//   - 通配符 src（如 "claude-3-*"）：用同 platform 定价里前缀匹配的模型作为候选展开，
+//   - 通配符 src（如 "gpt-5-*"）：用同 platform 定价里前缀匹配的模型作为候选展开，
 //     每个候选用自身定价（通配符场景一般是 passthrough，target 通常也是通配符）。
 //   - "*" 单独 mapping key 走通配符分支（前缀为空 → 全展开）。
 //   - Pass B（pricing-only）：遍历 ModelPricing 中所有非通配符模型，对未在 Pass A 添加过的
@@ -605,6 +566,9 @@ func (c *Channel) SupportedModels() []SupportedModel {
 	}
 
 	add := func(platform, displayName string, pricing *ChannelModelPricing) {
+		if platform != PlatformOpenAI {
+			return
+		}
 		key := dedupKey{platform: platform, name: strings.ToLower(displayName)}
 		if _, ok := seen[key]; ok {
 			return

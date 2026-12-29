@@ -29,11 +29,6 @@ func newSimpleModeGroupRouter(svc *stubAdminService) *gin.Engine {
 	r.POST("/groups", h.Create)
 	r.PUT("/groups/:id", h.Update)
 	r.POST("/groups/:id/duplicate", h.Duplicate)
-	r.GET("/groups/:id/composite-routes", h.ListCompositeRoutes)
-	r.POST("/groups/:id/composite-routes", h.CreateCompositeRoute)
-	r.POST("/groups/:id/composite-routes/preview", h.PreviewCompositeRoute)
-	r.PUT("/groups/:id/composite-routes/:route_id", h.UpdateCompositeRoute)
-	r.DELETE("/groups/:id/composite-routes/:route_id", h.DeleteCompositeRoute)
 	r.GET("/groups/:id/rate-multipliers", h.GetGroupRateMultipliers)
 	r.PUT("/groups/:id/rate-multipliers", h.BatchSetGroupRateMultipliers)
 	r.DELETE("/groups/:id/rate-multipliers", h.ClearGroupRateMultipliers)
@@ -48,7 +43,7 @@ func TestGroupHandlerSimpleModeSanitizesCommercialFields(t *testing.T) {
 	svc := newStubAdminService()
 	r := newSimpleModeGroupRouter(svc)
 
-	create := `{"name":"simple","description":"basic grouping","platform":"anthropic","rate_multiplier":7,"is_exclusive":true,"subscription_type":"subscription","daily_limit_usd":10,"long_context_pricing_enabled":true,"model_pricing":[{"model":"claude","input_price":1}],"allow_image_generation":true,"allow_batch_image_generation":true,"video_price_720p":2,"web_search_price_per_call":3,"audio_realtime_price_per_min":4,"rpm_limit":99}`
+	create := `{"name":"simple","description":"basic grouping","platform":"openai","rate_multiplier":7,"is_exclusive":true,"subscription_type":"subscription","daily_limit_usd":10,"long_context_pricing_enabled":true,"model_pricing":[{"model":"claude","input_price":1}],"allow_image_generation":true,"allow_batch_image_generation":true,"video_price_720p":2,"web_search_price_per_call":3,"audio_realtime_price_per_min":4,"rpm_limit":99}`
 	req := httptest.NewRequest(http.MethodPost, "/groups", bytes.NewBufferString(create))
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
@@ -61,13 +56,8 @@ func TestGroupHandlerSimpleModeSanitizesCommercialFields(t *testing.T) {
 	require.False(t, created.IsExclusive)
 	require.Equal(t, service.SubscriptionTypeStandard, created.SubscriptionType)
 	require.Nil(t, created.DailyLimitUSD)
-	require.False(t, created.AllowImageGeneration)
 	require.False(t, created.LongContextPricingEnabled)
 	require.Empty(t, created.ModelPricing)
-	require.False(t, created.AllowBatchImageGeneration)
-	require.Nil(t, created.VideoPrice720P)
-	require.Nil(t, created.WebSearchPricePerCall)
-	require.Nil(t, created.AudioRealtimePricePerMin)
 	require.Zero(t, created.RPMLimit)
 
 	update := `{"name":"renamed","description":"still basic","rate_multiplier":9,"is_exclusive":true,"subscription_type":"subscription","daily_limit_usd":12,"long_context_pricing_enabled":true,"model_pricing":[{"model":"claude","input_price":1}],"allow_image_generation":true,"allow_batch_image_generation":true,"video_price_720p":2,"web_search_price_per_call":3,"audio_realtime_price_per_min":4,"status":"inactive","rpm_limit":123}`
@@ -84,13 +74,8 @@ func TestGroupHandlerSimpleModeSanitizesCommercialFields(t *testing.T) {
 	require.Nil(t, updated.IsExclusive)
 	require.Empty(t, updated.SubscriptionType)
 	require.Nil(t, updated.DailyLimitUSD)
-	require.Nil(t, updated.AllowImageGeneration)
 	require.Nil(t, updated.LongContextPricingEnabled)
 	require.Nil(t, updated.ModelPricing)
-	require.Nil(t, updated.AllowBatchImageGeneration)
-	require.Nil(t, updated.VideoPrice720P)
-	require.Nil(t, updated.WebSearchPricePerCall)
-	require.Nil(t, updated.AudioRealtimePricePerMin)
 	require.Empty(t, updated.Status)
 	require.Nil(t, updated.RPMLimit)
 }
@@ -140,20 +125,16 @@ func TestGroupHandlerSimpleModeIgnoresExclusiveFilter(t *testing.T) {
 	require.Nil(t, svc.lastListGroupsIsExclusive)
 }
 
-func float64PtrForSimpleModeTest(value float64) *float64 { return &value }
-
 func TestGroupHandlerSimpleModeResponseUsesFieldAllowlist(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := newStubAdminService()
 	svc.groups = []service.Group{{
-		ID: 1, Name: "basic", Description: "allowed", Platform: service.PlatformAnthropic,
+		ID: 1, Name: "basic", Description: "allowed", Platform: service.PlatformOpenAI,
 		AccountCount: 3, ActiveAccountCount: 2, RateLimitedAccountCount: 1,
 		Status: service.StatusActive, RateMultiplier: 9, RPMLimit: 42,
 		LongContextPricingEnabled: true,
 		ModelPricing:              []service.ChannelModelPricing{{Models: []string{"claude"}}},
-		AllowBatchImageGeneration: true, VideoPrice720P: float64PtrForSimpleModeTest(2),
-		WebSearchPricePerCall: float64PtrForSimpleModeTest(3), AudioRealtimePricePerMin: float64PtrForSimpleModeTest(4),
-		ModelRouting: map[string][]int64{"claude": {2}},
+		ModelRouting:              map[string][]int64{"claude": {2}},
 	}}
 	r := newSimpleModeGroupRouter(svc)
 	res := httptest.NewRecorder()
@@ -170,7 +151,7 @@ func TestGroupHandlerSimpleModeResponseUsesFieldAllowlist(t *testing.T) {
 	item := payload.Data.Items[0]
 	require.Equal(t, "basic", item["name"])
 	require.Equal(t, "allowed", item["description"])
-	require.Equal(t, "anthropic", item["platform"])
+	require.Equal(t, "openai", item["platform"])
 	require.Equal(t, float64(3), item["account_count"])
 	require.ElementsMatch(t, []string{
 		"id", "name", "description", "platform", "status", "account_count",
@@ -188,7 +169,7 @@ func TestGroupHandlerSimpleModeResponseUsesFieldAllowlist(t *testing.T) {
 
 func TestGroupHandlerSimpleModeListsOnlyBindableGroups(t *testing.T) {
 	svc := newStubAdminService()
-	svc.groups = []service.Group{{ID: 1, Name: "basic", Platform: service.PlatformAnthropic}, {ID: 2, Name: "composite", Platform: service.PlatformComposite}}
+	svc.groups = []service.Group{{ID: 1, Name: "basic", Platform: service.PlatformOpenAI}, {ID: 2, Name: "composite", Platform: "retired"}}
 	r := newSimpleModeGroupRouter(svc)
 	for _, path := range []string{"/groups", "/groups/all"} {
 		res := httptest.NewRecorder()
@@ -211,7 +192,7 @@ func TestGroupHandlerSimpleModeAllReadAndWriteResponsesUseFieldAllowlist(t *test
 	gin.SetMode(gin.TestMode)
 	svc := newStubAdminService()
 	svc.groups = []service.Group{{
-		ID: 1, Name: "basic", Description: "allowed", Platform: service.PlatformAnthropic, AccountCount: 3,
+		ID: 1, Name: "basic", Description: "allowed", Platform: service.PlatformOpenAI, AccountCount: 3,
 		Status: service.StatusActive, RateMultiplier: 9, RPMLimit: 42,
 		LongContextPricingEnabled: true,
 		ModelPricing:              []service.ChannelModelPricing{{Models: []string{"claude"}}},
@@ -239,7 +220,7 @@ func TestGroupHandlerSimpleModeAllReadAndWriteResponsesUseFieldAllowlist(t *test
 	}{
 		{name: "get all", method: http.MethodGet, path: "/groups/all", list: true},
 		{name: "get by id", method: http.MethodGet, path: "/groups/1"},
-		{name: "create", method: http.MethodPost, path: "/groups", body: `{"name":"created","platform":"anthropic","model_pricing":[{"models":["claude"]}]}`},
+		{name: "create", method: http.MethodPost, path: "/groups", body: `{"name":"created","platform":"openai","model_pricing":[{"models":["claude"]}]}`},
 		{name: "update", method: http.MethodPut, path: "/groups/1", body: `{"name":"updated","model_pricing":[{"models":["claude"]}]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -276,11 +257,6 @@ func TestGroupHandlerSimpleModeBlocksAdvancedOperations(t *testing.T) {
 	}{
 		{http.MethodPost, "/groups/1/duplicate", ""},
 		{http.MethodGet, "/groups/1/model-allowlist-candidates", ""},
-		{http.MethodGet, "/groups/1/composite-routes", ""},
-		{http.MethodPost, "/groups/1/composite-routes", `{"public_model":"x","target_platform":"openai"}`},
-		{http.MethodPost, "/groups/1/composite-routes/preview", `{"model":"x"}`},
-		{http.MethodPut, "/groups/1/composite-routes/2", `{"public_model":"x","target_platform":"openai"}`},
-		{http.MethodDelete, "/groups/1/composite-routes/2", ""},
 		{http.MethodGet, "/groups/1/rate-multipliers", ""},
 		{http.MethodPut, "/groups/1/rate-multipliers", `{"entries":[]}`},
 		{http.MethodDelete, "/groups/1/rate-multipliers", ""},

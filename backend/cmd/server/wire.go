@@ -54,10 +54,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		handler.ProviderSet,
 
 		// Server layer ProviderSet
-		server.ProviderSet,
-
-		// Privacy client factory for OpenAI training opt-out
-		providePrivacyClientFactory,
+		server.ProviderSet, server.NewSIWCCallbackServer,
 
 		// BuildInfo provider
 		provideServiceBuildInfo,
@@ -71,10 +68,6 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Lifecycle", "Cleanup"),
 	)
 	return nil, nil
-}
-
-func providePrivacyClientFactory() service.PrivacyClientFactory {
-	return repository.CreatePrivacyReqClient
 }
 
 func provideServiceBuildInfo(buildInfo handler.BuildInfo) service.BuildInfo {
@@ -98,116 +91,6 @@ func provideCleanupFromLifecycle(lifecycle *AppLifecycle) func() {
 	return lifecycle.Cleanup
 }
 
-func provideCleanup(
-	entClient *ent.Client,
-	rdb *redis.Client,
-	opsMetricsCollector *service.OpsMetricsCollector,
-	opsAggregation *service.OpsAggregationService,
-	opsAlertEvaluator *service.OpsAlertEvaluatorService,
-	opsCleanup *service.OpsCleanupService,
-	opsScheduledReport *service.OpsScheduledReportService,
-	opsSystemLogSink *service.OpsSystemLogSink,
-	opsService *service.OpsService,
-	opsIngressReject *service.OpsIngressRejectAggregator,
-	apiKeyService *service.APIKeyService,
-	authCacheInvalidationWorker *service.AuthCacheInvalidationWorker,
-	schedulerSnapshot *service.SchedulerSnapshotService,
-	tokenRefresh *service.TokenRefreshService,
-	accountExpiry *service.AccountExpiryService,
-	cnProviderBalanceCheck *service.CNProviderBalanceCheckService,
-	codexVersionSync *service.OpenAICodexVersionSyncService,
-	claudeCodeVersionSync *service.ClaudeCodeVersionSyncService,
-	proxyExpiry *service.ProxyExpiryService,
-	subscriptionExpiry *service.SubscriptionExpiryService,
-	usageCleanup *service.UsageCleanupService,
-	idempotencyCleanup *service.IdempotencyCleanupService,
-	geminiCachedContent *service.GeminiCachedContentService,
-	batchImageCleanup *service.BatchImageCleanupService,
-	batchImageWorker *service.BatchImageWorkerRuntime,
-	pricing *service.PricingService,
-	emailQueue *service.EmailQueueService,
-	billingCache *service.BillingCacheService,
-	usageRecordWorkerPool *service.UsageRecordWorkerPool,
-	usageBillingLanes *service.UsageBillingLaneCombiner,
-	balanceNotify *service.BalanceNotifyService,
-	digestSessions *service.DigestSessionStore,
-	subscriptionService *service.SubscriptionService,
-	oauth *service.OAuthService,
-	openaiOAuth *service.OpenAIOAuthService,
-	geminiOAuth *service.GeminiOAuthService,
-	antigravityOAuth *service.AntigravityOAuthService,
-	grokOAuth *service.GrokOAuthService,
-	openAIGateway *service.OpenAIGatewayService,
-	scheduledTestRunner *service.ScheduledTestRunnerService,
-	backupSvc *service.BackupService,
-	paymentOrderExpiry *service.PaymentOrderExpiryService,
-	channelMonitorRunner *service.ChannelMonitorRunner,
-	channelMonitorV2Aggregator *service.ChannelMonitorV2Aggregator,
-	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
-	upstreamBillingProbe *service.UpstreamBillingProbeService,
-	ollamaCloudUsage *service.OllamaCloudUsageService,
-	opencodeGoUsage *service.OpenCodeGoUsageService,
-	auditLog *service.AuditLogService,
-	openAIAutoReset *service.OpenAIQuotaAutoResetService,
-	promptAudit *securityaudit.PromptService,
-	pluginManager *service.PluginManager,
-) func() {
-	return provideAppLifecycle(
-		entClient,
-		rdb,
-		opsMetricsCollector,
-		opsAggregation,
-		opsAlertEvaluator,
-		opsCleanup,
-		opsScheduledReport,
-		opsSystemLogSink,
-		opsService,
-		opsIngressReject,
-		apiKeyService,
-		authCacheInvalidationWorker,
-		schedulerSnapshot,
-		tokenRefresh,
-		accountExpiry,
-		cnProviderBalanceCheck,
-		codexVersionSync,
-		claudeCodeVersionSync,
-		proxyExpiry,
-		subscriptionExpiry,
-		usageCleanup,
-		idempotencyCleanup,
-		geminiCachedContent,
-		batchImageCleanup,
-		batchImageWorker,
-		pricing,
-		emailQueue,
-		billingCache,
-		usageRecordWorkerPool,
-		usageBillingLanes,
-		balanceNotify,
-		digestSessions,
-		subscriptionService,
-		oauth,
-		openaiOAuth,
-		geminiOAuth,
-		antigravityOAuth,
-		grokOAuth,
-		openAIGateway,
-		scheduledTestRunner,
-		backupSvc,
-		paymentOrderExpiry,
-		channelMonitorRunner,
-		channelMonitorV2Aggregator,
-		quotaFlusher,
-		upstreamBillingProbe,
-		ollamaCloudUsage,
-		opencodeGoUsage,
-		auditLog,
-		openAIAutoReset,
-		promptAudit,
-		pluginManager,
-	).Cleanup
-}
-
 func provideAppLifecycle(
 	entClient *ent.Client,
 	rdb *redis.Client,
@@ -224,41 +107,25 @@ func provideAppLifecycle(
 	schedulerSnapshot *service.SchedulerSnapshotService,
 	tokenRefresh *service.TokenRefreshService,
 	accountExpiry *service.AccountExpiryService,
-	cnProviderBalanceCheck *service.CNProviderBalanceCheckService,
-	codexVersionSync *service.OpenAICodexVersionSyncService,
-	claudeCodeVersionSync *service.ClaudeCodeVersionSyncService,
 	proxyExpiry *service.ProxyExpiryService,
 	subscriptionExpiry *service.SubscriptionExpiryService,
 	usageCleanup *service.UsageCleanupService,
 	idempotencyCleanup *service.IdempotencyCleanupService,
-	geminiCachedContent *service.GeminiCachedContentService,
-	batchImageCleanup *service.BatchImageCleanupService,
-	batchImageWorker *service.BatchImageWorkerRuntime,
 	pricing *service.PricingService,
 	emailQueue *service.EmailQueueService,
 	billingCache *service.BillingCacheService,
 	usageRecordWorkerPool *service.UsageRecordWorkerPool,
 	usageBillingLanes *service.UsageBillingLaneCombiner,
 	balanceNotify *service.BalanceNotifyService,
-	digestSessions *service.DigestSessionStore,
 	subscriptionService *service.SubscriptionService,
-	oauth *service.OAuthService,
-	openaiOAuth *service.OpenAIOAuthService,
-	geminiOAuth *service.GeminiOAuthService,
-	antigravityOAuth *service.AntigravityOAuthService,
-	grokOAuth *service.GrokOAuthService,
-	openAIGateway *service.OpenAIGatewayService,
+	callback *server.SIWCCallbackServer,
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	backupSvc *service.BackupService,
 	paymentOrderExpiry *service.PaymentOrderExpiryService,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	channelMonitorV2Aggregator *service.ChannelMonitorV2Aggregator,
 	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
-	upstreamBillingProbe *service.UpstreamBillingProbeService,
-	ollamaCloudUsage *service.OllamaCloudUsageService,
-	opencodeGoUsage *service.OpenCodeGoUsageService,
 	auditLog *service.AuditLogService,
-	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
 ) *AppLifecycle {
@@ -287,11 +154,12 @@ func provideAppLifecycle(
 	// Background schedulers & queue consumers that should stop as soon as a
 	// retiring worker begins draining (guarded by bgStopOnce so they never run twice).
 	backgroundSteps := []cleanupStep{
-		{"OpenAIQuotaAutoResetService", func() error {
-			if openAIAutoReset != nil {
-				openAIAutoReset.Stop()
-			}
-			return nil
+		// Retiring workers stop accepting new callbacks as soon as the new
+		// worker is ready, and finish any single-use code exchange in flight.
+		{"SIWC callback", func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), server.SIWCCallbackShutdownTimeout)
+			defer cancel()
+			return callback.Shutdown(ctx)
 		}},
 		{"OpsScheduledReportService", func() error {
 			if opsScheduledReport != nil {
@@ -329,39 +197,9 @@ func provideAppLifecycle(
 			}
 			return nil
 		}},
-		{"BatchImageCleanupService", func() error {
-			if batchImageCleanup != nil {
-				batchImageCleanup.Stop()
-			}
-			return nil
-		}},
-		{"BatchImageWorkerRuntime", func() error {
-			if batchImageWorker != nil {
-				batchImageWorker.Stop()
-			}
-			return nil
-		}},
 		{"AccountExpiryService", func() error {
 			if accountExpiry != nil {
 				accountExpiry.Stop()
-			}
-			return nil
-		}},
-		{"CNProviderBalanceCheckService", func() error {
-			if cnProviderBalanceCheck != nil {
-				cnProviderBalanceCheck.Stop()
-			}
-			return nil
-		}},
-		{"OpenAICodexVersionSyncService", func() error {
-			if codexVersionSync != nil {
-				codexVersionSync.Stop()
-			}
-			return nil
-		}},
-		{"ClaudeCodeVersionSyncService", func() error {
-			if claudeCodeVersionSync != nil {
-				claudeCodeVersionSync.Stop()
 			}
 			return nil
 		}},
@@ -407,24 +245,6 @@ func provideAppLifecycle(
 			}
 			return nil
 		}},
-		{"UpstreamBillingProbeService", func() error {
-			if upstreamBillingProbe != nil {
-				upstreamBillingProbe.Stop()
-			}
-			return nil
-		}},
-		{"OllamaCloudUsageService", func() error {
-			if ollamaCloudUsage != nil {
-				ollamaCloudUsage.Stop()
-			}
-			return nil
-		}},
-		{"OpenCodeGoUsageService", func() error {
-			if opencodeGoUsage != nil {
-				opencodeGoUsage.Stop()
-			}
-			return nil
-		}},
 	}
 
 	var bgStopOnce sync.Once
@@ -445,12 +265,6 @@ func provideAppLifecycle(
 			// any drain-triggered background stop), so a slow background job never delays
 			// flushing billing/usage/audit buffers before closing Redis and Ent.
 			requestSupportSteps := []cleanupStep{
-				{"DigestSessionStore", func() error {
-					if digestSessions != nil {
-						digestSessions.Close()
-					}
-					return nil
-				}},
 				{"BalanceNotifyService", func() error {
 					if balanceNotify != nil {
 						balanceNotify.Stop()
@@ -517,12 +331,6 @@ func provideAppLifecycle(
 					}
 					return nil
 				}},
-				{"GeminiCachedContentService", func() error {
-					if geminiCachedContent != nil {
-						geminiCachedContent.Stop()
-					}
-					return nil
-				}},
 				{"TokenRefreshService", func() error {
 					if tokenRefresh != nil {
 						tokenRefresh.Stop()
@@ -562,42 +370,6 @@ func provideAppLifecycle(
 				{"UsageBillingLaneCombiner", func() error {
 					if usageBillingLanes != nil {
 						usageBillingLanes.Stop()
-					}
-					return nil
-				}},
-				{"OAuthService", func() error {
-					if oauth != nil {
-						oauth.Stop()
-					}
-					return nil
-				}},
-				{"OpenAIOAuthService", func() error {
-					if openaiOAuth != nil {
-						openaiOAuth.Stop()
-					}
-					return nil
-				}},
-				{"GeminiOAuthService", func() error {
-					if geminiOAuth != nil {
-						geminiOAuth.Stop()
-					}
-					return nil
-				}},
-				{"AntigravityOAuthService", func() error {
-					if antigravityOAuth != nil {
-						antigravityOAuth.Stop()
-					}
-					return nil
-				}},
-				{"GrokOAuthService", func() error {
-					if grokOAuth != nil {
-						grokOAuth.Stop()
-					}
-					return nil
-				}},
-				{"OpenAIWSPool", func() error {
-					if openAIGateway != nil {
-						openAIGateway.CloseOpenAIWSPool()
 					}
 					return nil
 				}},

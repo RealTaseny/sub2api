@@ -27,15 +27,6 @@ type AuthIdentity func(*sql.Selector)
 // AuthIdentityChannel is the predicate function for authidentitychannel builders.
 type AuthIdentityChannel func(*sql.Selector)
 
-// BatchImageEvent is the predicate function for batchimageevent builders.
-type BatchImageEvent func(*sql.Selector)
-
-// BatchImageItem is the predicate function for batchimageitem builders.
-type BatchImageItem func(*sql.Selector)
-
-// BatchImageJob is the predicate function for batchimagejob builders.
-type BatchImageJob func(*sql.Selector)
-
 // ChannelMonitor is the predicate function for channelmonitor builders.
 type ChannelMonitor func(*sql.Selector)
 
@@ -47,9 +38,6 @@ type ChannelMonitorHistory func(*sql.Selector)
 
 // ChannelMonitorRequestTemplate is the predicate function for channelmonitorrequesttemplate builders.
 type ChannelMonitorRequestTemplate func(*sql.Selector)
-
-// CompositeModelRoute is the predicate function for compositemodelroute builders.
-type CompositeModelRoute func(*sql.Selector)
 
 // ErrorPassthroughRule is the predicate function for errorpassthroughrule builders.
 type ErrorPassthroughRule func(*sql.Selector)
@@ -95,9 +83,6 @@ type Setting func(*sql.Selector)
 
 // SubscriptionPlan is the predicate function for subscriptionplan builders.
 type SubscriptionPlan func(*sql.Selector)
-
-// TLSFingerprintProfile is the predicate function for tlsfingerprintprofile builders.
-type TLSFingerprintProfile func(*sql.Selector)
 
 // UsageCleanupTask is the predicate function for usagecleanuptask builders.
 type UsageCleanupTask func(*sql.Selector)

@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/assertions"
+
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/suite"
 )
@@ -19,7 +21,7 @@ type SettingRepoSuite struct {
 func (s *SettingRepoSuite) SetupTest() {
 	s.ctx = context.Background()
 	tx := testEntTx(s.T())
-	s.repo = NewSettingRepository(tx.Client()).(*settingRepository)
+	s.repo = assertions.As[*settingRepository](s.T(), NewSettingRepository(tx.Client()))
 }
 
 func TestSettingRepoSuite(t *testing.T) {

@@ -72,8 +72,8 @@ func TestSchedulerFallbackConcurrentMissesShareOneDBLoad(t *testing.T) {
 		repo := &fallbackCoalesceRepo{
 			release: make(chan struct{}),
 			accounts: []Account{
-				{ID: 7101, Name: "a", Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true},
-				{ID: 7102, Name: "b", Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true},
+				{ID: 7101, Name: "a", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true},
+				{ID: 7102, Name: "b", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true},
 			},
 		}
 		svc := newFallbackCoalesceService(cache, repo)
@@ -121,7 +121,7 @@ func TestSchedulerFallbackCanceledWaiterLeavesSharedLoadRunning(t *testing.T) {
 		cache := &fallbackCoalesceCache{}
 		repo := &fallbackCoalesceRepo{
 			release:  make(chan struct{}),
-			accounts: []Account{{ID: 7201, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true}},
+			accounts: []Account{{ID: 7201, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true}},
 		}
 		svc := newFallbackCoalesceService(cache, repo)
 		groupID := int64(72)
@@ -173,8 +173,8 @@ func (c *valuesReaderCache) GetSnapshot(context.Context, SchedulerBucket) ([]*Ac
 
 func TestSchedulerSnapshotListUsesValuesReaderWithoutCopy(t *testing.T) {
 	cache := &valuesReaderCache{values: []Account{
-		{ID: 7301, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true},
-		{ID: 7302, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true},
+		{ID: 7301, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true},
+		{ID: 7302, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true},
 	}}
 	svc := newFallbackCoalesceService(cache, nil)
 	groupID := int64(73)
@@ -191,10 +191,10 @@ func TestSchedulerSnapshotValuesReaderFiltersTimeBlockedAccounts(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	past := time.Now().Add(-time.Minute)
 	cache := &valuesReaderCache{values: []Account{
-		{ID: 7311, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, RateLimitResetAt: &future},
-		{ID: 7312, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, RateLimitResetAt: &past},
-		{ID: 7313, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, TempUnschedulableUntil: &future},
-		{ID: 7314, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, OverloadUntil: &past},
+		{ID: 7311, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true, RateLimitResetAt: &future},
+		{ID: 7312, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true, RateLimitResetAt: &past},
+		{ID: 7313, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true, TempUnschedulableUntil: &future},
+		{ID: 7314, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true, OverloadUntil: &past},
 	}}
 	svc := newFallbackCoalesceService(cache, nil)
 	groupID := int64(74)
@@ -214,8 +214,8 @@ func TestSchedulerFallbackPublishesPoolAndReturnsSchedulable(t *testing.T) {
 	repo := &fallbackCoalesceRepo{
 		release: release,
 		accounts: []Account{
-			{ID: 7401, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true},
-			{ID: 7402, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, RateLimitResetAt: &future},
+			{ID: 7401, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true},
+			{ID: 7402, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"siwc_state": "ready"}, Status: StatusActive, Schedulable: true, RateLimitResetAt: &future},
 		},
 	}
 	svc := newFallbackCoalesceService(cache, repo)
@@ -226,12 +226,4 @@ func TestSchedulerFallbackPublishesPoolAndReturnsSchedulable(t *testing.T) {
 	require.Len(t, accounts, 1)
 	require.Equal(t, int64(7401), accounts[0].ID)
 	require.Len(t, cache.snapshot, 2, "the published snapshot keeps the configured pool")
-}
-
-func TestFilterAccountsBySchedulingThresholdCompactsInPlace(t *testing.T) {
-	svc := &GatewayService{}
-	accounts := []Account{{ID: 1}, {ID: 2}, {ID: 3}}
-	filtered := svc.filterAccountsBySchedulingThreshold(context.Background(), accounts)
-	require.Equal(t, []int64{1, 2, 3}, []int64{filtered[0].ID, filtered[1].ID, filtered[2].ID})
-	require.Same(t, &accounts[0], &filtered[0])
 }

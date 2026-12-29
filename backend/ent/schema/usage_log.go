@@ -145,7 +145,7 @@ func (UsageLog) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// 图片生成字段（仅 gemini-3-pro-image 等图片模型使用）
+		// 保留历史图片账单字段
 		field.Int("image_count").
 			Default(0),
 		field.String("image_size").

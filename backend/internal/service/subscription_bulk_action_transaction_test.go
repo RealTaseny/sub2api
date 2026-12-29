@@ -109,7 +109,7 @@ func TestBulkSubscriptionAction_RollsBackPostWriteFailureBeforeRetry(t *testing.
 				postReadFailure: tc.postReadFailure,
 				statusFailure:   tc.statusFailure,
 			}
-			svc := NewSubscriptionService(nil, repo, nil, client, nil)
+			svc := NewSubscriptionService(&subscriptionGroupRepoStub{group: &Group{Platform: PlatformOpenAI, Status: StatusActive, SubscriptionType: SubscriptionTypeSubscription}}, repo, nil, client, nil)
 			t.Cleanup(svc.Stop)
 			input := &BulkSubscriptionActionInput{SubscriptionIDs: []int64{1}, Action: tc.action, Days: 7, Daily: true}
 

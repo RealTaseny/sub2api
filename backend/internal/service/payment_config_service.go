@@ -12,19 +12,21 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentproviderinstance"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 )
 
 const (
-	SettingPaymentEnabled      = "payment_enabled"
-	SettingMinRechargeAmount   = "MIN_RECHARGE_AMOUNT"
-	SettingMaxRechargeAmount   = "MAX_RECHARGE_AMOUNT"
-	SettingDailyRechargeLimit  = "DAILY_RECHARGE_LIMIT"
-	SettingOrderTimeoutMinutes = "ORDER_TIMEOUT_MINUTES"
-	SettingMaxPendingOrders    = "MAX_PENDING_ORDERS"
-	SettingEnabledPaymentTypes = "ENABLED_PAYMENT_TYPES"
-	SettingLoadBalanceStrategy = "LOAD_BALANCE_STRATEGY"
-	SettingBalancePayDisabled  = "BALANCE_PAYMENT_DISABLED"
-	SettingBalanceRechargeMult = "BALANCE_RECHARGE_MULTIPLIER"
+	SettingRetiredGroupBalanceCompensation = "payment_retired_group_balance_compensation_enabled"
+	SettingPaymentEnabled                  = "payment_enabled"
+	SettingMinRechargeAmount               = "MIN_RECHARGE_AMOUNT"
+	SettingMaxRechargeAmount               = "MAX_RECHARGE_AMOUNT"
+	SettingDailyRechargeLimit              = "DAILY_RECHARGE_LIMIT"
+	SettingOrderTimeoutMinutes             = "ORDER_TIMEOUT_MINUTES"
+	SettingMaxPendingOrders                = "MAX_PENDING_ORDERS"
+	SettingEnabledPaymentTypes             = "ENABLED_PAYMENT_TYPES"
+	SettingLoadBalanceStrategy             = "LOAD_BALANCE_STRATEGY"
+	SettingBalancePayDisabled              = "BALANCE_PAYMENT_DISABLED"
+	SettingBalanceRechargeMult             = "BALANCE_RECHARGE_MULTIPLIER"
 	// SettingSubscriptionUSDToCNYRate 是订阅 CNY 换算汇率（1 USD = X CNY）。
 	// 0/未配置 = 关闭换算（订阅按 price 数值直付），显式配置后 CNY 通道订阅按 price × rate 收款。
 	SettingSubscriptionUSDToCNYRate      = "SUBSCRIPTION_USD_TO_CNY_RATE"
@@ -50,15 +52,16 @@ const (
 
 // PaymentConfig holds the payment system configuration.
 type PaymentConfig struct {
-	Enabled                   bool     `json:"enabled"`
-	MinAmount                 float64  `json:"min_amount"`
-	MaxAmount                 float64  `json:"max_amount"`
-	DailyLimit                float64  `json:"daily_limit"`
-	OrderTimeoutMin           int      `json:"order_timeout_minutes"`
-	MaxPendingOrders          int      `json:"max_pending_orders"`
-	EnabledTypes              []string `json:"enabled_payment_types"`
-	BalanceDisabled           bool     `json:"balance_disabled"`
-	BalanceRechargeMultiplier float64  `json:"balance_recharge_multiplier"`
+	RetiredGroupBalanceCompensationEnabled bool     `json:"retired_group_balance_compensation_enabled"`
+	Enabled                                bool     `json:"enabled"`
+	MinAmount                              float64  `json:"min_amount"`
+	MaxAmount                              float64  `json:"max_amount"`
+	DailyLimit                             float64  `json:"daily_limit"`
+	OrderTimeoutMin                        int      `json:"order_timeout_minutes"`
+	MaxPendingOrders                       int      `json:"max_pending_orders"`
+	EnabledTypes                           []string `json:"enabled_payment_types"`
+	BalanceDisabled                        bool     `json:"balance_disabled"`
+	BalanceRechargeMultiplier              float64  `json:"balance_recharge_multiplier"`
 	// SubscriptionUSDToCNYRate 为 0 时订阅换算关闭（兼容存量行为）。
 	SubscriptionUSDToCNYRate float64 `json:"subscription_usd_to_cny_rate"`
 	RechargeFeeRate          float64 `json:"recharge_fee_rate"`
@@ -90,17 +93,18 @@ type PaymentConfig struct {
 
 // UpdatePaymentConfigRequest contains fields to update payment configuration.
 type UpdatePaymentConfigRequest struct {
-	Enabled                   *bool    `json:"enabled"`
-	MinAmount                 *float64 `json:"min_amount"`
-	MaxAmount                 *float64 `json:"max_amount"`
-	DailyLimit                *float64 `json:"daily_limit"`
-	OrderTimeoutMin           *int     `json:"order_timeout_minutes"`
-	MaxPendingOrders          *int     `json:"max_pending_orders"`
-	EnabledTypes              []string `json:"enabled_payment_types"`
-	BalanceDisabled           *bool    `json:"balance_disabled"`
-	BalanceRechargeMultiplier *float64 `json:"balance_recharge_multiplier"`
-	SubscriptionUSDToCNYRate  *float64 `json:"subscription_usd_to_cny_rate"`
-	RechargeFeeRate           *float64 `json:"recharge_fee_rate"`
+	RetiredGroupBalanceCompensationEnabled *bool    `json:"retired_group_balance_compensation_enabled"`
+	Enabled                                *bool    `json:"enabled"`
+	MinAmount                              *float64 `json:"min_amount"`
+	MaxAmount                              *float64 `json:"max_amount"`
+	DailyLimit                             *float64 `json:"daily_limit"`
+	OrderTimeoutMin                        *int     `json:"order_timeout_minutes"`
+	MaxPendingOrders                       *int     `json:"max_pending_orders"`
+	EnabledTypes                           []string `json:"enabled_payment_types"`
+	BalanceDisabled                        *bool    `json:"balance_disabled"`
+	BalanceRechargeMultiplier              *float64 `json:"balance_recharge_multiplier"`
+	SubscriptionUSDToCNYRate               *float64 `json:"subscription_usd_to_cny_rate"`
+	RechargeFeeRate                        *float64 `json:"recharge_fee_rate"`
 	// RechargeBonusTiers nil 表示不更新；空切片表示清空阶梯。
 	RechargeBonusTiers  *[]RechargeBonusTier `json:"recharge_bonus_tiers"`
 	RechargeBonusMode   *string              `json:"recharge_bonus_mode"`
@@ -227,7 +231,7 @@ func (s *PaymentConfigService) IsPaymentEnabled(ctx context.Context) bool {
 // GetPaymentConfig returns the full payment configuration.
 func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentConfig, error) {
 	keys := []string{
-		SettingPaymentEnabled, SettingMinRechargeAmount, SettingMaxRechargeAmount,
+		SettingPaymentEnabled, SettingRetiredGroupBalanceCompensation, SettingMinRechargeAmount, SettingMaxRechargeAmount,
 		SettingDailyRechargeLimit, SettingOrderTimeoutMinutes, SettingMaxPendingOrders,
 		SettingEnabledPaymentTypes, SettingBalancePayDisabled, SettingBalanceRechargeMult, SettingSubscriptionUSDToCNYRate, SettingRechargeFeeRate, SettingLoadBalanceStrategy,
 		SettingRechargeBonusTiers, SettingRechargeBonusMode, SettingRechargeBonusNotice,
@@ -251,23 +255,24 @@ func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentCo
 
 func (s *PaymentConfigService) parsePaymentConfig(vals map[string]string) *PaymentConfig {
 	cfg := &PaymentConfig{
-		Enabled:                   vals[SettingPaymentEnabled] == "true",
-		MinAmount:                 pcParseFloat(vals[SettingMinRechargeAmount], 1),
-		MaxAmount:                 pcParseFloat(vals[SettingMaxRechargeAmount], 0),
-		DailyLimit:                pcParseFloat(vals[SettingDailyRechargeLimit], 0),
-		OrderTimeoutMin:           pcParseInt(vals[SettingOrderTimeoutMinutes], defaultOrderTimeoutMin),
-		MaxPendingOrders:          pcParseInt(vals[SettingMaxPendingOrders], defaultMaxPendingOrders),
-		BalanceDisabled:           vals[SettingBalancePayDisabled] == "true",
-		BalanceRechargeMultiplier: normalizeBalanceRechargeMultiplier(pcParseFloat(vals[SettingBalanceRechargeMult], defaultBalanceRechargeMultiplier)),
-		SubscriptionUSDToCNYRate:  normalizeSubscriptionUSDToCNYRate(pcParseFloat(vals[SettingSubscriptionUSDToCNYRate], 0)),
-		RechargeFeeRate:           pcParseFloat(vals[SettingRechargeFeeRate], 0),
-		RechargeBonusTiers:        parseRechargeBonusTiers(vals[SettingRechargeBonusTiers]),
-		RechargeBonusNotice:       vals[SettingRechargeBonusNotice],
-		LoadBalanceStrategy:       vals[SettingLoadBalanceStrategy],
-		ProductNamePrefix:         vals[SettingProductNamePrefix],
-		ProductNameSuffix:         vals[SettingProductNameSuffix],
-		HelpImageURL:              vals[SettingHelpImageURL],
-		HelpText:                  vals[SettingHelpText],
+		RetiredGroupBalanceCompensationEnabled: vals[SettingRetiredGroupBalanceCompensation] == "true",
+		Enabled:                                vals[SettingPaymentEnabled] == "true",
+		MinAmount:                              pcParseFloat(vals[SettingMinRechargeAmount], 1),
+		MaxAmount:                              pcParseFloat(vals[SettingMaxRechargeAmount], 0),
+		DailyLimit:                             pcParseFloat(vals[SettingDailyRechargeLimit], 0),
+		OrderTimeoutMin:                        pcParseInt(vals[SettingOrderTimeoutMinutes], defaultOrderTimeoutMin),
+		MaxPendingOrders:                       pcParseInt(vals[SettingMaxPendingOrders], defaultMaxPendingOrders),
+		BalanceDisabled:                        vals[SettingBalancePayDisabled] == "true",
+		BalanceRechargeMultiplier:              normalizeBalanceRechargeMultiplier(pcParseFloat(vals[SettingBalanceRechargeMult], defaultBalanceRechargeMultiplier)),
+		SubscriptionUSDToCNYRate:               normalizeSubscriptionUSDToCNYRate(pcParseFloat(vals[SettingSubscriptionUSDToCNYRate], 0)),
+		RechargeFeeRate:                        pcParseFloat(vals[SettingRechargeFeeRate], 0),
+		RechargeBonusTiers:                     parseRechargeBonusTiers(vals[SettingRechargeBonusTiers]),
+		RechargeBonusNotice:                    vals[SettingRechargeBonusNotice],
+		LoadBalanceStrategy:                    vals[SettingLoadBalanceStrategy],
+		ProductNamePrefix:                      vals[SettingProductNamePrefix],
+		ProductNameSuffix:                      vals[SettingProductNameSuffix],
+		HelpImageURL:                           vals[SettingHelpImageURL],
+		HelpText:                               vals[SettingHelpText],
 
 		CancelRateLimitEnabled: vals[SettingCancelRateLimitOn] == "true",
 		CancelRateLimitMax:     pcParseInt(vals[SettingCancelRateLimitMax], 10),
@@ -358,8 +363,9 @@ func (s *PaymentConfigService) UpdatePaymentConfig(ctx context.Context, req Upda
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
 			return infraerrors.BadRequest("INVALID_RECHARGE_FEE_RATE", "recharge fee rate must be between 0 and 100")
 		}
-		// Enforce max 2 decimal places
-		if math.Round(v*100) != v*100 {
+		// Decimal validation avoids rejecting valid cent rates such as 1.15
+		// because their binary representation is a fraction below 115 / 100.
+		if decimal.NewFromFloat(v).Exponent() < -2 {
 			return infraerrors.BadRequest("INVALID_RECHARGE_FEE_RATE", "recharge fee rate allows at most 2 decimal places")
 		}
 	}
@@ -373,6 +379,9 @@ func (s *PaymentConfigService) UpdatePaymentConfig(ctx context.Context, req Upda
 		}
 	}
 	m := make(map[string]string)
+	if req.RetiredGroupBalanceCompensationEnabled != nil {
+		m[SettingRetiredGroupBalanceCompensation] = formatBoolOrEmpty(req.RetiredGroupBalanceCompensationEnabled)
+	}
 	if req.Enabled != nil {
 		m[SettingPaymentEnabled] = formatBoolOrEmpty(req.Enabled)
 	}

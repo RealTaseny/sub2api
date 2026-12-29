@@ -29,7 +29,7 @@ func TestScopedAdminModelPermissionsAreIndependent(t *testing.T) {
 	require.NoError(t, ValidatePolicy(write))
 	require.NoError(t, ValidatePolicy(read))
 	require.True(t, RouteAllowed(write, "PUT", "/api/v1/admin/accounts/:id"))
-	for _, path := range []string{"/api/v1/admin/accounts/antigravity/default-model-mapping"} {
+	for _, path := range []string{"/api/v1/admin/groups/:id/model-allowlist-candidates"} {
 		require.True(t, RouteAllowed(read, "GET", path))
 		require.False(t, RouteAllowed(write, "GET", path))
 		require.False(t, RouteAllowed(Policy{}, "GET", path))

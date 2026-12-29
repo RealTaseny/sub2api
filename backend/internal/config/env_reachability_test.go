@@ -33,7 +33,7 @@ func collectMapstructureKeys(t reflect.Type, prefix string, out map[string]strin
 		}
 
 		ft := field.Type
-		for ft.Kind() == reflect.Ptr {
+		for ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
 		if ft.Kind() == reflect.Struct {
@@ -47,7 +47,7 @@ func collectMapstructureKeys(t reflect.Type, prefix string, out map[string]strin
 		}
 		if ft.Kind() == reflect.Slice {
 			elem := ft.Elem()
-			for elem.Kind() == reflect.Ptr {
+			for elem.Kind() == reflect.Pointer {
 				elem = elem.Elem()
 			}
 			if elem.Kind() == reflect.Struct {
@@ -63,20 +63,8 @@ func collectMapstructureKeys(t reflect.Type, prefix string, out map[string]strin
 	}
 }
 
-// TestConfigKeysAreEnvReachable is the systemic guard behind the image_storage
-// bug: viper.Unmarshal only decodes keys returned by AllKeys(), which unions
-// SetDefault keys, config-file keys and explicit BindEnv keys. AutomaticEnv can
-// override a key already in that union but never introduces one, and the
-// viper_bind_struct escape hatch is compiled out (we build with -tags embed).
-//
-// So a Config field with no registered default is unreachable by environment
-// variable whenever the deployment has no config.yaml containing it — the
-// operator sets the variable, the loader discards it, and the feature behaves
-// as if it were never configured. That is exactly how image_storage credentials
-// were lost, silently disabling async image tasks for env-driven deployments.
-//
-// When this fails, register a zero-valued default in setEnvReachableDefaults
-// for each reported scalar key. Maps and slices of structs are config-file-only.
+// TestConfigKeysAreEnvReachable checks that Viper can populate each scalar
+// option from the environment even on deployments without a config file.
 func TestConfigKeysAreEnvReachable(t *testing.T) {
 	bound := map[string]string{}
 	collectMapstructureKeys(reflect.TypeOf(Config{}), "", bound)

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"crypto/sha256"
 	"net/http"
 	"strings"
 
@@ -13,43 +12,6 @@ import (
 )
 
 const securityAuditCompletedContextKey = "sub2api.security_audit.completed"
-const securityAuditWSTurnContextKey = "sub2api.security_audit.ws_turn"
-const securityAuditWSDedupeContextKey = "sub2api.security_audit.ws_dedupe"
-
-type securityAuditWSDedupeEntry struct {
-	stage    string
-	turn     int
-	bodyHash [sha256.Size]byte
-	decision securityaudit.Decision
-}
-
-// cachesSecurityAuditCompletion reports whether a successful audit may be
-// reused for the rest of the gin request. WebSocket turns share one Context
-// across many response.create frames and must be audited independently.
-func cachesSecurityAuditCompletion(stage string) bool {
-	switch strings.TrimSpace(stage) {
-	case "", "http":
-		return true
-	default:
-		return false
-	}
-}
-
-func isSecurityAuditWebSocketStage(stage string) bool {
-	switch strings.TrimSpace(stage) {
-	case "first_turn", "subsequent_turn":
-		return true
-	default:
-		return false
-	}
-}
-
-func (h *GatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
-	if h == nil {
-		return nil
-	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
-}
 
 func (h *OpenAIGatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
 	if h == nil {
@@ -58,27 +20,17 @@ func (h *OpenAIGatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Lo
 	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
 }
 
-func (h *OpenAIGatewayHandler) checkSecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
-	if h == nil {
-		return nil
-	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage)
-}
-
 func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
 	if c == nil || c.Request == nil {
 		return nil
 	}
-	cacheCompletion := cachesSecurityAuditCompletion(stage)
+	cacheCompletion := stage == "http"
 	if cacheCompletion {
 		if completed, exists := c.Get(securityAuditCompletedContextKey); exists && completed == true {
 			return nil
 		}
 	}
 	legacyInput := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
-	if strings.TrimSpace(stage) == "subsequent_turn" {
-		legacyInput.AccountID = boundAccountIDFromGinContext(c)
-	}
 	deferredLegacy := deferAccountModerationIfNeeded(c, reqLog, legacy, legacyInput)
 	if coordinator == nil {
 		if deferredLegacy {
@@ -108,28 +60,7 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	request := buildSecurityAuditRequestFromLegacy(apiKey, legacyInput, body, stage)
 	request.AccountID = legacyInput.AccountID
 	request.SkipLegacy = deferredLegacy
-	if isSecurityAuditWebSocketStage(request.Stage) {
-		if turnNo, ok := securityAuditWSTurn(c); ok {
-			bodyHash := sha256.Sum256(body)
-			if cached, exists := c.Get(securityAuditWSDedupeContextKey); exists {
-				if entry, ok := cached.(securityAuditWSDedupeEntry); ok &&
-					entry.stage == request.Stage && entry.turn == turnNo && entry.bodyHash == bodyHash {
-					decision := entry.decision
-					logSecurityAuditDone(reqLog, request, decision, true)
-					return &decision
-				}
-			}
-			logSecurityAuditStart(reqLog, request, len(body), false)
-			decision := coordinator.Check(c.Request.Context(), request)
-			if decision.Kind == securityaudit.DecisionAllow {
-				c.Set(securityAuditWSDedupeContextKey, securityAuditWSDedupeEntry{
-					stage: request.Stage, turn: turnNo, bodyHash: bodyHash, decision: decision,
-				})
-			}
-			logSecurityAuditDone(reqLog, request, decision, false)
-			return &decision
-		}
-	}
+
 	logSecurityAuditStart(reqLog, request, len(body), false)
 	decision := coordinator.Check(c.Request.Context(), request)
 	if decision.AllowNextStage && cacheCompletion {
@@ -159,15 +90,6 @@ func logSecurityAuditDone(reqLog *zap.Logger, request securityaudit.Request, dec
 		zap.String("request_id", request.RequestID), zap.String("decision", string(decision.Kind)),
 		zap.String("error_code", decision.ErrorCode), zap.Bool("allow_next_stage", decision.AllowNextStage),
 		zap.String("stage", request.Stage), zap.Bool("cached", cached))
-}
-
-func securityAuditWSTurn(c *gin.Context) (int, bool) {
-	turn, exists := c.Get(securityAuditWSTurnContextKey)
-	if !exists {
-		return 0, false
-	}
-	turnNo, ok := turn.(int)
-	return turnNo, ok
 }
 
 func buildSecurityAuditRequestFromLegacy(apiKey *service.APIKey, legacy service.ContentModerationCheckInput, body []byte, stage string) securityaudit.Request {

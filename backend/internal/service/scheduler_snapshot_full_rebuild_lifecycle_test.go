@@ -52,7 +52,7 @@ func (c *fullRebuildLifecycleCache) ListBuckets(ctx context.Context) ([]Schedule
 	defer c.retirementRaceCache.mu.Unlock()
 	registered := make([]SchedulerBucket, 0, len(buckets))
 	for _, bucket := range buckets {
-		if !c.retirementRaceCache.retired[bucket.String()] {
+		if !c.retired[bucket.String()] {
 			registered = append(registered, bucket)
 		}
 	}
@@ -102,7 +102,7 @@ func (c *fullRebuildLifecycleCache) totalSetAttempts() int {
 	c.retirementRaceCache.mu.Lock()
 	defer c.retirementRaceCache.mu.Unlock()
 	var total int
-	for _, attempts := range c.retirementRaceCache.setAttempts {
+	for _, attempts := range c.setAttempts {
 		total += attempts
 	}
 	return total
@@ -358,7 +358,7 @@ func TestSchedulerFullRebuildGlobalReadErrorsFailBeforeMutationOrDB(t *testing.T
 
 func TestSchedulerFullRebuildFreshActivePreparesEveryTokenBeforeFirstDB(t *testing.T) {
 	const groupID int64 = 102
-	historical := SchedulerBucket{GroupID: groupID, Platform: "legacy", Mode: "unknown"}
+	historical := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: "legacy"}
 	cache := newFullRebuildLifecycleCache(historical)
 	groups := &fullRebuildLifecycleGroupRepo{
 		fresh: map[int64]*Group{
@@ -392,8 +392,8 @@ func TestSchedulerFullRebuildFreshActivePreparesEveryTokenBeforeFirstDB(t *testi
 }
 
 func TestSchedulerFullRebuildOrdinaryCaptureErrorReturnsBeforeFirstDB(t *testing.T) {
-	first := SchedulerBucket{GroupID: 0, Platform: "legacy-a", Mode: "unknown"}
-	last := SchedulerBucket{GroupID: 0, Platform: "legacy-b", Mode: "unknown"}
+	first := SchedulerBucket{GroupID: 0, Platform: PlatformOpenAI, Mode: "legacy-a"}
+	last := SchedulerBucket{GroupID: 0, Platform: PlatformOpenAI, Mode: "legacy-b"}
 	cache := newFullRebuildLifecycleCache(first, last)
 	wantErr := errors.New("capture failed")
 	cache.captureErrors[last.String()] = wantErr
@@ -410,12 +410,12 @@ func TestSchedulerFullRebuildOrdinaryCaptureErrorReturnsBeforeFirstDB(t *testing
 
 func TestSchedulerFullRebuildPreservesGroupZeroActiveHistoricalAndInvalidRegistryBuckets(t *testing.T) {
 	const groupID int64 = 103
-	groupZeroHistorical := SchedulerBucket{GroupID: 0, Platform: "legacy-zero", Mode: "unknown"}
-	activeHistorical := SchedulerBucket{GroupID: groupID, Platform: "legacy-active", Mode: "unknown"}
+	groupZeroHistorical := SchedulerBucket{GroupID: 0, Platform: PlatformOpenAI, Mode: "legacy-zero"}
+	activeHistorical := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: "legacy-active"}
 	activeForced := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: SchedulerModeForced}
-	activeMixed := SchedulerBucket{GroupID: groupID, Platform: PlatformAnthropic, Mode: SchedulerModeMixed}
-	invalidHistorical := SchedulerBucket{GroupID: -7, Platform: "legacy-invalid", Mode: "unknown"}
-	cache := newFullRebuildLifecycleCache(groupZeroHistorical, activeHistorical, activeForced, activeMixed, invalidHistorical)
+	activeSingle := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: SchedulerModeSingle}
+	invalidHistorical := SchedulerBucket{GroupID: -7, Platform: PlatformOpenAI, Mode: "legacy-invalid"}
+	cache := newFullRebuildLifecycleCache(groupZeroHistorical, activeHistorical, activeForced, activeSingle, invalidHistorical)
 	groups := &fullRebuildFallbackGroupRepo{groups: []Group{{ID: groupID, Status: StatusActive}}}
 	accounts := &fullRebuildAccountRepo{}
 	svc := newFullRebuildLifecycleService(cache, nil, accounts, groups, config.RunModeStandard)
@@ -428,7 +428,7 @@ func TestSchedulerFullRebuildPreservesGroupZeroActiveHistoricalAndInvalidRegistr
 	groups.mu.Unlock()
 	require.Empty(t, cache.retiredBuckets())
 	require.Empty(t, cache.tokens())
-	for _, bucket := range []SchedulerBucket{groupZeroHistorical, activeHistorical, activeForced, activeMixed, invalidHistorical} {
+	for _, bucket := range []SchedulerBucket{groupZeroHistorical, activeHistorical, activeForced, activeSingle, invalidHistorical} {
 		_, published := cache.counts(bucket)
 		require.Equal(t, 1, published, bucket.String())
 	}
@@ -445,9 +445,9 @@ func TestSchedulerFullRebuildActiveTombstoneFreshInactiveOrMissingFiltersAllGrou
 		t.Run(tc.name, func(t *testing.T) {
 			const groupID int64 = 104
 			canonical := schedulerBucketsForGroup(groupID)
-			historical := SchedulerBucket{GroupID: groupID, Platform: "legacy", Mode: "unknown"}
+			historical := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: "legacy"}
 			cache := newFullRebuildLifecycleCache(historical)
-			require.NoError(t, cache.retirementRaceCache.RetireBucket(context.Background(), canonical[5]))
+			require.NoError(t, cache.retirementRaceCache.RetireBucket(context.Background(), canonical[len(canonical)-1]))
 			groups := &fullRebuildLifecycleGroupRepo{
 				activeIDs: []int64{groupID},
 				fresh:     make(map[int64]*Group),
@@ -477,9 +477,9 @@ func TestSchedulerFullRebuildActiveTombstoneFreshInactiveOrMissingFiltersAllGrou
 
 func TestSchedulerFullRebuildStaleCandidatesAreSortedAndNeverReopenedAcrossRounds(t *testing.T) {
 	historical := []SchedulerBucket{
-		{GroupID: 3, Platform: "legacy", Mode: "unknown"},
-		{GroupID: 1, Platform: "legacy", Mode: "unknown"},
-		{GroupID: 2, Platform: "legacy", Mode: "unknown"},
+		{GroupID: 3, Platform: PlatformOpenAI, Mode: "legacy"},
+		{GroupID: 1, Platform: PlatformOpenAI, Mode: "legacy"},
+		{GroupID: 2, Platform: PlatformOpenAI, Mode: "legacy"},
 	}
 	cache := newFullRebuildLifecycleCache(historical...)
 	groups := &fullRebuildLifecycleGroupRepo{
@@ -511,9 +511,9 @@ func TestSchedulerFullRebuildStaleCandidatesAreSortedAndNeverReopenedAcrossRound
 
 func TestSchedulerFullRebuildPartialLifecycleFailureReturnsBeforeDBAndRetries(t *testing.T) {
 	historical := []SchedulerBucket{
-		{GroupID: 1, Platform: "legacy", Mode: "unknown"},
-		{GroupID: 2, Platform: "legacy", Mode: "unknown"},
-		{GroupID: 3, Platform: "legacy", Mode: "unknown"},
+		{GroupID: 1, Platform: PlatformOpenAI, Mode: "legacy"},
+		{GroupID: 2, Platform: PlatformOpenAI, Mode: "legacy"},
+		{GroupID: 3, Platform: PlatformOpenAI, Mode: "legacy"},
 	}
 	wantErr := errors.New("fresh group query failed")
 	cache := newFullRebuildLifecycleCache(historical...)
@@ -550,9 +550,9 @@ func TestSchedulerFullRebuildPartialLifecycleFailureReturnsBeforeDBAndRetries(t 
 func TestSchedulerFullRebuildActiveTombstoneLazyRecoveryDiscardsPartialCaptureTasks(t *testing.T) {
 	const groupID int64 = 105
 	canonical := schedulerBucketsForGroup(groupID)
-	historical := SchedulerBucket{GroupID: groupID, Platform: "legacy", Mode: "unknown"}
-	cache := newFullRebuildLifecycleCache(canonical[0], canonical[4], historical)
-	require.NoError(t, cache.retirementRaceCache.RetireBucket(context.Background(), canonical[5]))
+	historical := SchedulerBucket{GroupID: groupID, Platform: PlatformOpenAI, Mode: "legacy"}
+	cache := newFullRebuildLifecycleCache(canonical[0], historical)
+	require.NoError(t, cache.retirementRaceCache.RetireBucket(context.Background(), canonical[len(canonical)-1]))
 	groups := &fullRebuildLifecycleGroupRepo{
 		activeIDs: []int64{groupID},
 		fresh: map[int64]*Group{
@@ -568,7 +568,7 @@ func TestSchedulerFullRebuildActiveTombstoneLazyRecoveryDiscardsPartialCaptureTa
 		require.False(t, held)
 		require.Equal(t, len(canonical), reopenCount)
 		// C(0) + captures through the retired canonical index (inclusive) + historical ordinary bucket.
-		require.Equal(t, schedulerCanonicalBucketCount()+6+1, capturesAtFirstDB)
+		require.Equal(t, schedulerCanonicalBucketCount()+len(canonical)+1, capturesAtFirstDB)
 	}
 	svc := newFullRebuildLifecycleService(cache, nil, accounts, groups, config.RunModeStandard)
 
@@ -588,9 +588,9 @@ func TestSchedulerFullRebuildActiveTombstoneLazyRecoveryDiscardsPartialCaptureTa
 
 func TestSchedulerFullRebuildSimpleModePreservesRegistryWithoutLifecycleAuthority(t *testing.T) {
 	registered := []SchedulerBucket{
-		{GroupID: 0, Platform: "legacy-zero", Mode: "unknown"},
-		{GroupID: 106, Platform: "legacy-positive", Mode: "unknown"},
-		{GroupID: -8, Platform: "legacy-negative", Mode: "unknown"},
+		{GroupID: 0, Platform: PlatformOpenAI, Mode: "legacy-zero"},
+		{GroupID: 106, Platform: PlatformOpenAI, Mode: "legacy-positive"},
+		{GroupID: -8, Platform: PlatformOpenAI, Mode: "legacy-negative"},
 	}
 	cache := newFullRebuildLifecycleCache(registered...)
 	groups := &fullRebuildLifecycleGroupRepo{

@@ -47,8 +47,7 @@ func TestUserPlatformQuotaRepository_BulkInsertInitial_Idempotent(t *testing.T) 
 
 	daily := 5.0
 	records := []UserPlatformQuotaRecord{
-		{UserID: userID, Platform: "anthropic", DailyLimitUSD: &daily},
-		{UserID: userID, Platform: "openai"}, // 三档全空 = 未配置，不建行
+		{UserID: userID, Platform: "openai", DailyLimitUSD: &daily},
 	}
 
 	// 第一次插入
@@ -61,15 +60,15 @@ func TestUserPlatformQuotaRepository_BulkInsertInitial_Idempotent(t *testing.T) 
 	require.Len(t, list, 1, "only the configured platform gets a row, and only once")
 
 	// 校验 daily_limit_usd 保留
-	var anthropicRec *UserPlatformQuotaRecord
+	var openaiRec *UserPlatformQuotaRecord
 	for i := range list {
-		if list[i].Platform == "anthropic" {
-			anthropicRec = &list[i]
+		if list[i].Platform == "openai" {
+			openaiRec = &list[i]
 		}
 	}
-	require.NotNil(t, anthropicRec, "anthropic record should exist")
-	require.NotNil(t, anthropicRec.DailyLimitUSD, "daily limit should be set")
-	require.InDelta(t, 5.0, *anthropicRec.DailyLimitUSD, 1e-9, "daily limit should be 5.0")
+	require.NotNil(t, openaiRec, "openai record should exist")
+	require.NotNil(t, openaiRec.DailyLimitUSD, "daily limit should be set")
+	require.InDelta(t, 5.0, *openaiRec.DailyLimitUSD, 1e-9, "daily limit should be 5.0")
 }
 
 func TestUserPlatformQuotaRepository_BulkInsertInitial_Empty(t *testing.T) {
@@ -84,62 +83,6 @@ func TestUserPlatformQuotaRepository_BulkInsertInitial_Empty(t *testing.T) {
 	require.NoError(t, repo.BulkInsertInitial(txCtx, []UserPlatformQuotaRecord{}))
 }
 
-// TestUserPlatformQuotaRepository_BulkInsertInitial_GrokAllowed 回归迁移 157：
-// grok 平台必须能写入 user_platform_quotas（CHECK 约束已含 grok）。
-// 历史 bug：grok 不在约束内 → 注册写默认配额违约 → 注册事务 aborted → 自助注册 500/404。
-func TestUserPlatformQuotaRepository_BulkInsertInitial_GrokAllowed(t *testing.T) {
-	ctx := context.Background()
-	tx := testEntTx(t)
-	txCtx := dbent.NewTxContext(ctx, tx)
-	client := tx.Client()
-
-	userID := mustCreateUserForQuota(t, client)
-	repo := NewUserPlatformQuotaRepository(client)
-
-	daily := 9.0
-	records := []UserPlatformQuotaRecord{
-		{UserID: userID, Platform: "grok", DailyLimitUSD: &daily},
-	}
-	require.NoError(t, repo.BulkInsertInitial(txCtx, records),
-		"grok 平台应可写入（迁移 157 后 CHECK 约束已含 grok）")
-
-	rec, err := repo.GetByUserPlatform(txCtx, userID, "grok")
-	require.NoError(t, err)
-	require.NotNil(t, rec, "grok 配额行应已写入")
-	require.NotNil(t, rec.DailyLimitUSD)
-	require.InDelta(t, 9.0, *rec.DailyLimitUSD, 1e-9)
-}
-
-// TestUserPlatformQuotaRepository_BulkInsertInitial_CNProvidersAllowed 回归迁移 224：
-// kimi/zhipu/deepseek 平台必须能写入 user_platform_quotas（CHECK 约束已含国产供应商）。
-// 历史 bug：三个平台不在约束内 → 注册预填充 8 平台默认配额时整条多行 INSERT 中止 →
-// fail-open 吞错 → 新用户拿到零条配额记录（缺失配额行 = 无限额）。
-func TestUserPlatformQuotaRepository_BulkInsertInitial_CNProvidersAllowed(t *testing.T) {
-	ctx := context.Background()
-	tx := testEntTx(t)
-	txCtx := dbent.NewTxContext(ctx, tx)
-	client := tx.Client()
-
-	userID := mustCreateUserForQuota(t, client)
-	repo := NewUserPlatformQuotaRepository(client)
-
-	daily := 12.0
-	records := []UserPlatformQuotaRecord{
-		{UserID: userID, Platform: "kimi", DailyLimitUSD: &daily},
-		{UserID: userID, Platform: "zhipu", DailyLimitUSD: &daily},
-		{UserID: userID, Platform: "deepseek", DailyLimitUSD: &daily},
-		{UserID: userID, Platform: "minimax", DailyLimitUSD: &daily},
-	}
-	require.NoError(t, repo.BulkInsertInitial(txCtx, records),
-		"kimi/zhipu/deepseek/minimax 平台应可写入（CHECK 约束已含国产供应商）")
-
-	for _, platform := range []string{"kimi", "zhipu", "deepseek", "minimax"} {
-		rec, err := repo.GetByUserPlatform(txCtx, userID, platform)
-		require.NoError(t, err)
-		require.NotNil(t, rec, "%s 配额行应已写入", platform)
-	}
-}
-
 func TestUserPlatformQuotaRepository_GetByUserPlatform(t *testing.T) {
 	ctx := context.Background()
 	tx := testEntTx(t)
@@ -151,21 +94,21 @@ func TestUserPlatformQuotaRepository_GetByUserPlatform(t *testing.T) {
 	repo := NewUserPlatformQuotaRepository(client)
 
 	// 未插入时应返回 nil
-	rec, err := repo.GetByUserPlatform(txCtx, userID, "anthropic")
+	rec, err := repo.GetByUserPlatform(txCtx, userID, "openai")
 	require.NoError(t, err, "get before insert should not error")
 	require.Nil(t, rec, "get before insert should return nil")
 
 	// 插入后查询
 	daily := 10.0
 	require.NoError(t, repo.BulkInsertInitial(txCtx, []UserPlatformQuotaRecord{
-		{UserID: userID, Platform: "anthropic", DailyLimitUSD: &daily},
+		{UserID: userID, Platform: "openai", DailyLimitUSD: &daily},
 	}))
 
-	rec, err = repo.GetByUserPlatform(txCtx, userID, "anthropic")
+	rec, err = repo.GetByUserPlatform(txCtx, userID, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, rec)
 	require.Equal(t, userID, rec.UserID)
-	require.Equal(t, "anthropic", rec.Platform)
+	require.Equal(t, "openai", rec.Platform)
 	require.NotNil(t, rec.DailyLimitUSD)
 	require.InDelta(t, 10.0, *rec.DailyLimitUSD, 1e-9)
 }
@@ -180,12 +123,12 @@ func TestUserPlatformQuotaRepository_IncrementUsageWithReset_SameWindow(t *testi
 
 	repo := NewUserPlatformQuotaRepository(client)
 	now := time.Date(2026, 5, 22, 10, 0, 0, 0, time.UTC) // 周五
-	mustSeedQuotaRow(t, ctx, repo, userID, "anthropic")
+	mustSeedQuotaRow(t, ctx, repo, userID, "openai")
 
 	// 首次累加：window_start 为 NULL 视为窗口过期，usage 重置为 cost
-	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "anthropic", 1.5, now))
+	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "openai", 1.5, now))
 
-	rec, err := repo.GetByUserPlatform(ctx, userID, "anthropic")
+	rec, err := repo.GetByUserPlatform(ctx, userID, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, rec)
 	require.InDelta(t, 1.5, rec.DailyUsageUSD, 1e-9, "initial daily usage")
@@ -193,9 +136,9 @@ func TestUserPlatformQuotaRepository_IncrementUsageWithReset_SameWindow(t *testi
 	require.InDelta(t, 1.5, rec.MonthlyUsageUSD, 1e-9, "initial monthly usage")
 
 	// 同一天再次调用：应累加
-	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "anthropic", 0.5, now))
+	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "openai", 0.5, now))
 
-	rec, err = repo.GetByUserPlatform(ctx, userID, "anthropic")
+	rec, err = repo.GetByUserPlatform(ctx, userID, "openai")
 	require.NoError(t, err)
 	require.InDelta(t, 2.0, rec.DailyUsageUSD, 1e-9, "accumulated daily usage")
 	require.InDelta(t, 2.0, rec.WeeklyUsageUSD, 1e-9, "accumulated weekly usage")
@@ -208,15 +151,15 @@ func TestUserPlatformQuotaRepository_IncrementUsageWithReset_DailyReset(t *testi
 	userID := mustCreateUserForQuota(t, client)
 
 	repo := NewUserPlatformQuotaRepository(client)
-	mustSeedQuotaRow(t, ctx, repo, userID, "anthropic")
+	mustSeedQuotaRow(t, ctx, repo, userID, "openai")
 
 	day1 := time.Date(2026, 5, 22, 10, 0, 0, 0, time.UTC) // 周五（同一周、同一月）
 	day2 := time.Date(2026, 5, 23, 10, 0, 0, 0, time.UTC) // 周六（同一周、同一月）
 
-	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "anthropic", 3.0, day1))
-	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "anthropic", 1.0, day2))
+	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "openai", 3.0, day1))
+	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "openai", 1.0, day2))
 
-	rec, err := repo.GetByUserPlatform(ctx, userID, "anthropic")
+	rec, err := repo.GetByUserPlatform(ctx, userID, "openai")
 	require.NoError(t, err)
 	require.InDelta(t, 1.0, rec.DailyUsageUSD, 1e-9, "daily should reset to 1.0")
 	require.InDelta(t, 4.0, rec.WeeklyUsageUSD, 1e-9, "weekly should accumulate to 4.0 (same week)")
@@ -254,9 +197,9 @@ func TestUserPlatformQuotaRepository_IncrementUsageWithReset_NoRowIsNoop(t *test
 	repo := NewUserPlatformQuotaRepository(client)
 
 	now := time.Date(2026, 5, 22, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "anthropic", 1.5, now))
+	require.NoError(t, repo.IncrementUsageWithReset(ctx, userID, "openai", 1.5, now))
 
-	rec, err := repo.GetByUserPlatform(ctx, userID, "anthropic")
+	rec, err := repo.GetByUserPlatform(ctx, userID, "openai")
 	require.NoError(t, err)
 	require.Nil(t, rec, "increment on a missing row must not create one")
 
@@ -278,7 +221,7 @@ func TestUserPlatformQuotaRepository_ResetExpiredWindow(t *testing.T) {
 	// 先通过 ent 直接建一条记录
 	_, err := client.UserPlatformQuota.Create().
 		SetUserID(userID).
-		SetPlatform("gemini").
+		SetPlatform("openai").
 		SetDailyUsageUsd(10.0).
 		SetWeeklyUsageUsd(20.0).
 		SetMonthlyUsageUsd(50.0).
@@ -289,9 +232,9 @@ func TestUserPlatformQuotaRepository_ResetExpiredWindow(t *testing.T) {
 	require.NoError(t, err)
 
 	newStart := time.Date(2026, 5, 22, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, repo.ResetExpiredWindow(txCtx, userID, "gemini", "daily", newStart))
+	require.NoError(t, repo.ResetExpiredWindow(txCtx, userID, "openai", "daily", newStart))
 
-	rec, err := repo.GetByUserPlatform(txCtx, userID, "gemini")
+	rec, err := repo.GetByUserPlatform(txCtx, userID, "openai")
 	require.NoError(t, err)
 	require.InDelta(t, 0.0, rec.DailyUsageUSD, 1e-9, "daily usage reset to 0")
 	require.NotNil(t, rec.DailyWindowStart)
@@ -306,47 +249,27 @@ func TestUserPlatformQuotaRepository_ResetExpiredWindow_UnknownWindow(t *testing
 	client := testEntClient(t)
 
 	repo := NewUserPlatformQuotaRepository(client)
-	err := repo.ResetExpiredWindow(ctx, 999, "anthropic", "yearly", time.Now())
+	err := repo.ResetExpiredWindow(ctx, 999, "openai", "yearly", time.Now())
 	require.Error(t, err, "unknown window should return error")
 }
 
-func TestUserPlatformQuotaRepository_BulkInsertInitial_MultiRow(t *testing.T) {
-	ctx := context.Background()
+func TestUserPlatformQuotaRepository_BulkInsertInitial_MultiUser(t *testing.T) {
 	tx := testEntTx(t)
-	txCtx := dbent.NewTxContext(ctx, tx)
-	client := tx.Client()
-
-	userID := mustCreateUserForQuota(t, client)
-	repo := NewUserPlatformQuotaRepository(client)
-
-	d1, d2, d3 := 5.0, 10.0, 15.0
-	records := []UserPlatformQuotaRecord{
-		{UserID: userID, Platform: "anthropic", DailyLimitUSD: &d1},
-		{UserID: userID, Platform: "openai", DailyLimitUSD: &d2},
-		{UserID: userID, Platform: "gemini", DailyLimitUSD: &d3},
+	ctx := dbent.NewTxContext(context.Background(), tx)
+	repo := NewUserPlatformQuotaRepository(tx.Client())
+	var records []UserPlatformQuotaRecord
+	for _, daily := range []float64{5, 10, 15} {
+		records = append(records, UserPlatformQuotaRecord{UserID: mustCreateUserForQuota(t, tx.Client()), Platform: "openai", DailyLimitUSD: &daily})
 	}
-	require.NoError(t, repo.BulkInsertInitial(txCtx, records), "multi-row insert failed")
-
-	list, err := repo.ListByUser(txCtx, userID)
-	require.NoError(t, err)
-	require.Len(t, list, 3, "expected 3 rows, got %d", len(list))
-
-	// 验证 limit 值与传入一致（防占位符串位）
-	byPlatform := map[string]*UserPlatformQuotaRecord{}
-	for i := range list {
-		byPlatform[list[i].Platform] = &list[i]
+	require.NoError(t, repo.BulkInsertInitial(ctx, records))
+	for _, r := range records {
+		actual, err := repo.GetByUserPlatform(ctx, r.UserID, r.Platform)
+		require.NoError(t, err)
+		require.NotNil(t, actual)
+		require.Equal(t, r.DailyLimitUSD, actual.DailyLimitUSD)
 	}
-	require.NotNil(t, byPlatform["anthropic"], "anthropic record should exist")
-	require.NotNil(t, byPlatform["anthropic"].DailyLimitUSD, "anthropic daily limit should be set")
-	require.InDelta(t, 5.0, *byPlatform["anthropic"].DailyLimitUSD, 1e-9, "anthropic daily_limit = want 5.0")
-
-	require.NotNil(t, byPlatform["openai"], "openai record should exist")
-	require.NotNil(t, byPlatform["openai"].DailyLimitUSD, "openai daily limit should be set")
-	require.InDelta(t, 10.0, *byPlatform["openai"].DailyLimitUSD, 1e-9, "openai daily_limit = want 10.0")
-
-	require.NotNil(t, byPlatform["gemini"], "gemini record should exist")
-	require.NotNil(t, byPlatform["gemini"].DailyLimitUSD, "gemini daily limit should be set")
-	require.InDelta(t, 15.0, *byPlatform["gemini"].DailyLimitUSD, 1e-9, "gemini daily_limit = want 15.0")
+	records[0].Platform = "retired"
+	require.Error(t, repo.BulkInsertInitial(ctx, records))
 }
 
 func TestUserPlatformQuotaRepository_ResetExpiredWindow_NotFoundReturnsSentinel(t *testing.T) {
@@ -354,7 +277,7 @@ func TestUserPlatformQuotaRepository_ResetExpiredWindow_NotFoundReturnsSentinel(
 	client := testEntClient(t)
 	repo := NewUserPlatformQuotaRepository(client)
 
-	err := repo.ResetExpiredWindow(ctx, 99999, "anthropic", "daily", time.Now())
+	err := repo.ResetExpiredWindow(ctx, 99999, "openai", "daily", time.Now())
 	require.True(t, errors.Is(err, ErrUserPlatformQuotaNotFound),
 		"expected ErrUserPlatformQuotaNotFound, got %v", err)
 }
@@ -371,7 +294,7 @@ func TestBatchSnapshotUsage_OverwriteMultiKey(t *testing.T) {
 	userID2 := mustCreateUserForQuota(t, client)
 
 	repo := NewUserPlatformQuotaRepository(client)
-	mustSeedQuotaRow(t, ctx, repo, userID1, "anthropic")
+	mustSeedQuotaRow(t, ctx, repo, userID1, "openai")
 	mustSeedQuotaRow(t, ctx, repo, userID2, "openai")
 
 	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
@@ -383,7 +306,7 @@ func TestBatchSnapshotUsage_OverwriteMultiKey(t *testing.T) {
 	firstBatch := []UserPlatformQuotaSnapshot{
 		{
 			UserID:             userID1,
-			Platform:           "anthropic",
+			Platform:           "openai",
 			DailyUsageUSD:      1.0,
 			WeeklyUsageUSD:     3.0,
 			MonthlyUsageUSD:    5.0,
@@ -405,9 +328,9 @@ func TestBatchSnapshotUsage_OverwriteMultiKey(t *testing.T) {
 	require.NoError(t, repo.BatchSnapshotUsage(ctx, firstBatch, now), "first batch upsert")
 
 	// 验证首批 daily 值
-	rec1, err := repo.GetByUserPlatform(ctx, userID1, "anthropic")
+	rec1, err := repo.GetByUserPlatform(ctx, userID1, "openai")
 	require.NoError(t, err)
-	require.NotNil(t, rec1, "user1/anthropic should exist after first batch")
+	require.NotNil(t, rec1, "user1/openai should exist after first batch")
 	require.InDelta(t, 1.0, rec1.DailyUsageUSD, 1e-9, "user1 daily after first batch")
 	require.InDelta(t, 3.0, rec1.WeeklyUsageUSD, 1e-9, "user1 weekly after first batch")
 	require.InDelta(t, 5.0, rec1.MonthlyUsageUSD, 1e-9, "user1 monthly after first batch")
@@ -422,7 +345,7 @@ func TestBatchSnapshotUsage_OverwriteMultiKey(t *testing.T) {
 	secondBatch := []UserPlatformQuotaSnapshot{
 		{
 			UserID:             userID1,
-			Platform:           "anthropic",
+			Platform:           "openai",
 			DailyUsageUSD:      9.9,  // 新值，不是 1.0+9.9=10.9
 			WeeklyUsageUSD:     19.9, // 新值，不是 3.0+19.9=22.9
 			MonthlyUsageUSD:    29.9, // 新值
@@ -444,7 +367,7 @@ func TestBatchSnapshotUsage_OverwriteMultiKey(t *testing.T) {
 	require.NoError(t, repo.BatchSnapshotUsage(ctx, secondBatch, now2), "second batch upsert")
 
 	// 验证第二批覆盖：daily 应为新值，不是累加
-	rec1After, err := repo.GetByUserPlatform(ctx, userID1, "anthropic")
+	rec1After, err := repo.GetByUserPlatform(ctx, userID1, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, rec1After)
 	require.InDelta(t, 9.9, rec1After.DailyUsageUSD, 1e-9, "user1 daily must be overwritten to 9.9 (not accumulated)")
@@ -482,8 +405,8 @@ func TestBatchSnapshotUsage_NoRowIsNoop(t *testing.T) {
 	}
 
 	// 从未有行
-	require.NoError(t, repo.BatchSnapshotUsage(ctx, []UserPlatformQuotaSnapshot{snap("anthropic")}, now))
-	rec, err := repo.GetByUserPlatform(ctx, userID, "anthropic")
+	require.NoError(t, repo.BatchSnapshotUsage(ctx, []UserPlatformQuotaSnapshot{snap("openai")}, now))
+	rec, err := repo.GetByUserPlatform(ctx, userID, "openai")
 	require.NoError(t, err)
 	require.Nil(t, rec, "snapshot must not create a row")
 

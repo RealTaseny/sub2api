@@ -3,7 +3,6 @@
 package account
 
 import (
-	"fmt"
 	"time"
 
 	"entgo.io/ent"
@@ -76,8 +75,6 @@ const (
 	FieldSessionWindowStatus = "session_window_status"
 	// FieldParentAccountID holds the string denoting the parent_account_id field in the database.
 	FieldParentAccountID = "parent_account_id"
-	// FieldQuotaDimension holds the string denoting the quota_dimension field in the database.
-	FieldQuotaDimension = "quota_dimension"
 	// EdgeGroups holds the string denoting the groups edge name in mutations.
 	EdgeGroups = "groups"
 	// EdgeProxy holds the string denoting the proxy edge name in mutations.
@@ -161,7 +158,6 @@ var Columns = []string{
 	FieldSessionWindowEnd,
 	FieldSessionWindowStatus,
 	FieldParentAccountID,
-	FieldQuotaDimension,
 }
 
 var (
@@ -221,32 +217,6 @@ var (
 	// SessionWindowStatusValidator is a validator for the "session_window_status" field. It is called by the builders before save.
 	SessionWindowStatusValidator func(string) error
 )
-
-// QuotaDimension defines the type for the "quota_dimension" enum field.
-type QuotaDimension string
-
-// QuotaDimensionGlobal is the default value of the QuotaDimension enum.
-const DefaultQuotaDimension = QuotaDimensionGlobal
-
-// QuotaDimension values.
-const (
-	QuotaDimensionGlobal QuotaDimension = "global"
-	QuotaDimensionSpark  QuotaDimension = "spark"
-)
-
-func (qd QuotaDimension) String() string {
-	return string(qd)
-}
-
-// QuotaDimensionValidator is a validator for the "quota_dimension" field enum values. It is called by the builders before save.
-func QuotaDimensionValidator(qd QuotaDimension) error {
-	switch qd {
-	case QuotaDimensionGlobal, QuotaDimensionSpark:
-		return nil
-	default:
-		return fmt.Errorf("account: invalid enum value for quota_dimension field: %q", qd)
-	}
-}
 
 // OrderOption defines the ordering options for the Account queries.
 type OrderOption func(*sql.Selector)
@@ -394,11 +364,6 @@ func BySessionWindowStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByParentAccountID orders the results by the parent_account_id field.
 func ByParentAccountID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldParentAccountID, opts...).ToFunc()
-}
-
-// ByQuotaDimension orders the results by the quota_dimension field.
-func ByQuotaDimension(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldQuotaDimension, opts...).ToFunc()
 }
 
 // ByGroupsCount orders the results by groups count.
