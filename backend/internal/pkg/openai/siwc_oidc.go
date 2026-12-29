@@ -38,6 +38,10 @@ func (e *ExpiredSIWCIdentity) Unwrap() error { return ErrSIWCExpiredIdentity }
 
 type SIWCClaims struct {
 	jwt.RegisteredClaims
+	EmailVerified bool `json:"email_verified"`
+	Auth          struct {
+		AccountID string `json:"chatgpt_account_id"`
+	} `json:"https://api.openai.com/auth"`
 	Nonce string `json:"nonce"`
 	Email string `json:"email"`
 	Name  string `json:"name"`

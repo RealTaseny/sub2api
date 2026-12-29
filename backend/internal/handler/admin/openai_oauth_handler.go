@@ -212,3 +212,51 @@ func (h *OpenAIOAuthHandler) RevokeAccountTokens(c *gin.Context) {
 		response.Success(c, dto.AccountFromService(updated))
 	}
 }
+
+func (h *OpenAIOAuthHandler) StartCodex(c *gin.Context) {
+	id, ok := siwcAccountID(c)
+	if !ok {
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	result, err := h.oauth.StartCodex(c.Request.Context(), id)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, result)
+	}
+}
+
+func (h *OpenAIOAuthHandler) CompleteCodex(c *gin.Context) {
+	id, ok := siwcAccountID(c)
+	var input service.OpenAIExchangeCodeInput
+	if !ok || !bindSIWC(c, &input) {
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	account, err := h.oauth.CompleteCodex(c.Request.Context(), id, input)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, dto.AccountFromService(account))
+	}
+}
+
+func (h *OpenAIOAuthHandler) DisconnectCodex(c *gin.Context) {
+	id, ok := siwcAccountID(c)
+	if !ok {
+		return
+	}
+	account, err := h.oauth.DisconnectCodex(c.Request.Context(), id)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, dto.AccountFromService(account))
+	}
+}
+
+func (h *OpenAIOAuthHandler) RefreshCodexPlan(c *gin.Context) {
+	id, ok := siwcAccountID(c)
+	if !ok {
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	account, err := h.oauth.RefreshCodexPlan(c.Request.Context(), id)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, dto.AccountFromService(account))
+	}
+}

@@ -4,7 +4,7 @@ package service
 // 同时用于审计日志与历史凭据脱敏。
 var SensitiveCredentialKeys = []string{
 	// OAuth
-	"access_token", "refresh_token", "id_token", "agent_private_key",
+	"access_token", "refresh_token", "id_token", "agent_private_key", "codex_oauth",
 	// API Key 类
 	"api_key", "session_key", "cookie",
 	// Sensitive values that may still appear in historical logs.

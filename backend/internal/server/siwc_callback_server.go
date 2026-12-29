@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -50,7 +51,11 @@ func siwcCallback(host string, complete func(context.Context, service.OpenAIExch
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Host != host || r.URL.EscapedPath() != "/auth/callback" {
+		allowedHost := host
+		if strings.HasPrefix(r.URL.Query().Get("state"), "codex.") {
+			allowedHost = "localhost:1455"
+		}
+		if r.Host != allowedHost || r.URL.EscapedPath() != "/auth/callback" {
 			http.NotFound(w, r)
 			return
 		}

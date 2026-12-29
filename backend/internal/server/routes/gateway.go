@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterGatewayRoutes exposes only the SIWC-compatible OpenAI HTTP surface.
+// RegisterGatewayRoutes keeps image routes behind the same API key and group checks.
 func RegisterGatewayRoutes(r *gin.Engine, h *handler.Handlers, apiKeyAuth middleware.APIKeyAuthMiddleware, ops *service.OpsService, cfg *config.Config) {
 	v1 := r.Group("/v1")
 	budget := httputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
@@ -22,5 +22,7 @@ func RegisterGatewayRoutes(r *gin.Engine, h *handler.Handlers, apiKeyAuth middle
 	v1.GET("/models", h.OpenAIGateway.Models)
 	v1.GET("/models/:model", h.OpenAIGateway.Models)
 	v1.POST("/responses", h.OpenAIGateway.Responses)
+	v1.POST("/images/generations", h.OpenAIGateway.Images)
+	v1.POST("/images/edits", h.OpenAIGateway.Images)
 	v1.POST("/chat/completions", h.OpenAIGateway.ChatCompletions)
 }

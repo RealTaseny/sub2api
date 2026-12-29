@@ -71,6 +71,7 @@ func (h *OpenAIGatewayHandler) billingError(c *gin.Context, err error) {
 	h.errorResponse(c, status, code, message)
 }
 
+func (h *OpenAIGatewayHandler) Images(c *gin.Context)          { h.inference(c, false) }
 func (h *OpenAIGatewayHandler) Responses(c *gin.Context)       { h.inference(c, false) }
 func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) { h.inference(c, true) }
 
@@ -90,6 +91,19 @@ func (h *OpenAIGatewayHandler) inference(c *gin.Context, chat bool) {
 		}
 		return
 	}
+	imageEvent := ""
+	if path := GetInboundEndpoint(c); path == "/v1/images/generations" || path == "/v1/images/edits" {
+		edit := path == "/v1/images/edits"
+		imageEvent = "image_generation"
+		if edit {
+			imageEvent = "image_edit"
+		}
+		raw, err = service.NormalizeCodexImages(raw, c.GetHeader("Content-Type"), edit)
+		if err != nil {
+			h.errorResponse(c, 400, "invalid_request_error", err.Error())
+			return
+		}
+	}
 	ctx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
 	c.Request = c.Request.WithContext(ctx)
 	in, err := h.gatewayService.PrepareSIWCRequest(ctx, key, raw, chat, c.GetHeader("Session-Id"))
@@ -101,6 +115,7 @@ func (h *OpenAIGatewayHandler) inference(c *gin.Context, chat bool) {
 		service.WriteSIWCFailure(c, nil, failure, chat)
 		return
 	}
+	in.ImageEvent = imageEvent
 	if len(in.Ignored) > 0 {
 		c.Header("X-SIWC-Ignored-Params", strings.Join(in.Ignored, ","))
 	}
@@ -153,7 +168,7 @@ func (h *OpenAIGatewayHandler) inference(c *gin.Context, chat bool) {
 		}
 		h.recordCyberPolicyIfMarked(c, key, account, in.Model, raw)
 		h.recordOpenAISafetyIfMarked(c, key, account, in.Model, raw)
-		if failure == nil {
+		if failure == nil && !in.CodexImage {
 			h.gatewayService.BindSIWCSession(ctx, *key.GroupID, in, account.ID)
 		}
 		// Every attempted stream exits through this single billing site. In
@@ -253,7 +268,7 @@ func (h *OpenAIGatewayHandler) attempt(c *gin.Context, key *service.APIKey, in *
 		service.RecordSIWCUpstreamFailure(c, account, headers, failure)
 		// Written includes every committed header, comment and delta, even
 		// if no model content has been received yet.
-		if c.Writer.Written() || len(excluded) >= h.maxAccountSwitches || !canSwitchSIWCAccount(failure) {
+		if c.Writer.Written() || (in != nil && in.CodexImage) || len(excluded) >= h.maxAccountSwitches || !canSwitchSIWCAccount(failure) {
 			break
 		}
 		excluded[account.ID] = true

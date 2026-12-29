@@ -115,3 +115,29 @@ func TestSIWCOwnerTokenLock(t *testing.T) {
 	require.NoError(t, cache.ReleaseRefreshLock(ctx, key, second))
 	require.False(t, instance.Exists(oauthRefreshLockKeyPrefix+key))
 }
+
+func TestCodexTokenContract(t *testing.T) {
+	calls := 0
+	client := &openaiOAuthService{client: func(proxy string) (*http.Client, error) {
+		return &http.Client{Transport: siwcTransport(func(req *http.Request) (*http.Response, error) {
+			require.Equal(t, "https://auth.openai.com/oauth/token", req.URL.String())
+			require.NoError(t, req.ParseForm())
+			require.Equal(t, openai.CodexClientID, req.PostForm.Get("client_id"))
+			require.NotContains(t, req.PostForm, "resource")
+			if calls == 0 {
+				require.Equal(t, "verifier", req.PostForm.Get("code_verifier"))
+				require.Equal(t, "http://localhost:1455/auth/callback", req.PostForm.Get("redirect_uri"))
+			} else {
+				require.Equal(t, "refresh", req.PostForm.Get("refresh_token"))
+			}
+			calls++
+			return siwcHTTPResponse(200, `{"access_token":"new","expires_in":1000}`), nil
+		})}, nil
+	}}
+	session := &openai.OAuthSession{Codex: true, CodeVerifier: "verifier", RedirectURI: "http://localhost:1455/auth/callback"}
+	_, err := client.ExchangeCode(t.Context(), session, "code", openai.CodexClientID)
+	require.NoError(t, err)
+	_, err = client.RefreshCodex(t.Context(), "refresh", "")
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+}

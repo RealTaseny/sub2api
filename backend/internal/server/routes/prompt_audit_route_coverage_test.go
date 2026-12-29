@@ -22,7 +22,7 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 			routes = append(routes, route.Path)
 		}
 	}
-	require.ElementsMatch(t, []string{"/v1/responses", "/v1/chat/completions"}, routes)
+	require.ElementsMatch(t, []string{"/v1/responses", "/v1/chat/completions", "/v1/images/generations", "/v1/images/edits"}, routes)
 	source, err := os.ReadFile(filepath.Join("..", "..", "handler", "openai_inference.go"))
 	require.NoError(t, err)
 	require.Contains(t, string(source), "checkSecurityAudit")

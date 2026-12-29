@@ -209,6 +209,10 @@ func validSIWCTokens(a *Account) bool {
 
 func applySIWCClaims(creds map[string]any, claims *openai.SIWCClaims) {
 	creds["subject"] = claims.Subject
+	creds["email_verified"] = claims.EmailVerified
+	if claims.Auth.AccountID != "" {
+		creds["siwc_workspace"] = claims.Auth.AccountID
+	}
 	creds["issuer"] = openai.SIWCIssuer
 	if claims.Email != "" {
 		creds["email"] = claims.Email
@@ -234,6 +238,7 @@ func clearedSIWCCredentials(account *Account, forget bool) map[string]any {
 		clean["model_mapping"] = mapping
 	}
 	if !forget {
+		preserveCodex(account, clean)
 		for _, key := range []string{"client_id", "subject", "email", "name", "ext_agent_host_id", "issuer"} {
 			if value := account.GetCredential(key); value != "" {
 				clean[key] = value

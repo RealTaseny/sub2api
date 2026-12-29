@@ -309,6 +309,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		ImageInputTokens:         result.Usage.ImageInputTokens,
 		ImageOutputTokens:        result.Usage.ImageOutputTokens,
 		ImageSizeBreakdown:       imageSizeBreakdown,
+		ImageCount:               result.ImageCount,
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost

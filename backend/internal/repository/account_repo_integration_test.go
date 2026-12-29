@@ -1451,3 +1451,37 @@ func (s *AccountRepoSuite) TestMetadataAndBindingsShareTransaction() {
 	s.Empty(saved.GroupIDs)
 	s.Equal("protected", saved.GetCredential("refresh_token"))
 }
+
+func (s *AccountRepoSuite) TestCodexBindingDoesNotRotateSIWC() {
+	a := mustCreateAccount(s.T(), s.client, &service.Account{
+		Name: "test-dual-login", Status: service.StatusActive, Schedulable: true, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+		Credentials: map[string]any{"siwc_state": "ready", "access_token": "primary", "_token_version": 7},
+		Extra:       map[string]any{"codex_5h_used_percent": 55},
+	})
+	linked, err := s.repo.UpdateCodexBinding(s.ctx, a, map[string]any{"codex_state": "ready", "codex_oauth": map[string]any{"access_token": "secondary"}}, true)
+	s.Require().NoError(err)
+	s.Require().True(linked)
+	stale, err := s.repo.UpdateCodexBinding(s.ctx, a, map[string]any{}, true)
+	s.Require().NoError(err)
+	s.Require().False(stale)
+	saved, err := s.repo.SaveCodexPlan(s.ctx, a.ID, 1, map[string]any{"codex_5h_used_percent": 32})
+	s.Require().NoError(err)
+	s.Require().True(saved)
+	current, err := s.repo.GetByID(s.ctx, a.ID)
+	s.Require().NoError(err)
+	s.Require().Equal("primary", current.GetCredential("access_token"))
+	s.Require().EqualValues(7, current.GetCredentialAsInt64("_token_version"))
+	s.Require().EqualValues(32, current.QuotaSnapshot()["codex_5h_used_percent"])
+	s.Require().True(current.Schedulable)
+	unlinked, err := s.repo.UpdateCodexBinding(s.ctx, current, map[string]any{}, true)
+	s.Require().NoError(err)
+	s.Require().True(unlinked)
+	saved, err = s.repo.SaveCodexPlan(s.ctx, a.ID, 1, map[string]any{"codex_5h_used_percent": 99})
+	s.Require().NoError(err)
+	s.Require().False(saved)
+	current, err = s.repo.GetByID(s.ctx, a.ID)
+	s.Require().NoError(err)
+	s.Require().NotContains(current.Credentials, "codex_oauth")
+	s.Require().NotContains(current.Extra, "codex_plan")
+	s.Require().EqualValues(55, current.QuotaSnapshot()["codex_5h_used_percent"])
+}

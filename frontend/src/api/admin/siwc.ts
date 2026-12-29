@@ -35,6 +35,24 @@ export type SIWCSessionStatus = 'pending' | 'authorized' | 'failed' | 'expired'
 const base = '/admin/openai'
 
 export const siwcAPI = {
+  async startCodex(id: number, signal: AbortSignal) {
+    const { data } = await apiClient.post<SIWCSession>(base + '/accounts/' + id + '/codex/start', {}, { signal })
+    return data
+  },
+  async completeCodex(id: number, sessionID: string, callback?: SIWCCallback) {
+    const { data } = await apiClient.post<Account>(base + '/accounts/' + id + '/codex/complete', {
+      session_id: sessionID, ...callback
+    })
+    return data
+  },
+  async disconnectCodex(id: number) {
+    const { data } = await apiClient.post<Account>(base + '/accounts/' + id + '/codex/disconnect')
+    return data
+  },
+  async codexQuota(id: number) {
+    const { data } = await apiClient.post<Account>(base + '/accounts/' + id + '/codex/quota')
+    return data
+  },
   async start(params: { proxy_id?: number; account_id?: number; consent?: boolean }, signal: AbortSignal) {
     const { data } = await apiClient.post<SIWCSession>(base + '/generate-auth-url', params, { signal })
     return data

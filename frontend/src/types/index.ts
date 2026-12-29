@@ -849,12 +849,14 @@ export interface Account {
   credentials?: {
     email?: string
     siwc_state?: SIWCState
+    codex_state?: 'ready' | 'reauth_required'
     model_mapping?: Record<string, string>
   }
   credentials_status?: Record<string, boolean>
   extra?: {
     siwc_migration_state?: 'legacy_codex_enrollment_required' | 'retired_legacy_type' | 'enrolled' | 'unregistered'
     admin_paused?: boolean
+    codex_usage_updated_at?: string
     codex_5h_used_percent?: number
     codex_5h_reset_at?: string
     codex_7d_used_percent?: number

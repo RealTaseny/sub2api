@@ -335,6 +335,33 @@ func (s *OpenAIGatewayService) consumeSIWCStream(c *gin.Context, body io.Reader,
 			if kind == "response.failed" || kind == "error" {
 				return openai.SIWCFailure(event)
 			}
+			if in.ImageEvent != "" && result.UpstreamEndpoint != codexEndpoint {
+				if !strings.HasPrefix(kind, "image_generation.") && !strings.HasPrefix(kind, "image_edit.") {
+					continue
+				}
+				_, suffix, _ := strings.Cut(kind, ".")
+				if suffix == "failed" || event["error"] != nil {
+					return openai.SIWCFailure(event)
+				}
+				if suffix != "partial_image" && suffix != "completed" {
+					continue
+				}
+				name := in.ImageEvent + "." + suffix
+				event["type"] = name
+				if suffix == "completed" {
+					if b64, _ := event["b64_json"].(string); b64 == "" {
+						return openai.SIWCProtocolError()
+					}
+					result.Usage = nativeUsage(event)
+					result.ImageCount = 1
+				}
+				data, _ := json.Marshal(event)
+				write(name, data)
+				if suffix == "completed" {
+					return nil
+				}
+				continue
+			}
 			terminal := kind == "response.completed" || kind == "response.incomplete"
 			resp, _ := event["response"].(map[string]any)
 			if terminal && resp == nil {
@@ -346,14 +373,48 @@ func (s *OpenAIGatewayService) consumeSIWCStream(c *gin.Context, body io.Reader,
 			if client.Err() != nil {
 				disconnected()
 			}
+			if chat == nil {
+				patcher.Patch(event)
+			}
+			var images []map[string]any
+			var imageUsage map[string]any
+			if terminal && in.CodexImage {
+				images = imageItems(resp)
+				result.ImageCount = len(images)
+				imageUsage = codexImageUsage(resp, result, in.ImageEvent != "")
+			}
 			if result.ClientDisconnect {
 				if terminal {
 					return nil
 				}
 				continue
 			}
-			if chat == nil {
-				patcher.Patch(event)
+			if in.ImageEvent != "" {
+				if !terminal {
+					if in.Stream && kind == "response.image_generation_call.partial_image" {
+						imageStreamFrame(write, in.ImageEvent, "partial_image", map[string]any{"b64_json": event["partial_image_b64"], "partial_image_index": event["partial_image_index"]})
+					}
+					continue
+				}
+				if len(images) == 0 {
+					return openai.NewSIWCError(502, "image_generation_failed", "Codex returned no image.")
+				}
+				if in.Stream {
+					for _, image := range images {
+						if imageUsage != nil {
+							image["usage"] = imageUsage
+						}
+						imageStreamFrame(write, in.ImageEvent, "completed", image)
+					}
+				} else {
+					maps.Copy(c.Writer.Header(), result.ResponseHeaders)
+					data := map[string]any{"created": time.Now().Unix(), "data": images}
+					if imageUsage != nil {
+						data["usage"] = imageUsage
+					}
+					c.JSON(http.StatusOK, data)
+				}
+				return nil
 			}
 			if in.Model != result.UpstreamModel && result.UpstreamModel != "" && resp["model"] == result.UpstreamModel {
 				resp["model"] = in.Model

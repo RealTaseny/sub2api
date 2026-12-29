@@ -439,7 +439,7 @@ func (s *AccountUsageService) GetPassiveUsage(ctx context.Context, id int64) (*U
 		return nil, ErrAccountNotFound
 	}
 	info := &UsageInfo{Source: "passive"}
-	applyExtraToUsage(info, account.Extra, time.Now())
+	applyExtraToUsage(info, account.QuotaSnapshot(), time.Now())
 	return info, nil
 }
 
@@ -469,7 +469,7 @@ func (s *AccountUsageService) GetUsageBatch(ctx context.Context, ids []int64) (m
 			return nil, nil, err
 		}
 		info := &UsageInfo{Source: "passive"}
-		applyExtraToUsage(info, a.Extra, now)
+		applyExtraToUsage(info, a.QuotaSnapshot(), now)
 		result[a.ID] = info
 	}
 	for _, id := range ids {

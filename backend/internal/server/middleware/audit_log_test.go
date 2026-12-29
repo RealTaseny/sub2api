@@ -203,6 +203,7 @@ func TestSIWCAuditOmitsEntireBodies(t *testing.T) {
 	}, gin.HandlerFunc(NewAuditLogMiddleware(audit)))
 	routes := []string{"POST accounts", "POST accounts/bulk-update", "POST accounts/data", "PUT accounts/:id",
 		"POST openai/create-from-oauth", "POST openai/generate-auth-url", "POST openai/import-siwc", "POST openai/session-status",
+		"POST openai/accounts/:id/codex/start", "POST openai/accounts/:id/codex/complete", "POST openai/accounts/:id/codex/disconnect", "POST openai/accounts/:id/codex/quota",
 		"POST openai/accounts/:id/complete-reauth", "POST openai/accounts/:id/revoke", "POST openai/accounts/:id/refresh"}
 	const canary = `{"auth_url":"http://127.0.0.1:1455/auth/callback?code=private-code","credentials":{"id_token":"private-token"},"session_id":"private-id"}`
 	for _, route := range routes {

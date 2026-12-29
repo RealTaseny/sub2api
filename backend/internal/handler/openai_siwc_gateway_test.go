@@ -37,8 +37,13 @@ func (r *siwcGatewayAccounts) GetByID(_ context.Context, id int64) (*service.Acc
 		if a.ID == id {
 			// The scheduler carries no secrets. Authentication must obtain
 			// verified SIWC credentials from the repository.
+			codex := a.GetCredential("codex_state")
 			a.Credentials = map[string]any{"siwc_state": "ready", "client_id": "client", "subject": "user", "ext_agent_host_id": "host", "scope": openai.SIWCDirectScope,
 				"expires_at": time.Now().Add(2 * time.Hour).Unix(), "access_token": "secret", "refresh_token": "refresh", "_token_version": 1}
+			if codex == "ready" {
+				a.Credentials["codex_state"] = "ready"
+				a.Credentials["codex_oauth"] = map[string]any{"subject": "user", "workspace": "w1", "access_token": "image-key", "refresh_token": "image-rt", "expires_at": time.Now().Add(time.Hour).Unix()}
+			}
 			return &a, nil
 		}
 	}
@@ -65,6 +70,28 @@ func (u *siwcGatewayUpstream) Do(req *http.Request, proxy string, id int64, _ in
 	require.True(u.t, service.HTTPUpstreamRedirectsDisabled(req.Context()))
 	require.Equal(u.t, service.HTTPUpstreamProfileOpenAI, service.HTTPUpstreamProfileFromContext(req.Context()))
 	require.Equal(u.t, "identity", req.Header.Get("Accept-Encoding"))
+	if req.URL.Host == "chatgpt.com" {
+		require.Contains(u.t, []string{"/backend-api/codex/responses", "/backend-api/codex/images/generations", "/backend-api/codex/images/edits"}, req.URL.Path)
+		require.Equal(u.t, "Bearer image-key", req.Header.Get("Authorization"))
+		require.Equal(u.t, "w1", req.Header.Get("ChatGPT-Account-ID"))
+		require.Empty(u.t, req.Header.Get("Cookie"))
+		require.Empty(u.t, req.Header.Get("OpenAI-Organization"))
+		var body map[string]any
+		require.NoError(u.t, json.NewDecoder(req.Body).Decode(&body))
+		if req.URL.Path == "/backend-api/codex/responses" {
+			require.Equal(u.t, true, body["stream"])
+			require.Equal(u.t, false, body["store"])
+		} else {
+			require.Equal(u.t, "gpt-image-2", body["model"])
+			require.Equal(u.t, "a lake", body["prompt"])
+			require.NotContains(u.t, body, "tools")
+		}
+		u.bodies = append(u.bodies, body)
+		u.accounts = append(u.accounts, id)
+		u.requests = append(u.requests, req)
+		require.GreaterOrEqual(u.t, len(u.replies), len(u.requests))
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(u.replies[len(u.requests)-1]))}, nil
+	}
 	require.Equal(u.t, "Bearer secret", req.Header.Get("Authorization"))
 	require.Empty(u.t, req.Header.Get("Cookie"))
 	require.Empty(u.t, req.Header.Get("OpenAI-Organization"))
@@ -152,7 +179,7 @@ func testSIWCGateway(t *testing.T, n int, replies ...string) *siwcGatewayHarness
 	concurrency := service.NewConcurrencyService(&helperConcurrencyCacheStub{})
 	rates := service.NewRateLimitService(r, nil, nil)
 	gateway := service.NewOpenAIGatewayService(r, logs, billing, nil, nil, nil, nil, cfg, nil, concurrency,
-		service.NewBillingService(cfg, nil), rates, cache, upstream, &service.DeferredService{}, service.NewOpenAITokenProvider(r, nil, nil), nil, nil, nil, nil, nil, nil)
+		service.NewBillingService(cfg, nil), rates, cache, upstream, &service.DeferredService{}, service.NewOpenAITokenProvider(r, nil, service.NewOAuthRefreshAPI(r, nil, nil, nil, cfg)), nil, nil, nil, nil, nil, nil)
 	handler := NewOpenAIGatewayHandler(gateway, concurrency, cache, nil, nil, nil, nil, nil, cfg)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
@@ -161,6 +188,8 @@ func testSIWCGateway(t *testing.T, n int, replies ...string) *siwcGatewayHarness
 		c.Set(string(middleware.ContextKeyAPIKey), key)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7})
 	})
+	router.POST("/v1/images/generations", handler.Images)
+	router.POST("/v1/images/edits", handler.Images)
 	router.POST(EndpointResponses, handler.Responses)
 	router.POST(EndpointChatCompletions, handler.ChatCompletions)
 	router.GET(EndpointModels, handler.Models)
@@ -300,4 +329,64 @@ func TestSIWCModelRetrievalSelectsMatchingAccount(t *testing.T) {
 	require.Equal(t, 404, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "model_not_found")
 	require.Len(t, h.upstream.accounts, 1)
+}
+
+const codexImageReply = `data: {"type":"codex.rate_limits","rate_limits":{"primary":{"used_percent":27,"window_minutes":300}}}
+
+data: {"type":"response.image_generation_call.partial_image","partial_image_index":0,"partial_image_b64":"AA=="}
+
+data: {"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call","result":"YWJj","size":"1024x1024"}}
+
+data: {"type":"response.completed","response":{"id":"img_response","output":[],"tool_usage":{"image_gen":{"input_tokens":12,"output_tokens":33}}}}
+
+`
+
+func TestDualAuthorizationRoutes(t *testing.T) {
+	t.Setenv("SUB2API_IMAGES_MAIN_MODEL", "driver")
+	for _, tc := range []struct{ path, body, want string }{
+		{"/v1/images/generations", `{"model":"gpt-image-2","prompt":"a lake"}`, `"b64_json":"YWJj"`},
+		{"/v1/images/edits", `{"image":"data:image/png;base64,YWJj","prompt":"a lake","stream":true}`, "event: image_edit.completed"},
+		{"/v1/responses", `{"model":"gpt-5.4","input":"a lake","tools":[{"type":"image_generation"}]}`, `"result":"YWJj"`},
+	} {
+		reply := codexImageReply
+		endpoint := "/backend-api/codex/responses"
+		if tc.path == "/v1/images/generations" {
+			reply = `{"data":[{"b64_json":"YWJj"}],"usage":{"input_tokens":12,"output_tokens":33}}`
+			endpoint = "/backend-api/codex/images/generations"
+		}
+		if tc.path == "/v1/images/edits" {
+			reply = `data: {"type":"image_generation.partial_image","b64_json":"AA=="}
+
+data: {"type":"image_generation.completed","b64_json":"YWJj","usage":{"input_tokens":12,"output_tokens":33}}
+
+`
+			endpoint = "/backend-api/codex/images/edits"
+		}
+		h := testSIWCGateway(t, 2, reply, siwcOutput)
+		missing := h.request(tc.path, tc.body)
+		require.Equal(t, 503, missing.Code, missing.Body.String())
+		require.Contains(t, missing.Body.String(), "codex_login_required")
+		require.Empty(t, h.upstream.requests)
+		h.accounts.accounts[1].Credentials["codex_state"] = "ready"
+		w := h.request(tc.path, tc.body)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), tc.want)
+		require.NotContains(t, w.Body.String(), "codex.rate_limits")
+		require.Equal(t, []int64{2}, h.upstream.accounts)
+		require.Len(t, h.logs.entries, 1)
+		require.Equal(t, 1, h.logs.entries[0].ImageCount)
+		require.Equal(t, 33, h.logs.entries[0].ImageOutputTokens)
+		require.Equal(t, tc.path, *h.logs.entries[0].InboundEndpoint)
+		require.Equal(t, endpoint, *h.logs.entries[0].UpstreamEndpoint)
+		if tc.path == "/v1/images/edits" {
+			require.NotEmpty(t, h.upstream.bodies[0]["images"])
+		}
+		if tc.path == "/v1/images/edits" {
+			require.Contains(t, w.Body.String(), "image_edit.partial_image")
+		}
+		w = h.request("/v1/responses", `{"model":"gpt-5.4","input":[{"role":"user","content":[{"type":"input_image","image_url":"https://example.com/image.png"}]}]}`)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Len(t, h.upstream.requests, 2)
+		require.Equal(t, "api.openai.com", h.upstream.requests[1].URL.Host)
+	}
 }

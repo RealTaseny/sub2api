@@ -178,7 +178,11 @@ func (s *OpenAIGatewayService) observeSIWCLimit(ctx context.Context, a *Account,
 func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCInference) (*OpenAIForwardResult, *openai.SIWCError) {
 	started := time.Now()
 	ctx := c.Request.Context()
-	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
+	endpoint := openAIResponsesUpstreamEndpoint
+	if in.CodexImage {
+		endpoint = codexEndpoint
+	}
+	SetActualOpenAIUpstreamEndpoint(c, endpoint)
 	body := maps.Clone(in.Body)
 	upstream := a.GetMappedModel(in.MappedModel)
 	body["model"] = upstream
@@ -187,9 +191,9 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 	} else if in.ForceFast {
 		body["service_tier"] = "priority"
 	}
-	SetOpsUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
+	SetOpsUpstreamEndpoint(c, endpoint)
 	SetOpsUpstreamModel(c, upstream)
-	result := &OpenAIForwardResult{Model: in.Model, Stream: in.Stream, UpstreamEndpoint: openAIResponsesUpstreamEndpoint,
+	result := &OpenAIForwardResult{Model: in.Model, Stream: in.Stream, UpstreamEndpoint: endpoint,
 		ServiceTier: extractOpenAIServiceTier(body), RequestedReasoningEffort: in.RequestedReasoningEffort}
 	if upstream != in.Model {
 		result.UpstreamModel = upstream
@@ -202,11 +206,25 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 	if tier, ok := body["service_tier"].(string); ok && tier == "fast" {
 		body["service_tier"] = "priority"
 	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return nil, openai.InvalidSIWCParam("", "Invalid request.")
+	if in.CodexImage {
+		if err := codexImageBody(body, in.ImageEvent != ""); err != nil {
+			return nil, openai.InvalidSIWCParam("model", err.Error())
+		}
 	}
-	resp, failure := s.sendSIWC(ctx, a, c.Request.Header, "", payload, in.SessionID)
+	var resp *http.Response
+	var failure *openai.SIWCError
+	if in.CodexImage {
+		resp, endpoint, failure = s.sendCodexImage(ctx, a, in, body, upstream)
+		result.UpstreamEndpoint = endpoint
+		SetOpsUpstreamEndpoint(c, endpoint)
+		SetActualOpenAIUpstreamEndpoint(c, endpoint)
+	} else {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return nil, openai.InvalidSIWCParam("", "Invalid request.")
+		}
+		resp, failure = s.sendSIWC(ctx, a, c.Request.Header, "", payload, in.SessionID)
+	}
 	if resp != nil {
 		result.quota = quotaFromHeaders(resp.Header)
 		result.ResponseHeaders = s.siwcResponseHeaders(resp.Header)
@@ -222,7 +240,11 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 	}
 	if failure == nil {
 		defer func() { _ = resp.Body.Close() }()
-		failure = s.consumeSIWCStream(c, resp.Body, in, result, started)
+		if in.ImageEvent != "" && endpoint != codexEndpoint && (!in.Stream || strings.Contains(resp.Header.Get("Content-Type"), "application/json")) {
+			failure = consumeNativeImageJSON(c, resp.Body, in, result, started)
+		} else {
+			failure = s.consumeSIWCStream(c, resp.Body, in, result, started)
+		}
 	}
 	result.Duration = time.Since(started)
 	if failure != nil {
@@ -234,7 +256,7 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 			result.Usage = OpenAIUsage{}
 		}
 	}
-	if resp != nil {
+	if resp != nil && !in.CodexImage {
 		s.observeSIWCLimit(ctx, a, resp.Header, upstream, failure)
 		result.quota.persist(s.accountRepo, s.getSIWCSnapshotThrottle(), a.ID)
 	}
@@ -255,6 +277,9 @@ func RecordSIWCUpstreamFailure(c *gin.Context, a *Account, headers http.Header, 
 		ProxyID: proxyID, ProxyName: proxyName, UpstreamStatusCode: failure.Status,
 		UpstreamRequestID: headers.Get("X-Request-Id"), UpstreamURL: strings.TrimSuffix(openai.SIWCAPIBaseURL, "/v1") + endpoint,
 		Stage: GatewayFailureStageInference, Kind: "http_error", Reason: code, Message: failure.Message}
+	if strings.HasPrefix(endpoint, "/backend-api/codex/") {
+		event.UpstreamURL = codexHost + endpoint
+	}
 	switch code {
 	case "credential_refresh_failed", "chatgpt_login_required", "chatgpt_consent_required", "chatgpt_client_rejected":
 		event.Stage, event.Scope, event.Kind = GatewayFailureStageAccountAuth, GatewayFailureScopeAccount, "request_error"

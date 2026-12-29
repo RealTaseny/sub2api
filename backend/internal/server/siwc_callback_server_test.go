@@ -70,3 +70,17 @@ func TestSIWCCallbackCompletesAfterTabCloses(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	require.Equal(t, 200, rec.Code)
 }
+
+func TestCodexCallbackRequiresLocalhost(t *testing.T) {
+	handler := siwcCallback("127.0.0.1:1455", func(ctx context.Context, input service.OpenAIExchangeCodeInput) error {
+		require.Equal(t, "codex.opaque", input.State)
+		return nil
+	})
+	for host, want := range map[string]int{"localhost:1455": 200, "127.0.0.1:1455": 404, "unknown:1455": 404} {
+		req := httptest.NewRequest("GET", "http://"+host+"/auth/callback?code=sample&state=codex.opaque", nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		require.Equal(t, want, w.Code)
+		require.NotContains(t, w.Body.String(), "sample")
+	}
+}

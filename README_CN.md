@@ -750,19 +750,21 @@ go generate ./cmd/server
 
 ---
 
-## OpenAI 图片模型
+## SIWC 与 Codex 双授权
 
-支持 `gpt-image-2.6-flare`、`gpt-image-2.6-sunburst`，以及 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst` 和 2.5 的 `2026-09-08` 日期快照，可通过 `/v1/images/generations`、`/v1/images/edits` 调用。保留显式 `complexity`（`low` / `medium` / `high`）；省略时不注入默认值。`quality`、自定义尺寸和图片 usage 明细保持透传。
+在「账号管理」中找到已完成 SIWC 登录的账号，点击「绑定 Codex」，登录同一个 ChatGPT 账号并选择同一工作区。浏览器和服务不在同一台设备时，可把完整的本机回调地址粘贴回授权窗口。请通过本机回环地址或 HTTPS 管理授权。
 
-OAuth / Setup Token 的 1.5、2、2.5 和 2.6 图片请求使用 Codex 原生 Images 端点。旧模型遇到端点 404 / 405 时仍可回退到 Responses；2.6 不回退，避免桥接层忽略图片模型或注入不支持的 `complexity`。其余模型继续通过 Responses 的 `image_generation` 工具调用，默认文本主控为 `gpt-5.6-luna`，可设置 `SUB2API_IMAGES_MAIN_MODEL` 切换。该配置仅影响 Responses 桥接。
+- 文本、图片理解、模型列表和指纹检测继续走 SIWC。只需普通推理的账号可以不绑定 Codex。
+- 图片生成、图片编辑和主动额度查询使用额外的 Codex OAuth 凭证。Responses 请求启用 `image_generation` 工具时整次请求走 Codex，包括自动选择工具的请求。普通请求请省略该工具或设 `tool_choice: "none"`。
+- 两套授权分别刷新。服务器校验签名和身份。如果 SIWC 没有提供工作区 ID，首次绑定需自行确认工作区。后续 Codex 重新授权会检查已绑定的工作区。切换工作区前请先解绑。
+- 绑定后页面查询一次 Codex 的 5 小时和 7 天用量，后续点击额度旁的刷新图标查询。悬停查看查询时间与窗口重置时间。Codex 额度不能反映所有 SIWC 应用限制。上游未提供的数据不会按本地次数折算。
+- 解绑会清除本站的 Codex 凭证与额度快照。原有 SIWC 账号导出文件不包含 Codex 授权。恢复备份后需要重新绑定。远端授权请在 ChatGPT 设置中管理。
 
-原生端点保留 JSON / multipart 编辑的 `markup`（图片 URL 或上传文件）、GIF 帧参数及 SVG author 参数；`response_format=url` 使用上游实际输出格式的 MIME。GIF / SVG 可用性和参数生效情况由上游账号权限及端点决定，转发支持不代表上游一定输出该格式。若编辑端点对流式请求返回完整 JSON，网关会转换为完成事件并保留 usage。
+### 图片请求
 
-`output_format` / `output_compression` 透传不保证上游按指定格式输出。Codex 原生端点可能以 4xx 拒绝某种格式，也可能返回 HTTP 200、`output_format: "png"` 和 PNG 内容，即使请求的是 `jpeg` 或 `svg`；`gpt-image-2.5-flare` 的 JPEG 请求也已报告出现相同情况。客户端保存或交付图片前，应将返回的 `output_format`（包括图片项中的该字段，如有）与请求比较，并核验实际图片格式；文件扩展名和 MIME 应匹配实际输出。
+支持 `POST /v1/images/generations` 和 `POST /v1/images/edits`。默认模型为 `gpt-image-2`，每次请求一张，返回 `b64_json`。编辑支持 JSON 中的 `image` 或 `images`，也支持 multipart 上传 PNG、JPEG 或 WebP。流式请求使用 `stream: true`。可用的模型和格式取决于上游权限。请核对分组白名单、账号映射和图片模型定价，缺失价格时现有计费逻辑会记录零费用。
 
-上游已返回图片的成功响应仍保留其状态、内容和 usage。格式不匹配不代表没有产生用量或费用；自动重试可能再次生成并计费。
-
-升级后，无模型限制的账号自动支持新模型。已有显式账号映射或分组白名单需要主动加入两个 2.6 模型；升级不会扩大已保存的模型权限。2.6 内置官方文本输入、图片输入、缓存及图片输出 token 费率，远端价格表缺失或动态价格服务不可用时仍可兜底；实际按张或按 token 计费继续由既有分组/渠道配置决定。无需数据库迁移或新增环境变量。
+GPT Image 1.5、2、支持的 2.5 版本和 2.6 优先走 Codex 原生图片接口。若旧版图片端点不存在，可改用 Codex Responses，桥接模型默认 `gpt-5.6-luna`，可通过 `SUB2API_IMAGES_MAIN_MODEL` 修改。2.6 不转到 Responses。图片请求不会因失败改用 SIWC 或自动换号重试。Codex 接口可用性取决于上游，双授权不会增加订阅额度。
 
 ## 简易模式
 

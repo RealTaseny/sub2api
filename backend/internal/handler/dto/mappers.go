@@ -215,15 +215,21 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 	if a.Credentials != nil {
 		redactedCreds = make(map[string]any)
 	}
-	for _, key := range []string{"siwc_state", "email", "name", "model_mapping", "expires_at", "verifying_since"} {
+	for _, key := range []string{"siwc_state", "codex_state", "email", "name", "model_mapping", "expires_at", "verifying_since"} {
 		if value, ok := a.Credentials[key]; ok {
 			redactedCreds[key] = value
 		}
 	}
 	extra := make(map[string]any)
-	for _, key := range []string{"siwc_migration_state", "admin_paused", "fingerprint_last_check", "model_rate_limits", "codex_5h_used_percent", "codex_7d_used_percent", "codex_5h_reset_at", "codex_7d_reset_at"} {
+	for _, key := range []string{"siwc_migration_state", "admin_paused", "fingerprint_last_check", "model_rate_limits"} {
 		if value, ok := a.Extra[key]; ok {
 			extra[key] = value
+		}
+	}
+	plan := a.QuotaSnapshot()
+	for _, k := range []string{"codex_5h_used_percent", "codex_7d_used_percent", "codex_5h_reset_at", "codex_7d_reset_at", "codex_usage_updated_at"} {
+		if v, ok := plan[k]; ok {
+			extra[k] = v
 		}
 	}
 	out := &Account{

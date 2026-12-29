@@ -1625,7 +1625,7 @@ func filterSchedulerGroupIDs(groupIDs []int64, accountGroups []service.AccountGr
 }
 
 func filterSchedulerCredentials(credentials map[string]any) map[string]any {
-	return schedulerProjection(credentials, "model_mapping", "siwc_state", "_token_version")
+	return schedulerProjection(credentials, "model_mapping", "siwc_state", "codex_state", "_token_version")
 }
 
 func filterSchedulerExtra(extra map[string]any) map[string]any {

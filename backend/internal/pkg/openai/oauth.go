@@ -7,11 +7,15 @@ import (
 	"time"
 )
 
+const CodexClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
+
 const SessionTTL = 15 * time.Minute
 
 // OAuthSession is never sent to the browser or stored in the scheduler cache.
 // The original account binding survives the transition from pending to authorized.
 type OAuthSession struct {
+	Codex                bool
+	ExpectedCodexVersion int64
 	State                string
 	Nonce                string
 	CodeVerifier         string

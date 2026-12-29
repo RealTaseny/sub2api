@@ -25,7 +25,7 @@ func checkSIWCSchedulerCache(t *testing.T, client *redis.Client) {
 	account := &service.Account{
 		ID: 7, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true,
 		Credentials: map[string]any{
-			"siwc_state": "ready", "_token_version": 42, "model_mapping": map[string]any{"alias": "gpt-6"},
+			"siwc_state": "ready", "codex_state": "ready", "codex_oauth": map[string]any{"access_token": secret, "refresh_token": secret}, "_token_version": 42, "model_mapping": map[string]any{"alias": "gpt-6"},
 			"client_id": secret, "email": secret, "subject": secret, "access_token": secret, "refresh_token": secret,
 			"id_token": secret, "api_key": secret, "session_key": secret, "cookie": secret, "unrecognized_key": secret,
 		},
@@ -44,6 +44,7 @@ func checkSIWCSchedulerCache(t *testing.T, client *redis.Client) {
 		}
 		var cached service.Account
 		require.NoError(t, json.Unmarshal(raw, &cached))
+		require.Equal(t, "ready", cached.GetCredential("codex_state"))
 		require.EqualValues(t, 42, cached.GetCredentialAsInt64("_token_version"))
 		require.Equal(t, proxyID, *cached.ProxyID)
 		require.True(t, cached.IsSchedulable())

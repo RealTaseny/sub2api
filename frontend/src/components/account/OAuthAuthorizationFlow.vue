@@ -8,7 +8,8 @@
         account?.credentials?.email || groupNames
       }}</span>
     </div>
-    <label v-if="account" class="flex items-start gap-2 text-sm">
+    <p v-if="codex" class="text-sm leading-6 text-gray-600 dark:text-dark-300">{{ t('siwc.codexHint') }}</p>
+    <label v-else-if="account" class="flex items-start gap-2 text-sm">
       <input
         v-model="consent"
         :disabled="loading"
@@ -31,7 +32,7 @@
           class="btn btn-primary flex-1 whitespace-nowrap"
         >
           <Icon name="externalLink" size="sm" />
-          Sign in with ChatGPT
+          {{ codex ? t('siwc.connectCodex') : 'Sign in with ChatGPT' }}
         </a>
         <button
           type="button"
@@ -93,11 +94,11 @@ import Icon from '@/components/icons/Icon.vue'
 import type { SIWCMetadata } from '@/api/admin/siwc'
 import type { Account, AdminGroup } from '@/types'
 
-const props = defineProps<{ metadata?: SIWCMetadata; account?: Account; groups?: AdminGroup[] }>()
+const props = defineProps<{ metadata?: SIWCMetadata; account?: Account; codex?: boolean; groups?: AdminGroup[] }>()
 const emit = defineEmits<{ saved: [account: Account]; busy: [value: boolean]; canSubmit: [value: boolean] }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
-const { session, loading, error, pollingInterrupted, start, paste, resumePolling } = useOpenAIOAuth((account) => emit('saved', account))
+const { session, loading, error, pollingInterrupted, start, paste, resumePolling } = useOpenAIOAuth((account) => emit('saved', account), props.codex)
 const callback = ref('')
 const groupNames = computed(() =>
   props.groups

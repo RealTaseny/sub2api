@@ -1,9 +1,10 @@
 <template>
-  <BaseDialog :show="show" :title="t('admin.accounts.reAuthorize')" width="account" @close="close">
+  <BaseDialog :show="show" :title="codex ? t('siwc.connectCodex') : t('admin.accounts.reAuthorize')" width="account" @close="close">
     <OAuthAuthorizationFlow
       v-if="show && account"
       :key="account.id"
       :account="account"
+      :codex="codex"
       @saved="done"
       @busy="busy = $event"
       @can-submit="canSubmit = $event"
@@ -32,7 +33,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import OAuthAuthorizationFlow from '@/components/account/OAuthAuthorizationFlow.vue'
 import type { Account } from '@/types'
 
-defineProps<{ show: boolean; account: Account | null }>()
+defineProps<{ show: boolean; account: Account | null; codex?: boolean }>()
 const emit = defineEmits<{ close: []; reauthorized: [account: Account] }>()
 const busy = ref(false)
 const canSubmit = ref(false)

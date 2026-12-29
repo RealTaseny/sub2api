@@ -1,4 +1,15 @@
 export default {
+  connectCodex: 'Link Codex',
+  reconnectCodex: 'Reconnect Codex',
+  codexReady: 'Codex · Connected',
+  codexHint: 'Use the same ChatGPT account and workspace as SIWC. Codex handles image generation, edits and quota checks. Linking checks usage once. Refresh manually thereafter. Codex usage excludes app-specific SIWC limits.',
+  codexFailed: 'Codex request failed. Check the login, workspace and proxy.',
+  codexQuota: 'Refresh Codex quota',
+  codexUpdated: 'Refresh Codex quota · Last checked {time}',
+  quotaRefreshed: 'Codex quota updated',
+  unlinkCodex: 'Unlink Codex',
+  unlinkHint: 'Remove the local Codex credentials and quota snapshot for {name}. SIWC stays connected. To revoke remote access, visit ChatGPT settings.',
+  disconnected: 'Local Codex credentials removed',
   sdkHint:
     'Set the environment variables first. List available models, then replace <model-id> in the example. Keep API keys out of source control.',
   total: '{count} accounts',
@@ -67,6 +78,11 @@ export default {
   strictHint: 'Reject unsupported parameters instead of ignoring them.',
   agentName: 'Agent name hint',
   errors: {
+    CODEX_LOGIN_REQUIRED: 'Reconnect Codex. Your SIWC login is unaffected.',
+    CODEX_UNAVAILABLE: 'Could not connect to or verify Codex. Check the proxy and authorization.',
+    CODEX_IDENTITY_MISMATCH: 'Choose the same ChatGPT account and workspace.',
+    CODEX_QUOTA_MISSING: 'Codex returned no 5-hour or 7-day quota. The last snapshot was preserved.',
+    CODEX_RATE_LIMIT: 'Too many quota checks. Try again later.',
     SIWC_INVALID_SESSION: 'This session expired or was already used. Generate a new sign-in link.',
     SIWC_INVALID_IDENTITY:
       'The ChatGPT identity does not match this registration. Sign in with the original account.',

@@ -763,7 +763,11 @@ Simple Mode is designed for individual developers or internal teams who want qui
 
 ## OpenAI Image Output Formats
 
-On `/v1/images/generations` and `/v1/images/edits`, OAuth / Setup Token requests use the Codex-native Images endpoints when the mapped upstream model is a supported GPT Image 1.5, 2, 2.5, or 2.6 model. Models before 2.6 can fall back to Responses if the native endpoint returns 404 or 405.
+On this branch, link Codex in **Admin → Accounts** after signing in with SIWC. Select the same account and workspace. SIWC handles text, vision and model discovery. Image generation, edits, Responses requests enabling the `image_generation` tool and manual plan checks use the secondary Codex grant. The entire tool-enabled request uses Codex, even when tool choice is automatic. The first quota check runs on linking. Use the refresh icon for later checks. These windows may exclude SIWC app limits. Unlinking clears the local secondary grant. Account exports omit it.
+
+The synchronous Images routes accept one image per request and return `b64_json`. Check your group model allowlist and pricing before enabling images. The async and other provider examples below describe the upstream project.
+
+On `/v1/images/generations` and `/v1/images/edits`, linked Codex requests use the Codex-native Images endpoints when the mapped upstream model is a supported GPT Image 1.5, 2, 2.5, or 2.6 model. Models before 2.6 can fall back to Responses if the native endpoint returns 404 or 405.
 
 Sub2API forwards `output_format` and `output_compression`, but whether they take effect depends on the upstream account and endpoint. An upstream may reject a format with a 4xx error or return HTTP 200 with a different format: for example, requesting `jpeg` or `svg` can yield `output_format: "png"` and PNG data. This behavior has also been reported for `gpt-image-2.5-flare` requests for `jpeg`.
 

@@ -37,7 +37,7 @@ export function parseSIWCCallback(value: string, session: SIWCSession): SIWCCall
   }
 }
 
-export function useOpenAIOAuth(onSaved: (account: Account) => void) {
+export function useOpenAIOAuth(onSaved: (account: Account) => void, codex = false) {
   const { t } = useI18n()
   const session = shallowRef<SIWCSession | null>(null)
   const loading = ref(false)
@@ -75,7 +75,9 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void) {
       const account =
         accountID == null
           ? await siwcAPI.create(details, active.session_id, callback)
-          : await siwcAPI.reauthorize(accountID, active.session_id, callback)
+          : codex
+            ? await siwcAPI.completeCodex(accountID, active.session_id, callback)
+            : await siwcAPI.reauthorize(accountID, active.session_id, callback)
       if (session.value === active) onSaved(account)
     } catch (err) {
       if (session.value === active)
@@ -99,7 +101,7 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void) {
           poll(active, signal)
         } else {
           session.value = null
-          error.value = t(status === 'expired' ? 'siwc.expired' : 'siwc.failed')
+          error.value = t(status === 'expired' ? 'siwc.expired' : codex ? 'siwc.codexFailed' : 'siwc.failed')
         }
       } catch {
         if (signal.aborted) return
@@ -125,7 +127,7 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void) {
     details = metadata
     accountID = id
     try {
-      const active = await siwcAPI.start(
+      const active = codex && id != null ? await siwcAPI.startCodex(id, signal) : await siwcAPI.start(
         id == null ? { proxy_id: metadata.proxy_id, consent } : { account_id: id, consent },
         signal
       )
@@ -140,7 +142,7 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void) {
         !url.searchParams.get('state') ||
         !active.session_id ||
         redirect.protocol !== 'http:' ||
-        redirect.hostname !== '127.0.0.1' ||
+        (codex ? active.redirect_uri !== 'http://localhost:1455/auth/callback' : redirect.hostname !== '127.0.0.1') ||
         redirect.pathname !== '/auth/callback' ||
         redirect.username ||
         redirect.password ||

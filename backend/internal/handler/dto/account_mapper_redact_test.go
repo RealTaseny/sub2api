@@ -16,6 +16,7 @@ func TestAccountFromServiceShallow_RedactsSensitiveCredentials(t *testing.T) {
 		Platform: "openai",
 		Type:     "oauth",
 		Credentials: map[string]any{
+			"codex_state": "ready", "codex_oauth": map[string]any{"access_token": "secondary-secret", "refresh_token": "secondary-rt"},
 			"access_token":  "at-secret",
 			"refresh_token": "rt-secret",
 			"id_token":      "id-secret",
@@ -46,6 +47,9 @@ func TestAccountFromServiceShallow_RedactsSensitiveCredentials(t *testing.T) {
 	// JSON 序列化校验：响应体里不会出现敏感子串
 	raw, err := json.Marshal(got)
 	require.NoError(t, err)
+	require.NotContains(t, string(raw), "secondary-secret")
+	require.NotContains(t, string(raw), "secondary-rt")
+	require.Equal(t, "ready", got.Credentials["codex_state"])
 	require.NotContains(t, string(raw), "rt-secret")
 	require.NotContains(t, string(raw), "at-secret")
 	require.NotContains(t, string(raw), "sk-secret")

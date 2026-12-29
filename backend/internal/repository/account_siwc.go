@@ -108,3 +108,40 @@ func (r *accountRepository) applySIWCChange(ctx context.Context, id int64, query
 	r.syncSchedulerAccountSnapshotDetached(ctx, id)
 	return true, nil
 }
+
+// UpdateCodexBinding never changes SIWC credentials, scheduling or account errors.
+// The two generations guard against both a concurrent primary reauth and a late
+// Codex refresh overwriting an unlink. Only the safe state enters the scheduler.
+func (r *accountRepository) UpdateCodexBinding(ctx context.Context, a *service.Account, patch map[string]any, clearPlan bool) (bool, error) {
+	raw, err := json.Marshal(patch)
+	if err != nil {
+		return false, err
+	}
+	return r.applySIWCChange(ctx, a.ID, `
+        WITH changed AS (
+            UPDATE accounts SET credentials=(credentials - ARRAY['codex_oauth','codex_state']) || $4::jsonb ||
+                jsonb_build_object('codex_version',$3::bigint+1),
+                extra=CASE WHEN $5 THEN extra - 'codex_plan' ELSE extra END,updated_at=NOW()
+            WHERE id=$1 AND deleted_at IS NULL AND platform='openai' AND type='oauth'
+                AND COALESCE((credentials->>'_token_version')::bigint,0)=$2
+                AND COALESCE((credentials->>'codex_version')::bigint,0)=$3
+                AND proxy_id IS NOT DISTINCT FROM $7
+            RETURNING id
+        ) INSERT INTO scheduler_outbox (event_type,account_id) SELECT $6,id FROM changed`,
+		a.ID, a.GetCredentialAsInt64("_token_version"), a.GetCredentialAsInt64("codex_version"), string(raw), clearPlan, service.SchedulerOutboxEventAccountChanged, a.ProxyID)
+}
+
+func (r *accountRepository) SaveCodexPlan(ctx context.Context, id, version int64, plan map[string]any) (bool, error) {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return false, err
+	}
+	res, err := r.sql.ExecContext(ctx, `UPDATE accounts SET extra=jsonb_set(COALESCE(extra,'{}'::jsonb),'{codex_plan}',$3::jsonb),updated_at=NOW()
+        WHERE id=$1 AND deleted_at IS NULL AND credentials->>'codex_state'='ready'
+        AND (credentials->>'codex_version')::bigint=$2`, id, version, string(raw))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}

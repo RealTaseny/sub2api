@@ -192,6 +192,7 @@ func (s *SessionStore) consume(ctx context.Context, id, state string, accountID 
 		// account binding needed to claim a locally completed authorization.
 		session := a.Session
 		next = &authorization{Status: "exchanging", Session: OAuthSession{
+			Codex: session.Codex, ExpectedCodexVersion: session.ExpectedCodexVersion,
 			CreatedAt: session.CreatedAt, AccountID: session.AccountID, ProxyID: session.ProxyID,
 			ExpectedTokenVersion: session.ExpectedTokenVersion, ExpectedClientID: session.ExpectedClientID,
 			ExpectedSubject: session.ExpectedSubject,

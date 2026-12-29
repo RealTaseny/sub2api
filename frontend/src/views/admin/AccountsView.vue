@@ -261,7 +261,20 @@
               </div>
             </template>
             <template #cell-quota="{ row }">
-              <AccountQuotaCell :extra="row.extra" :now="quotaNow" :local="localUsageByAccountId[row.id]" />
+              <div class="flex items-center gap-2">
+                <AccountQuotaCell :extra="row.extra" :now="quotaNow" :local="localUsageByAccountId[row.id]" />
+                <button
+                  v-if="row.credentials?.codex_state === 'ready'"
+                  type="button"
+                  class="p-1 text-gray-500 hover:text-primary-600"
+                  :disabled="codexLoading.has(row.id)"
+                  :aria-label="t('siwc.codexQuota')"
+                  :title="row.extra?.codex_usage_updated_at ? t('siwc.codexUpdated', { time: formatDateTime(row.extra.codex_usage_updated_at) }) : t('siwc.codexQuota')"
+                  @click.stop="refreshCodex(row.id)"
+                >
+                  <Icon name="refresh" size="sm" :class="{ 'animate-spin': codexLoading.has(row.id) }" />
+                </button>
+              </div>
             </template>
             <template #cell-fingerprint="{ row }">
               <div
@@ -314,8 +327,31 @@
                   :title="row.error_message || undefined"
                 >
                   <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
-                  {{ t('siwc.state.' + stateOf(row)) }}
+                  SIWC · {{ t('siwc.state.' + stateOf(row)) }}
                 </span>
+                <div v-if="stateOf(row) === 'ready' || row.credentials?.codex_state" class="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    class="whitespace-nowrap hover:underline"
+                    :class="row.credentials?.codex_state === 'ready' ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary-600 dark:text-primary-400'"
+                    :title="row.credentials?.codex_state ? t('siwc.reconnectCodex') : t('siwc.connectCodex')"
+                    :disabled="stateOf(row) !== 'ready' || codexLoading.has(row.id)"
+                    @click.stop="handleReAuth(row, true)"
+                  >
+                    {{ t(row.credentials?.codex_state === 'ready' ? 'siwc.codexReady' : row.credentials?.codex_state ? 'siwc.reconnectCodex' : 'siwc.connectCodex') }}
+                  </button>
+                  <button
+                    v-if="row.credentials?.codex_state"
+                    type="button"
+                    class="text-gray-500 hover:text-red-600"
+                    :title="t('siwc.unlinkCodex')"
+                    :aria-label="t('siwc.unlinkCodex')"
+                    :disabled="codexLoading.has(row.id)"
+                    @click.stop="unlinkTarget = row"
+                  >
+                    <Icon name="x" size="sm" />
+                  </button>
+                </div>
                 <AccountStatusIndicator
                   v-if="!isColumnVisible('status') && showRuntimeStatus(row)"
                   :account="row"
@@ -502,7 +538,18 @@
       :show="showReAuth"
       :account="reAuthAcc"
       @close="closeReAuthModal"
-      @reauthorized="handleAccountUpdated"
+      :codex="reauthCodex"
+      @reauthorized="afterAuthorization"
+    />
+    <ConfirmDialog
+      :show="!!unlinkTarget"
+      :busy="unlinkBusy"
+      :title="t('siwc.unlinkCodex')"
+      :message="t('siwc.unlinkHint', { name: unlinkTarget?.name })"
+      :confirm-text="t('siwc.unlinkCodex')"
+      danger
+      @confirm="unlinkCodex"
+      @cancel="unlinkTarget = null"
     />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @saved="load()" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
@@ -1192,7 +1239,7 @@ const isAnyModalOpen = computed(() => {
     showBulkEdit.value ||
     showTempUnsched.value ||
     showDeleteDialog.value ||
-    showReAuth.value ||
+    showReAuth.value || !!unlinkTarget.value ||
     showTest.value ||
     showStats.value ||
     showSchedulePanel.value ||
@@ -1221,6 +1268,8 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
     current.overload_until !== next.overload_until ||
     current.temp_unschedulable_until !== next.temp_unschedulable_until ||
     stateOf(current) !== stateOf(next) ||
+    current.credentials?.codex_state !== next.credentials?.codex_state ||
+    current.extra?.codex_usage_updated_at !== next.extra?.codex_usage_updated_at ||
     current.extra?.codex_5h_used_percent !== next.extra?.codex_5h_used_percent ||
     current.extra?.codex_5h_reset_at !== next.extra?.codex_5h_reset_at ||
     current.extra?.codex_7d_used_percent !== next.extra?.codex_7d_used_percent ||
@@ -1930,7 +1979,48 @@ const closeSchedulePanel = () => {
   scheduleAcc.value = null
   scheduleModelOptions.value = []
 }
-const handleReAuth = (a: Account) => {
+const reauthCodex = ref(false)
+const unlinkTarget = ref<Account | null>(null)
+const unlinkBusy = ref(false)
+const codexLoading = reactive(new Set<number>())
+
+async function refreshCodex(id: number) {
+  if (codexLoading.has(id)) return
+  codexLoading.add(id)
+  try {
+    handleAccountUpdated(await siwcAPI.codexQuota(id))
+    appStore.showSuccess(t('siwc.quotaRefreshed'))
+  } catch (err) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'siwc.errors', t('siwc.codexFailed')))
+    if (extractApiErrorCode(err) === 'CODEX_LOGIN_REQUIRED') await load()
+  } finally {
+    codexLoading.delete(id)
+  }
+}
+
+async function unlinkCodex() {
+  const account = unlinkTarget.value
+  if (!account || unlinkBusy.value) return
+  unlinkBusy.value = true
+  try {
+    handleAccountUpdated(await siwcAPI.disconnectCodex(account.id))
+    unlinkTarget.value = null
+    appStore.showSuccess(t('siwc.disconnected'))
+    await refreshTodayStatsBatch()
+  } catch (err) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'siwc.errors', t('siwc.codexFailed')))
+  } finally {
+    unlinkBusy.value = false
+  }
+}
+
+function afterAuthorization(account: Account) {
+  handleAccountUpdated(account)
+  if (reauthCodex.value) void refreshCodex(account.id)
+}
+
+const handleReAuth = (a: Account, codex = false) => {
+  reauthCodex.value = codex
   reAuthAcc.value = a
   showReAuth.value = true
 }

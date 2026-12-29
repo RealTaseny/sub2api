@@ -4,6 +4,8 @@ import { parseSIWCCallback, useOpenAIOAuth } from '../useOpenAIOAuth'
 
 const api = vi.hoisted(() => ({
   start: vi.fn(),
+  startCodex: vi.fn(),
+  completeCodex: vi.fn(),
   create: vi.fn(),
   reauthorize: vi.fn(),
   status: vi.fn()
@@ -82,6 +84,20 @@ describe('SIWC authorization session', () => {
     })
     expect(saved).toHaveBeenCalledWith(account)
     expect(oauth.session.value).toBeNull()
+  })
+
+  it('uses the Codex loopback and never completes it as a primary reauthorization', async () => {
+    const secondary = scope.run(() => useOpenAIOAuth(saved, true))!
+    api.startCodex.mockResolvedValue({ ...session, redirect_uri: redirect.replace('127.0.0.1', 'localhost') })
+    api.completeCodex.mockResolvedValue(account)
+    await secondary.start({}, 42)
+    expect(api.startCodex).toHaveBeenCalledWith(42, expect.any(AbortSignal))
+    await secondary.paste(callback)
+    expect(secondary.error.value).toBe('siwc.invalidCallback')
+    await secondary.paste(callback.replace('127.0.0.1', 'localhost'))
+    expect(api.completeCodex).toHaveBeenCalledWith(42, 'session', { code: 'some+code', state: 'opaque' })
+    expect(api.reauthorize).not.toHaveBeenCalled()
+    expect(saved).toHaveBeenCalledWith(account)
   })
 
   it('requests consent for the bound account and allows its existing client ID to be implicit', async () => {

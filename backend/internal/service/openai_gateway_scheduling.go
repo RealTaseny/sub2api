@@ -37,6 +37,8 @@ type SIWCInference struct {
 	Model, MappedModel, SessionID string
 	Mapping                       ChannelMappingResult
 	Chat                          bool
+	CodexImage                    bool
+	ImageEvent                    string
 	stickyKey                     string
 	preferred                     map[int64]bool
 }
@@ -71,6 +73,21 @@ func (s *OpenAIGatewayService) PrepareSIWCRequest(ctx context.Context, key *APIK
 	in.ForceFast = key.Group.ForceOpenAIFast
 	in.ForceUltrafast = key.Group.ForceOpenAIUltrafast
 	in.Chat = chat
+	in.CodexImage = !chat && hasImageTool(normalized.Body)
+	if in.CodexImage {
+		// A tool request can name a second, independently restricted model.
+		tools, _ := normalized.Body["tools"].([]any)
+		for _, raw := range tools {
+			tool, _ := raw.(map[string]any)
+			if tool["type"] != "image_generation" {
+				continue
+			}
+			imageModel, _ := tool["model"].(string)
+			if imageModel != "" && (key.Group.ModelAllowlistEnabled() && !key.Group.ModelAllowlist.Allows(imageModel) || s.IsModelRestricted(ctx, key.Group.ID, imageModel)) {
+				return nil, openai.NewSIWCError(403, "model_not_allowed", "The image model is not allowed in this group.")
+			}
+		}
+	}
 	// Separate downstream identities in the scheduler even when callers
 	// explicitly supply the same upstream cache session.
 	mac := hmac.New(sha256.New, s.sessionSecret[:])
@@ -184,6 +201,9 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 		if excluded[a.ID] || !s.siwcEligible(a) || !s.cfg.UsesSharedSimpleModePool() && !a.matchesSchedulingGroup(&groupID) {
 			continue
 		}
+		if in != nil && in.CodexImage && a.GetCredential("codex_state") != "ready" {
+			continue
+		}
 		if in != nil && !s.siwcModelAllowed(ctx, groupID, a, in.Model, in.MappedModel, in.Mapping) {
 			modelFiltered = true
 			continue
@@ -194,6 +214,9 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 	if len(candidates) == 0 {
 		if modelFiltered {
 			return nil, siwcMissingModelError()
+		}
+		if in != nil && in.CodexImage {
+			return nil, openai.NewSIWCError(503, "codex_login_required", "No available account has Codex authorization for images.")
 		}
 		return nil, ErrNoAvailableAccounts
 	}
@@ -259,6 +282,9 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 		if s.schedulerSnapshot != nil {
 			current, err := s.schedulerSnapshot.hydrateSelectedAccount(ctx, &groupID, a)
 			if err != nil || !s.siwcEligible(current) || current.ID != a.ID {
+				continue
+			}
+			if in != nil && in.CodexImage && current.GetCredential("codex_state") != "ready" {
 				continue
 			}
 			if in != nil && !s.siwcModelAllowed(ctx, groupID, current, in.Model, in.MappedModel, in.Mapping) {

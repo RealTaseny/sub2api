@@ -78,6 +78,7 @@ type OpenAIUsage struct {
 
 // OpenAIForwardResult represents the result of forwarding
 type OpenAIForwardResult struct {
+	ImageCount int
 	quota      siwcQuotaObservation
 	RequestID  string
 	ResponseID string
@@ -221,6 +222,7 @@ type OpenAIGatewayService struct {
 	httpUpstream          HTTPUpstream
 	deferredService       *DeferredService
 	openAITokenProvider   siwcTokenSource
+	codexRefresh          *OAuthRefreshAPI
 	proxyRepo             ProxyRepository
 	resolver              *ModelPricingResolver
 	channelService        *ChannelService
@@ -289,6 +291,9 @@ func NewOpenAIGatewayService(
 		settingService:        settingService,
 		userPlatformQuotaRepo: userPlatformQuotaRepo,
 		siwcSnapshotThrottle:  newAccountWriteThrottle(siwcSnapshotPersistMinInterval),
+	}
+	if openAITokenProvider != nil {
+		svc.codexRefresh = openAITokenProvider.refreshAPI
 	}
 	if cfg != nil {
 		svc.responseHeaderFilter = responseheaders.CompileHeaderFilter(cfg.Security.ResponseHeaders)

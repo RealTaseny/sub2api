@@ -29,6 +29,7 @@ var (
 )
 
 type OpenAIOAuthService struct {
+	planHTTP     func(string) (*http.Client, error)
 	sessionStore *openai.SessionStore
 	refresh      *OAuthRefreshAPI
 	settings     *SettingService
@@ -36,7 +37,7 @@ type OpenAIOAuthService struct {
 }
 
 func ProvideOpenAIOAuthService(refresh *OAuthRefreshAPI, settings *SettingService, cfg *config.Config, store *openai.SessionStore) *OpenAIOAuthService {
-	return &OpenAIOAuthService{sessionStore: store, refresh: refresh, settings: settings, config: cfg.OpenAI.SIWC}
+	return &OpenAIOAuthService{planHTTP: codexPlanClient, sessionStore: store, refresh: refresh, settings: settings, config: cfg.OpenAI.SIWC}
 }
 
 func siwcSessionError(err error) error {
@@ -58,7 +59,7 @@ func siwcAccount(account *Account) bool {
 }
 
 func siwcClientID(id string) bool {
-	return id != "" && id != openai.SIWCDynamicClient && len(id) <= 512 && !strings.ContainsAny(id, " \n\t\r")
+	return id != "" && id != openai.SIWCDynamicClient && id != openai.CodexClientID && len(id) <= 512 && !strings.ContainsAny(id, " \n\t\r")
 }
 
 func sameProxyID(a, b *int64) bool {
@@ -178,6 +179,9 @@ func (s *OpenAIOAuthService) exchange(ctx context.Context, session *openai.OAuth
 	if input.Error != "" || strings.TrimSpace(input.Code) == "" || session.Nonce == "" || (input.Issuer != "" && input.Issuer != openai.SIWCIssuer) {
 		return nil, errSIWCSession
 	}
+	if session.Codex {
+		return s.exchangeCodex(ctx, session, input)
+	}
 	issuedID := input.ClientID
 	if session.ExpectedClientID != "" {
 		if issuedID != "" && issuedID != session.ExpectedClientID {
@@ -279,10 +283,14 @@ func (s *OpenAIOAuthService) CompleteReauth(ctx context.Context, accountID int64
 	if err != nil {
 		return nil, err
 	}
+	if session.Codex {
+		return nil, errSIWCSession
+	}
 	return s.refresh.withAccountLock(ctx, accountID, "", func(ctx context.Context, current *Account) (*Account, error) {
 		if err := validateSIWCReauthBinding(session, current); err != nil {
 			return nil, err
 		}
+		preserveCodex(current, credentials)
 		return s.refresh.apply(ctx, current, credentials, map[string]any{"siwc_migration_state": "enrolled"})
 	})
 }

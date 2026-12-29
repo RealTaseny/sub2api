@@ -34,11 +34,21 @@ func NewOpenAIOAuthClient() service.OpenAIOAuthClient {
 }
 
 func (s *openaiOAuthService) ExchangeCode(ctx context.Context, session *openai.OAuthSession, code, issuedClientID string) (*openai.TokenResponse, error) {
+	if session.Codex {
+		if issuedClientID != openai.CodexClientID {
+			return nil, openai.ErrSIWCInvalidIdentity
+		}
+		return s.token(ctx, session.ProxyURL, url.Values{"grant_type": {"authorization_code"}, "client_id": {issuedClientID}, "code": {code}, "code_verifier": {session.CodeVerifier}, "redirect_uri": {session.RedirectURI}})
+	}
 	return s.token(ctx, session.ProxyURL, url.Values{
 		"grant_type": {"authorization_code"}, "client_id": {issuedClientID}, "code": {code},
 		"code_verifier": {session.CodeVerifier}, "redirect_uri": {session.RedirectURI},
 		"resource": {openai.SIWCAPIBaseURL},
 	})
+}
+
+func (s *openaiOAuthService) RefreshCodex(ctx context.Context, refreshToken, proxyURL string) (*openai.TokenResponse, error) {
+	return s.token(ctx, proxyURL, url.Values{"grant_type": {"refresh_token"}, "client_id": {openai.CodexClientID}, "refresh_token": {refreshToken}})
 }
 
 func (s *openaiOAuthService) RefreshToken(ctx context.Context, clientID, refreshToken, proxyURL string) (*openai.TokenResponse, error) {
@@ -54,11 +64,15 @@ func (s *openaiOAuthService) token(ctx context.Context, proxyURL string, form ur
 	if err != nil {
 		return nil, err
 	}
-	meta, err := s.oidc.Discover(ctx, client)
-	if err != nil {
-		return nil, err
+	endpoint := openai.SIWCIssuer + "/oauth/token"
+	if form.Get("client_id") != openai.CodexClientID || form.Get("resource") != "" {
+		meta, err := s.oidc.Discover(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		endpoint = meta.TokenEndpoint
 	}
-	raw, err := postOAuthForm(ctx, client, meta.TokenEndpoint, form)
+	raw, err := postOAuthForm(ctx, client, endpoint, form)
 	if err != nil {
 		return nil, err
 	}
