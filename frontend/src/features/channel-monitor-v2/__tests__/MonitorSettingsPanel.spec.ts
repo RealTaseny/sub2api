@@ -70,73 +70,49 @@ async function add(wrapper: Awaited<ReturnType<typeof panel>>, platform: string)
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.groups.mockResolvedValue([])
+  mocks.groups.mockResolvedValue([{ id: 42, name: 'Primary', platform: 'openai' }])
   mocks.updateConfig.mockImplementation(async (value) => JSON.parse(JSON.stringify(value)))
 })
 
 describe('MonitorSettingsPanel platform configuration', () => {
-  it('adds a missing provider and saves its models without changing existing settings', async () => {
+  it('saves only OpenAI models and active provider groups', async () => {
     const original = config()
-    const wrapper = await panel(original)
+    const wrapper = await panel({ ...original, group_ids: [41, 42] })
     expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
-    expect(wrapper.findComponent(Select).props('options')).not.toContainEqual(expect.objectContaining({ value: 'openai' }))
-
-    await wrapper.findComponent(Select).find('button').trigger('click')
-    const option = wrapper.findAll('[role="option"]').find((item) => item.text() === 'DeepSeek')!
-    await option.trigger('click')
-    await button(wrapper, 'addPlatform').trigger('click')
-    expect(button(wrapper, 'addPlatform').attributes('disabled')).toBeDefined()
-    expect(wrapper.findComponent(Select).props('options')).not.toContainEqual(
-      expect.objectContaining({ value: 'deepseek' })
-    )
-    const models = wrapper.findAll('input[type="text"]').at(-1)!
-    await models.setValue(' deepseek-chat, deepseek-reasoner, deepseek-chat ')
+    expect(wrapper.findAll('input[type="text"]')).toHaveLength(1)
+    await wrapper.get('input[type="text"]').setValue(' gpt-5.5, gpt-5.4, gpt-5.5 ')
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
-
     expect(mocks.updateConfig).toHaveBeenCalledWith({
       ...original,
-      platforms: [...original.platforms, {
-        platform: 'deepseek', enabled: true, models: ['deepseek-chat', 'deepseek-reasoner'],
-      }],
+      platforms: [{ platform: 'openai', enabled: false, models: ['gpt-5.4', 'gpt-5.5'] }],
     })
     expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
     expect(original.platforms).toHaveLength(2)
-
-    const persisted = mocks.updateConfig.mock.results[0].value
     wrapper.unmount()
-    const reloaded = await panel(await persisted)
-    expect((reloaded.findAll('input[type="text"]').at(-1)!.element as HTMLInputElement).value).toBe('deepseek-chat, deepseek-reasoner')
-    expect(reloaded.findComponent(Select).props('options')).not.toContainEqual(
-      expect.objectContaining({ value: 'deepseek' })
-    )
-    reloaded.unmount()
   })
 
-  it('can start with no configured platforms and rejects duplicate additions', async () => {
+  it('starts with no configured platforms and permits adding OpenAI once', async () => {
     const wrapper = await panel({ ...config(), platforms: [] })
     expect(button(wrapper, 'addPlatform').attributes('disabled')).toBeDefined()
-    await add(wrapper, 'kimi')
-    await add(wrapper, 'kimi')
+    await add(wrapper, 'openai')
+    expect(wrapper.findComponent(Select).exists()).toBe(false)
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.updateConfig.mock.calls[0][0].platforms).toEqual([
-      { platform: 'kimi', enabled: true, models: [] },
+      { platform: 'openai', enabled: true, models: [] },
     ])
     wrapper.unmount()
   })
 
-  it('restores the server config and available options when saving fails', async () => {
+  it('restores the server config when saving fails', async () => {
     const wrapper = await panel()
     mocks.updateConfig.mockRejectedValueOnce(new Error('save failed'))
-    await add(wrapper, 'minimax')
+    await wrapper.get('input[type="text"]').setValue('gpt-5.5')
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.showError).toHaveBeenCalledOnce()
-    expect(wrapper.findComponent(Select).props('options')).toContainEqual(
-      expect.objectContaining({ value: 'minimax' })
-    )
-    expect(wrapper.findAll('input[type="text"]')).toHaveLength(2)
+    expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe('gpt-4')
     expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })

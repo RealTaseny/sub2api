@@ -25,16 +25,11 @@
             type="number" step="any" min="0" class="input mt-0.5 text-xs" />
         </div>
         <div>
-          <label class="text-xs text-gray-400">{{ t(props.platform === 'openai' ? 'admin.channels.form.cacheWrite30mPrice' : 'admin.channels.form.cacheWrite5mPriceShort') }} <span class="text-gray-300">$/M</span></label>
+          <label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite30mPrice') }} <span class="text-gray-300">$/M</span></label>
           <input :value="interval.cache_write_price" @input="emitField('cache_write_price', ($event.target as HTMLInputElement).value)"
             type="number" step="any" min="0" class="input mt-0.5 text-xs" />
         </div>
-        <div v-if="props.platform !== 'openai'">
-          <label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite1hPriceShort') }} <span class="text-gray-300">$/M</span></label>
-          <input :value="interval.cache_write_1h_price" @input="emitField('cache_write_1h_price', ($event.target as HTMLInputElement).value)"
-            type="number" step="any" min="0" class="input mt-0.5 text-xs" />
-        </div>
-        <div v-if="props.platform === 'openai'">
+        <div>
           <label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite12hPriceShort') }} <span class="text-gray-300">$/M</span></label>
           <input :value="interval.cache_write_12h_price" @input="emitField('cache_write_12h_price', ($event.target as HTMLInputElement).value)"
             type="number" step="any" min="0" class="input mt-0.5 text-xs" />
@@ -69,21 +64,20 @@
       </div>
     </template>
 
-    <!-- Per-request / Image mode: tier label + context range + price -->
-    <template v-else>
-      <div class="w-24">
+    <div v-else class="pricing-interval-grid grid min-w-0 flex-1 gap-2">
+      <div>
         <label class="text-xs text-gray-400">
-          {{ mode === 'image' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
+          {{ t('admin.channels.form.tierLabel') }}
         </label>
         <input :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
-          type="text" class="input mt-0.5 text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K / 8K' : ''" />
+          type="text" class="input mt-0.5 text-xs" />
       </div>
-      <div class="w-20">
+      <div>
         <label class="text-xs text-gray-400">{{ t('admin.channels.form.minTokens') }}</label>
         <input :value="interval.min_tokens" @input="emitField('min_tokens', toInt(($event.target as HTMLInputElement).value))"
           type="number" min="0" class="input mt-0.5 text-xs" />
       </div>
-      <div class="w-20">
+      <div>
         <label class="text-xs text-gray-400">{{ t('admin.channels.form.maxTokens') }} <span class="text-gray-300">{{ t('admin.channels.form.inclusive') }}</span></label>
         <input :value="interval.max_tokens ?? ''" @input="emitField('max_tokens', toIntOrNull(($event.target as HTMLInputElement).value))"
           type="number" min="0" class="input mt-0.5 text-xs" :placeholder="'∞'" />
@@ -93,7 +87,7 @@
         <input :value="interval.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
           type="number" step="any" min="0" class="input mt-0.5 text-xs" />
       </div>
-    </template>
+    </div>
 
     <button type="button" @click="emit('remove')" class="mt-4 rounded p-0.5 text-gray-400 hover:text-red-500">
       <Icon name="x" size="sm" />
@@ -113,7 +107,6 @@ const { t } = useI18n()
 const props = defineProps<{
   interval: IntervalFormEntry
   mode: BillingMode
-  platform?: string
   enableMultipliers?: boolean
 }>()
 
@@ -125,6 +118,7 @@ const emit = defineEmits<{
 // 检测所有价格字段是否都为空
 const isEmpty = computed(() => {
   const iv = props.interval
+  if (props.mode === 'per_request') return iv.per_request_price == null || iv.per_request_price === ''
   return (iv.input_price == null || iv.input_price === '') &&
     (iv.output_price == null || iv.output_price === '') &&
     (iv.cache_write_price == null || iv.cache_write_price === '') &&
@@ -134,8 +128,7 @@ const isEmpty = computed(() => {
     (iv.input_multiplier == null || iv.input_multiplier === '') &&
     (iv.output_multiplier == null || iv.output_multiplier === '') &&
     (iv.cache_write_multiplier == null || iv.cache_write_multiplier === '') &&
-    (iv.cache_read_multiplier == null || iv.cache_read_multiplier === '') &&
-    (iv.per_request_price == null || iv.per_request_price === '')
+    (iv.cache_read_multiplier == null || iv.cache_read_multiplier === '')
 })
 
 function emitField(field: keyof IntervalFormEntry, value: string | number | null) {

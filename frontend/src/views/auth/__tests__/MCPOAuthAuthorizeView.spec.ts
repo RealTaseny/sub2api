@@ -10,6 +10,8 @@ const { auth, previewAuthorization, authorize, routeState, assign } = vi.hoisted
   routeState: { current: {} as { fullPath: string; query: Record<string, unknown> } }
 }))
 vi.mock('vue-router', () => ({ useRoute: () => routeState.current }))
+vi.mock('@/components/public/PublicHeader.vue', () => ({ default: { template: '<header />' } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ siteName: 'Sub2API' }) }))
 vi.mock('@/api/mcp', () => ({ mcpAPI: { previewAuthorization, authorize } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -40,11 +42,13 @@ function render() {
 // Closed panels linger in the DOM until their leave transition ends (two rAF frames in jsdom),
 // so close any open panel first, wait it out, and expect exactly one portal afterwards.
 async function openDropdown(wrapper: VueWrapper, id: string) {
-  for (const trigger of wrapper.findAll('button[aria-haspopup="true"]')) {
+  for (const trigger of wrapper.findAll('button[aria-haspopup="listbox"]')) {
     if (trigger.attributes('aria-expanded') === 'true') await trigger.trigger('click')
   }
   await nextTick()
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await vi.waitFor(() => {
+    expect(document.body.querySelectorAll('.select-dropdown-portal')).toHaveLength(0)
+  })
   await wrapper.get(`#${id}`).trigger('click')
   await nextTick()
   const portals = document.body.querySelectorAll<HTMLElement>('.select-dropdown-portal')

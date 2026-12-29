@@ -1,7 +1,6 @@
 <template>
   <div class="flex flex-col gap-0.5">
     <div class="flex items-center gap-2">
-      <!-- 纯配额模式主模型是占位符 "quota"（数据源是账号不是模型），展示层替换为本地化标签 -->
       <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatMonitorModel(row.primary_model) }}</span>
       <HelpTooltip>
       <template #trigger>
@@ -56,8 +55,6 @@
       </div>
       </HelpTooltip>
     </div>
-    <!-- 配额模式监控：主模型行内联展示最新用量/余额快照（管理端不受用户端开关限制） -->
-    <MonitorQuotaView :snapshot="row.latest_quota" />
   </div>
 </template>
 
@@ -65,7 +62,6 @@
 import { useI18n } from 'vue-i18n'
 import type { ChannelMonitor } from '@/api/admin/channelMonitor'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import MonitorQuotaView from '@/components/common/MonitorQuotaView.vue'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 
 defineProps<{

@@ -115,7 +115,6 @@ export default {
       }
     }
   },
-
   adminCompliance: {
     title: '部署与运营合规确认',
     blockingNotice: '继续使用控制台前，须完成部署与运营合规确认。',
@@ -132,7 +131,6 @@ export default {
     accepted: '合规确认已记录',
     acceptFailed: '提交确认失败'
   },
-
   legal: {
     loadFailed: '文档加载失败',
     retryLater: '请稍后刷新页面重试。',
@@ -160,13 +158,10 @@ export default {
       registerRequiredWarning: '请先阅读并同意最新条款后再注册。'
     }
   },
-
-  // Navigation
   nav: {
-    dashboard: '仪表盘',
+    dashboard: '概览',
     announcements: '公告',
     apiKeys: 'API 密钥',
-    batchImage: '批量生图',
     usage: '使用记录',
     redeem: '兑换',
     affiliate: '邀请返利',
@@ -183,9 +178,9 @@ export default {
     subscriptions: '订阅管理',
     accounts: '账号管理',
     plugins: '插件管理',
-    proxies: 'IP管理',
+    proxies: '代理管理',
     redeemCodes: '兑换码',
-    ops: '运维监控',
+    ops: '运行监控',
     promoCodes: '优惠码',
     settings: '系统设置',
     myAccount: '我的账户',
@@ -213,10 +208,8 @@ export default {
     securityAudit: '安全审计',
     contentModeration: '内容审计',
     promptAudit: '提示词审计',
-    auditLogs: '操作日志',
+    auditLogs: '操作日志'
   },
-
-  // Auth
   auth: {
     welcomeBack: '欢迎回来',
     signInToAccount: '登录您的账户以继续',
@@ -446,15 +439,11 @@ export default {
     requestNewResetLink: '请求新的重置链接',
     invalidOrExpiredToken: '密码重置链接无效或已过期。请重新请求一个新链接。'
   },
-
-  // Step-up（敏感操作二次验证）
   stepUp: {
     title: '需要二次验证',
     hint: '请输入身份验证器应用中的 6 位验证码以继续此敏感操作。',
     verifyFailed: '验证失败，请重试',
     notEnabled: '此操作需要开启二次验证，请先在个人资料中启用 TOTP。',
     adminApiKeyForbidden: '管理 API Key 无法执行此操作，请使用已通过二次验证的管理员会话。'
-  },
-
-  // Dashboard
+  }
 }

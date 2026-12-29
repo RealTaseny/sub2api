@@ -27,11 +27,10 @@ beforeEach(() => {
 function mountView() {
   return shallowMount(ChannelStatusV1View, {
     global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
-      MonitorHero: { props: ['loading'], emits: ['update:window', 'refresh'], template: `<div :data-loading="loading">
+      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+      MonitorHero: { props: ['loading'], emits: ['update:window'], template: `<div :data-loading="loading">
         <button class="fifteen" @click="$emit('update:window', '15d')">15d</button>
         <button class="thirty" @click="$emit('update:window', '30d')">30d</button>
-        <button class="refresh" @click="$emit('refresh')">Refresh</button>
       </div>` },
       MonitorCardGrid: false,
       MonitorCard: { props: ['availabilityValue'], template: '<output>{{ availabilityValue }}</output>' }
@@ -70,7 +69,7 @@ describe('channel monitor automatic detail refresh', () => {
     await wrapper.get('.fifteen').trigger('click')
     await flushPromises()
     mocks.status.mockResolvedValue(detail(98))
-    await wrapper.get('.refresh').trigger('click')
+    await wrapper.get('[title="common.refresh"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('output').text()).toBe('98')
   })

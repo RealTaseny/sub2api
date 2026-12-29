@@ -1,83 +1,48 @@
 <template>
-  <div class="card">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
+  <section class="card flex min-w-0 flex-col p-[23px] tabular-nums">
+    <div class="flex items-center justify-between">
+      <h2 class="text-[15px] font-semibold leading-6 text-gray-900 dark:text-white">
+        {{ t(isSimple ? 'dashboard.apiKeys' : 'common.availableBalance') }}
+      </h2>
+      <Icon :name="isSimple ? 'key' : 'creditCard'" class="text-primary-600 dark:text-primary-300" aria-hidden="true" />
     </div>
-    <div class="space-y-3 p-4">
-      <button @click="router.push('/keys')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 transition-transform group-hover:scale-105 dark:bg-primary-900/30">
-          <Icon name="key" size="lg" class="text-primary-600 dark:text-primary-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.createApiKey') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.generateNewKey') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-primary-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button @click="router.push('/usage')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-100 transition-transform group-hover:scale-105 dark:bg-emerald-900/30">
-          <Icon name="chart" size="lg" class="text-emerald-600 dark:text-emerald-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.viewUsage') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.checkDetailedLogs') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-emerald-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button v-if="canUseBatchImage" @click="router.push('/batch-image')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-sky-100 transition-transform group-hover:scale-105 dark:bg-sky-900/30">
-          <Icon name="sparkles" size="lg" class="text-sky-600 dark:text-sky-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.batchImageAgent') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.batchImageAgentDesc') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-sky-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button @click="router.push('/redeem')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-amber-100 transition-transform group-hover:scale-105 dark:bg-amber-900/30">
-          <Icon name="gift" size="lg" class="text-amber-600 dark:text-amber-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.redeemCode') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.addBalanceWithCode') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-amber-500 dark:text-dark-500"
-        />
-      </button>
+    <div class="mt-2 [container-type:inline-size] break-words text-4xl font-semibold leading-[46px] tracking-tight text-gray-900 dark:text-white">
+      <template v-if="isSimple">{{ keys }}</template>
+      <FlowNumber v-else :value="balance" :format="{ style: 'currency', currency: 'USD' }" />
     </div>
-  </div>
+    <div v-if="!isSimple" class="mt-[13px] flex items-center justify-between gap-2 text-[13px] leading-[22px] text-gray-500 dark:text-dark-300">
+      {{ t('dashboard.apiKeys') }}
+      <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ keys }}</span>
+    </div>
+    <nav class="mt-[19px] flex flex-1 flex-col border-t border-gray-200 pt-[9px] dark:border-dark-700" :aria-label="t('dashboard.quickActions')">
+      <router-link
+        v-for="entry in links"
+        :key="entry.to"
+        :to="entry.to"
+        :title="entry.hint"
+        class="group flex min-h-12 flex-1 items-center gap-2.5 rounded-md text-sm font-medium text-gray-900 transition-colors hover:bg-gray-50 dark:text-white dark:hover:bg-dark-700"
+      >
+        <Icon :name="entry.icon" size="sm" class="text-primary-600 dark:text-primary-300" aria-hidden="true" />
+        {{ entry.label }}
+        <Icon name="arrowRight" size="sm" class="ml-auto text-gray-500 transition-transform group-hover:translate-x-0.5 dark:text-dark-300" aria-hidden="true" />
+      </router-link>
+    </nav>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import FlowNumber from '@/components/charts/FlowNumber.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
-const router = useRouter()
-const { t } = useI18n()
-const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+import type { UserDashboardStats } from '@/api/usage'
 
-onMounted(() => {
-  void refreshBatchImageAccess()
-})
+const props = defineProps<{ balance: number; isSimple: boolean; stats: UserDashboardStats }>()
+const { t } = useI18n()
+const keys = computed(() => props.stats.active_api_keys + ' / ' + props.stats.total_api_keys)
+const links = computed(() => ([
+  { to: '/keys', icon: 'key', label: t('dashboard.createApiKey'), hint: t('dashboard.generateNewKey') },
+  { to: '/usage', icon: 'chart', label: t('dashboard.viewUsage'), hint: t('dashboard.checkDetailedLogs') },
+  { to: '/redeem', icon: 'gift', label: t('dashboard.redeemCode'), hint: t('dashboard.addBalanceWithCode') }
+] as const).filter(link => !props.isSimple || link.to !== '/redeem'))
 </script>

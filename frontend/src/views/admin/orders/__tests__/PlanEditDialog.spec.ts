@@ -88,28 +88,12 @@ const groupFixture = (overrides: Partial<AdminGroup>): AdminGroup => ({
   daily_limit_usd: null,
   weekly_limit_usd: null,
   monthly_limit_usd: null,
-  allow_image_generation: false,
-  image_rate_independent: false,
-  image_rate_multiplier: 1,
-  image_price_1k: null,
-  image_price_2k: null,
-  image_price_4k: null,
-  image_price_8k: null,
   peak_rate_enabled: false,
   peak_start: '',
   peak_end: '',
   peak_rate_multiplier: 1,
-  claude_code_only: false,
-  fallback_group_id: null,
-  fallback_group_id_on_invalid_request: null,
-  allow_messages_dispatch: false,
-  require_oauth_only: false,
-  require_privacy_set: false,
   created_at: '2026-07-01T00:00:00Z',
   updated_at: '2026-07-01T00:00:00Z',
-  model_routing: null,
-  model_routing_enabled: false,
-  mcp_xml_inject: false,
   sort_order: 0,
   ...overrides,
 })
@@ -170,16 +154,17 @@ describe('PlanEditDialog', () => {
     expect(wrapper.text()).not.toContain('¥71.43')
   })
 
-  it('allows composite subscription groups for payment plans', () => {
+  it('only allows active OpenAI subscription groups for payment plans', () => {
     const wrapper = mountDialog({
       groups: [
         groupFixture({
           id: 10,
-          name: 'OpenAI + Claude + Gemini + Grok',
-          platform: 'composite',
+          name: 'OpenAI Plus',
+          platform: 'openai',
           rate_multiplier: 1.2,
           subscription_type: 'subscription',
         }),
+        groupFixture({ id: 12, status: 'inactive', name: 'Retired' }),
         groupFixture({
           id: 11,
           name: 'Standard OpenAI',
@@ -191,7 +176,8 @@ describe('PlanEditDialog', () => {
 
     const options = wrapper.findAll('option').map(option => option.text())
 
-    expect(options).toContain('OpenAI + Claude + Gemini + Grok — composite (1.2x)')
+    expect(options).toContain('OpenAI Plus — openai (1.2x)')
+    expect(options).not.toContain('Retired — openai (1x)')
     expect(options).not.toContain('Standard OpenAI — openai (1x)')
   })
 })

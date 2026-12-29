@@ -1,9 +1,4 @@
 export default {
-  batchImageGuide: {
-    title: 'Batch Image Generation',
-    description: 'Submit multiple prompts in one job and download the generated images when complete'
-  },
-  // Home Page
   home: {
     viewOnGithub: 'View on GitHub',
     viewDocs: 'View Documentation',
@@ -14,15 +9,13 @@ export default {
     login: 'Login',
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
-    // User-focused value proposition
-    heroSubtitle: 'One Key, All AI Models',
-    heroDescription: 'No need to manage multiple subscriptions. Access Claude, GPT, Gemini and more with a single API key',
+    heroSubtitle: "One key for OpenAI models",
+    heroDescription: "Use the OpenAI SDK with a shared pool of ChatGPT authorizations. Manage access, usage and costs in one place.",
     tags: {
       subscriptionToApi: 'Subscription to API',
       stickySession: 'Session Persistence',
       realtimeBilling: 'Pay As You Go'
     },
-    // Pain points section
     painPoints: {
       title: 'Sound Familiar?',
       items: {
@@ -44,7 +37,6 @@ export default {
         }
       }
     },
-    // Solutions section
     solutions: {
       title: 'We Solve These Problems',
       subtitle: 'Three simple steps to stress-free AI access'
@@ -57,7 +49,6 @@ export default {
       balanceQuota: 'Pay What You Use',
       balanceQuotaDesc: 'Usage-based billing with quota limits. Full visibility into team consumption.'
     },
-    // Comparison section
     comparison: {
       title: 'Why Choose Us?',
       headers: {
@@ -94,16 +85,10 @@ export default {
       }
     },
     providers: {
-      title: 'Supported AI Models',
-      description: 'One API, Multiple Choices',
-      supported: 'Supported',
-      soon: 'Soon',
-      claude: 'Claude',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      more: 'More'
+      title: "OpenAI models",
+      description: "Use Responses or Chat Completions with your API key.",
+      supported: 'Supported'
     },
-    // CTA section
     cta: {
       title: 'Ready to Get Started?',
       description: 'Sign up now and get free trial credits to experience seamless AI access',
@@ -113,8 +98,6 @@ export default {
       allRightsReserved: 'All rights reserved.'
     }
   },
-
-  // Key Usage Query Page
   keyUsage: {
     title: 'API Key Usage',
     subtitle: 'Enter your API Key to view real-time spending and usage status',
@@ -189,8 +172,6 @@ export default {
     queryFailedRetry: 'Query failed, please try again later',
     noDailyUsage: 'No daily usage data',
   },
-
-  // Setup Wizard
   setup: {
     title: 'Sub2API Setup',
     description: 'Configure your Sub2API instance',
@@ -252,7 +233,5 @@ export default {
       restarting: 'Service is restarting, please wait...',
       timeout: 'Service restart is taking longer than expected. Please refresh the page manually.'
     }
-  },
-
-  // Common
+  }
 }

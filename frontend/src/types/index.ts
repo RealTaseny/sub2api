@@ -86,7 +86,7 @@ export interface User {
   wechat_bound?: boolean
   role: 'admin' | 'user' // User role for authorization
   balance: number // User balance for API usage
-  frozen_balance?: number // Balance currently held by async batch jobs
+  frozen_balance?: number
   concurrency: number // Allowed concurrent requests
   rpm_limit?: number // User-level RPM cap (0 = unlimited); effective as fallback when group has no rpm_limit
   status: 'active' | 'disabled' // Account status
@@ -240,7 +240,6 @@ export interface PublicSettings {
   doc_url: string
   home_content: string
   compact_home_enabled: boolean
-  hide_ccs_import_button: boolean
   payment_enabled: boolean
   risk_control_enabled: boolean
   table_default_page_size: number
@@ -264,7 +263,6 @@ export interface PublicSettings {
   server_timezone?: string
   server_utc_offset?: string
   balance_low_notify_enabled: boolean
-  account_quota_notify_enabled: boolean
   balance_low_notify_threshold: number
   channel_monitor_enabled: boolean
   /** Exclusive mode: v1 active probes or v2 passive aggregation. Default v2. */
@@ -273,7 +271,6 @@ export interface PublicSettings {
   /** When true, user monitor hides RPM/TPM so scale cannot be reverse-estimated. */
   channel_monitor_hide_throughput?: boolean
   /** When true, user monitor shows account quota/balance snapshots (default off). */
-  channel_monitor_show_quota?: boolean
   /** When true, user monitor hides the user ranking tab and /users payload. */
   channel_monitor_hide_user_ranking?: boolean
   available_channels_enabled: boolean
@@ -541,22 +538,9 @@ export interface PaginationConfig {
 
 // ==================== API Key & Group Types ====================
 
-/**
- * 分组平台：具体平台或 composite。具体平台以平台清单（constants/platformCatalog）
- * 为准，后端新登记的平台是 KnownAccountPlatform 之外的字符串。
- */
-export type GroupPlatform = AccountPlatform | 'composite'
-
-export type VideoModelPrices = Record<string, Record<string, number>>
+export type GroupPlatform = AccountPlatform
 
 export type SubscriptionType = 'standard' | 'subscription'
-
-export interface OpenAIMessagesDispatchModelConfig {
-  opus_mapped_model?: string
-  sonnet_mapped_model?: string
-  haiku_mapped_model?: string
-  exact_model_mappings?: Record<string, string>
-}
 
 export type ReasoningEffortMatchType = 'exact' | 'prefix' | 'suffix'
 
@@ -584,7 +568,7 @@ export interface Group {
   platform: GroupPlatform
   rate_multiplier: number
   rpm_limit?: number // Group-level RPM cap (0 = unlimited); overrides user-level rpm_limit when set
-  max_reasoning_effort?: string // Anthropic/OpenAI reasoning ceiling; empty means unlimited
+  max_reasoning_effort?: string // OpenAI reasoning ceiling; empty means unlimited
   max_reasoning_effort_over_limit?: string // downgrade (default) or deny when over the ceiling
   reasoning_effort_mappings?: ReasoningEffortMapping[]
   is_exclusive: boolean
@@ -594,49 +578,11 @@ export interface Group {
   weekly_limit_usd: number | null
   monthly_limit_usd: number | null
   long_context_pricing_enabled: boolean
-  // 图片生成计费配置
-  allow_image_generation: boolean
-  allow_batch_image_generation: boolean
-  image_count_billing: boolean
-  image_rate_independent: boolean
-  image_rate_multiplier: number
-  batch_image_discount_multiplier: number
-  batch_image_hold_multiplier: number
-  image_price_1k: number | null
-  image_price_2k: number | null
-  image_price_4k: number | null
-  image_price_8k: number | null
-  video_rate_independent: boolean
-  video_rate_multiplier: number
-  video_price_480p: number | null
-  video_price_720p: number | null
-  video_price_1080p: number | null
-  // Optional model-family x resolution overrides for Grok video pricing.
-  video_model_prices?: VideoModelPrices
-  // Codex 网页搜索单次价格（USD/次）；null 表示使用默认价 0.01
-  web_search_price_per_call: number | null
-  // Grok Voice 显式定价（分组级）
-  search_price_per_1k: number | null
-  audio_realtime_price_per_min: number | null
-  audio_tts_price_per_million_chars: number | null
-  audio_stt_price_per_hour: number | null
   // 高峰时段倍率配置
   peak_rate_enabled: boolean
   peak_start: string
   peak_end: string
   peak_rate_multiplier: number
-  // Claude Code 客户端限制
-  claude_code_only: boolean
-  fallback_group_id: number | null
-  fallback_group_id_on_invalid_request: number | null
-  // OpenAI Messages 调度开关（用户侧需要此字段判断是否展示 Claude Code 教程）
-  allow_messages_dispatch?: boolean
-  // OpenAI Live 接口开关
-  allow_live: boolean
-  default_mapped_model?: string
-  messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
-  require_oauth_only: boolean
-  require_privacy_set: boolean
   created_at: string
   updated_at: string
 }
@@ -648,32 +594,13 @@ export interface AdminGroup extends Group {
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
-  // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
-  // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
-  profit_control_enabled: boolean
-  profit_min_margin: number
-  profit_safety_buffer: number
-
-  // 模型路由配置（仅管理员可见，内部信息）
-  model_routing: Record<string, number[]> | null
-  model_routing_enabled: boolean
-
-  // MCP XML 协议注入（仅 antigravity 平台使用）
-  mcp_xml_inject: boolean
-
-  // 支持的模型系列（仅 antigravity 平台使用）
-  supported_model_scopes?: string[]
 
   // 分组下账号数量（仅管理员可见）
   account_count?: number
   active_account_count?: number
   rate_limited_account_count?: number
 
-  // OpenAI Messages 调度配置（仅 openai 平台使用）
-  default_mapped_model?: string
-  messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
   model_allowlist?: ModelAllowlist
-  codex_models_manifest_config?: CodexModelsManifestConfig
 
   // 分组排序
   sort_order: number
@@ -684,80 +611,13 @@ export interface ModelAllowlist {
   models: string[]
 }
 
-// 固定账号获取 Codex Model Manifest 配置（仅 openai 分组）
-export interface CodexModelsManifestConfig {
-  enabled: boolean
-  account_ids: number[]
-  fallback_to_scheduler: boolean
-  // Keep upstream-hidden Codex automatic modes (codex-auto-*) in the manifest.
-  keep_hidden_auto_modes?: boolean
-}
-
-export type CompositeRouteMatchType = 'exact' | 'prefix'
-
-export type CompositeRouteEndpoint =
-  | 'any'
-  | 'messages'
-  | 'count_tokens'
-  | 'responses'
-  | 'chat_completions'
-  | 'embeddings'
-  | 'images'
-  | 'gemini'
-
-export type CompositeRouteSource = 'route' | 'account_model' | 'account_pool' | 'detector' | string
-
-export interface CompositeModelRoute {
-  id: number
-  group_id: number
-  public_model: string
-  match_type: CompositeRouteMatchType
-  target_platform: Exclude<GroupPlatform, 'composite'>
-  upstream_model: string
-  endpoint: CompositeRouteEndpoint
-  priority: number
-  enabled: boolean
-  notes: string
-  created_at?: string
-  updated_at?: string
-}
-
-export interface CompositeModelRouteInput {
-  public_model: string
-  match_type: CompositeRouteMatchType
-  target_platform: Exclude<GroupPlatform, 'composite'>
-  upstream_model?: string
-  endpoint: CompositeRouteEndpoint
-  priority?: number
-  enabled?: boolean
-  notes?: string
-}
-
-export interface CompositeRoutePreviewRequest {
-  model: string
-  endpoint: CompositeRouteEndpoint
-}
-
-export interface CompositeRouteDecision {
-  matched: boolean
-  source: CompositeRouteSource
-  group_id: number
-  public_model: string
-  target_platform: Exclude<GroupPlatform, 'composite'> | ''
-  upstream_model: string
-  candidate_platforms?: Array<Exclude<GroupPlatform, 'composite'>>
-  endpoint: CompositeRouteEndpoint
-  route?: CompositeModelRoute
-  reason?: string
-}
-
 export interface ApiKey {
   id: number
   user_id: number
   key: string
   name: string
   group_id: number | null
-  status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
+  status: 'active' | 'inactive' | 'disabled' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]
   last_used_at: string | null
@@ -827,55 +687,15 @@ export interface CreateGroupRequest {
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
-  allow_image_generation?: boolean
-  allow_batch_image_generation?: boolean
-  image_count_billing?: boolean
-  image_rate_independent?: boolean
-  image_rate_multiplier?: number
-  batch_image_discount_multiplier?: number
-  batch_image_hold_multiplier?: number
-  image_price_1k?: number | null
-  image_price_2k?: number | null
-  image_price_4k?: number | null
-  image_price_8k?: number | null
-  video_rate_independent?: boolean
-  video_rate_multiplier?: number
-  video_price_480p?: number | null
-  video_price_720p?: number | null
-  video_price_1080p?: number | null
-  video_model_prices?: VideoModelPrices
-  web_search_price_per_call?: number | null
-  search_price_per_1k?: number | null
-  audio_realtime_price_per_min?: number | null
-  audio_tts_price_per_million_chars?: number | null
-  audio_stt_price_per_hour?: number | null
   peak_rate_enabled?: boolean
   peak_start?: string
   peak_end?: string
   peak_rate_multiplier?: number
-  // 分组利润控制（五个 token 平台；margin/buffer 为小数）
-  profit_control_enabled?: boolean
-  profit_min_margin?: number
-  profit_safety_buffer?: number
-  claude_code_only?: boolean
-  fallback_group_id?: number | null
-  fallback_group_id_on_invalid_request?: number | null
-  mcp_xml_inject?: boolean
-  supported_model_scopes?: string[]
   model_allowlist?: ModelAllowlist
-  codex_models_manifest_config?: CodexModelsManifestConfig
-  allow_messages_dispatch?: boolean
-  allow_live?: boolean
-  default_mapped_model?: string
-  messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
-  model_routing?: Record<string, number[]> | null
-  model_routing_enabled?: boolean
   rpm_limit?: number
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string
   reasoning_effort_mappings?: ReasoningEffortMapping[]
-  require_oauth_only?: boolean
-  require_privacy_set?: boolean
   // 从指定分组复制账号
   copy_accounts_from_group_ids?: number[]
 }
@@ -897,73 +717,34 @@ export interface UpdateGroupRequest {
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
-  allow_image_generation?: boolean
-  allow_batch_image_generation?: boolean
-  image_count_billing?: boolean
-  image_rate_independent?: boolean
-  image_rate_multiplier?: number
-  batch_image_discount_multiplier?: number
-  batch_image_hold_multiplier?: number
-  image_price_1k?: number | null
-  image_price_2k?: number | null
-  image_price_4k?: number | null
-  image_price_8k?: number | null
-  video_rate_independent?: boolean
-  video_rate_multiplier?: number
-  video_price_480p?: number | null
-  video_price_720p?: number | null
-  video_price_1080p?: number | null
-  video_model_prices?: VideoModelPrices
-  web_search_price_per_call?: number | null
-  search_price_per_1k?: number | null
-  audio_realtime_price_per_min?: number | null
-  audio_tts_price_per_million_chars?: number | null
-  audio_stt_price_per_hour?: number | null
   peak_rate_enabled?: boolean
   peak_start?: string
   peak_end?: string
   peak_rate_multiplier?: number
-  // 分组利润控制（五个 token 平台；margin/buffer 为小数）
-  profit_control_enabled?: boolean
-  profit_min_margin?: number
-  profit_safety_buffer?: number
-  claude_code_only?: boolean
-  fallback_group_id?: number | null
-  fallback_group_id_on_invalid_request?: number | null
-  mcp_xml_inject?: boolean
-  supported_model_scopes?: string[]
   model_allowlist?: ModelAllowlist
-  codex_models_manifest_config?: CodexModelsManifestConfig
-  allow_messages_dispatch?: boolean
-  allow_live?: boolean
-  default_mapped_model?: string
-  messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
-  model_routing?: Record<string, number[]> | null
-  model_routing_enabled?: boolean
   rpm_limit?: number
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string
   reasoning_effort_mappings?: ReasoningEffortMapping[]
-  require_oauth_only?: boolean
-  require_privacy_set?: boolean
   copy_accounts_from_group_ids?: number[]
 }
 
 // ==================== Account & Proxy Types ====================
 
-/** 前端内置专属界面（图标、配色、表单等）的平台。 */
-export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline' | 'ollama_cloud'
-/**
- * 账号平台：内置平台，或后端平台清单中新登记的平台（任意字符串）。
- * `string & {}` 保留内置平台的字面量补全。
- */
-export type AccountPlatform = KnownAccountPlatform | (string & {})
-export type AccountType = 'oauth' | 'setup-token' | 'apikey' | 'upstream' | 'bedrock' | 'service_account'
-export type OAuthAddMethod = 'oauth' | 'setup-token'
+export type AccountPlatform = 'openai'
+export type AccountType = 'oauth'
+export type SIWCState = 'ready' | 'verifying' | 'consent_required' | 'reauth_required'
+
+export interface FingerprintCheck {
+  model: string
+  top_model: string
+  score: number
+  result: 'match' | 'close' | 'drift' | 'invalid'
+  checked_at: string
+}
 export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h'
 
-// Claude Model type (returned by /v1/models and account models API)
-export interface ClaudeModel {
+export interface OpenAIModel {
   id: string
   type: string
   display_name: string
@@ -1038,45 +819,7 @@ export interface ProxyQualityCheckResult {
   items: ProxyQualityCheckItem[]
 }
 
-// Gemini credentials structure for OAuth and API Key authentication
-export interface GeminiCredentials {
-  // API Key authentication
-  api_key?: string
-  base_url?: string
-
-  // OAuth authentication
-  access_token?: string
-  refresh_token?: string
-  oauth_type?: 'code_assist' | 'google_one' | 'ai_studio' | string
-  tier_id?:
-    | 'google_one_free'
-    | 'google_ai_pro'
-    | 'google_ai_ultra'
-    | 'gcp_standard'
-    | 'gcp_enterprise'
-    | 'aistudio_free'
-    | 'aistudio_paid'
-    | 'LEGACY'
-    | 'PRO'
-    | 'ULTRA'
-    | string
-  project_id?: string
-  token_type?: string
-  scope?: string
-  expires_at?: string
-  model_mapping?: Record<string, string>
-}
-
 export type TempUnschedulableScope = 'account' | 'model'
-
-export interface TempUnschedulableRule {
-  error_code: number
-  keywords: string[]
-  duration_minutes: number
-  description: string
-  // 作用范围：account 暂停整个账号，model 只冷却本次请求的模型；缺省时 401 按 account、其余按 model 处理。
-  scope?: TempUnschedulableScope
-}
 
 export interface TempUnschedulableState {
   until_unix: number
@@ -1097,251 +840,33 @@ export interface TempUnschedulableStatus {
   state?: TempUnschedulableState
 }
 
-export interface UpstreamBillingData {
-  object: 'sub2api.key_billing'
-  schema_version: 1
-  billing_scope: 'token'
-  group_rate_multiplier: number
-  user_rate_multiplier?: number
-  resolved_rate_multiplier: number
-  peak_rate_enabled: boolean
-  peak_start?: string
-  peak_end?: string
-  peak_rate_multiplier?: number
-  applied_peak_multiplier?: number
-  effective_rate_multiplier: number
-  timezone?: string
-  observed_at: string
-}
-
-export type UpstreamBillingProbeStatus = 'ok' | 'unsupported' | 'failed'
-
-export interface UpstreamBillingProbeSnapshot {
-  status: UpstreamBillingProbeStatus
-  data?: UpstreamBillingData
-  received_at?: string
-  fresh_until?: string
-  last_attempt_at: string
-  next_probe_at: string
-  failure_count?: number
-  http_status?: number
-  last_error?: string
-  // Value this probe wrote into the account rate multiplier; absent when the
-  // probe did not sync a rate.
-  synced_rate_multiplier?: number
-}
-
-export interface UpstreamBillingProbeSettings {
-  enabled: boolean
-  interval_minutes: number
-}
-
-export interface UpstreamBillingProbeResult {
-  account_id: number
-  snapshot?: UpstreamBillingProbeSnapshot
-  error?: string
-}
-
-export interface UpstreamBillingRateSnapshotItem {
-  account_id: number
-  snapshot?: UpstreamBillingProbeSnapshot | null
-}
-
-export interface UpstreamBillingRatesResponse {
-  items: UpstreamBillingRateSnapshotItem[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export type OllamaCloudUsageStatus = 'ok' | 'unauthorized' | 'failed'
-
-export interface OllamaCloudUsageWindow {
-  used_percent: number
-  reset_at?: string
-  reset_text?: string
-}
-
-export interface OllamaCloudUsageModel {
-  model: string
-  window: 'five_hour' | 'seven_day'
-  requests: number
-}
-
-export interface OllamaCloudUsageData {
-  plan?: string
-  five_hour?: OllamaCloudUsageWindow
-  seven_day?: OllamaCloudUsageWindow
-  balance?: string
-  models?: OllamaCloudUsageModel[]
-}
-
-export interface OllamaCloudUsageSnapshot {
-  status: OllamaCloudUsageStatus
-  data?: OllamaCloudUsageData
-  fetched_at?: string
-  last_attempt_at: string
-  next_refresh_at: string
-  failure_count?: number
-  http_status?: number
-  last_error?: string
-}
-
-export interface OllamaCloudUsageState {
-  account_id: number
-  eligible: boolean
-  /** eligible=false 的原因码（后端 EligibleReason，"" 缺省表示合格）。 */
-  eligible_reason?: 'platform_not_eligible' | 'wrong_account_type' | 'unsupported_base_url'
-  /** 双额度模式：legacy=5h/7d 滚动窗口，credits=月度美元信用池；非 ollama_cloud 平台缺省。 */
-  mode?: 'ollama_legacy' | 'ollama_credits'
-  /** credits 模式的月度信用池（USD，credentials.monthly_credit_usd）；未录入时缺省。 */
-  monthly_credit_usd?: number
-  configured: boolean
-  auto_refresh_enabled: boolean
-  encryption_key_configured: boolean
-  snapshot?: OllamaCloudUsageSnapshot
-}
-
-export interface OllamaCloudUsageSettings {
-  enabled: boolean
-  /** Max wait while model requests keep arriving (minutes). */
-  interval_minutes: number
-  /** Trailing quiet period after the latest model request (minutes). */
-  debounce_minutes: number
-}
-
-export type OpenCodeGoUsageStatus = 'ok' | 'unauthorized' | 'failed'
-
-export interface OpenCodeGoUsageWindow {
-  status?: string
-  percent: number
-  resets_at?: string
-}
-
-export interface OpenCodeGoUsageData {
-  rolling?: OpenCodeGoUsageWindow
-  weekly?: OpenCodeGoUsageWindow
-  monthly?: OpenCodeGoUsageWindow
-}
-
-export interface OpenCodeGoUsageSnapshot {
-  status: OpenCodeGoUsageStatus
-  data?: OpenCodeGoUsageData
-  fetched_at?: string
-  last_attempt_at?: string
-  next_refresh_at?: string
-  failure_count?: number
-  http_status?: number
-  last_error?: string
-}
-
-export interface OpenCodeGoUsageState {
-  account_id: number
-  eligible: boolean
-  auto_refresh_enabled: boolean
-  snapshot?: OpenCodeGoUsageSnapshot
-}
-
-export interface OpenCodeGoUsageSettings {
-  enabled: boolean
-  /** Max wait while model requests keep arriving (minutes). */
-  interval_minutes: number
-  /** Trailing quiet period after the latest model request (minutes). */
-  debounce_minutes: number
-}
-
-export interface GrokCatalogScope {
-  account_id: number
-  account_type: string
-  endpoint: string
-  fingerprint: string
-}
-
-export interface GrokCatalogAttempt {
-  started_at: string
-  finished_at: string
-  status: string
-  error_code?: string
-  scope?: GrokCatalogScope
-}
-
-export interface GrokModelDiagnosticItem {
-  requested: string
-  upstream?: string
-  status: string
-}
-
-export interface GrokModelDiagnostics {
-  state: string
-  endpoint?: string
-  fetched_at?: string
-  expires_at?: string
-  models: string[]
-  last_attempt?: GrokCatalogAttempt
-  mappings: GrokModelDiagnosticItem[]
-}
-
 export interface Account {
   id: number
   name: string
   notes?: string | null
   platform: AccountPlatform
   type: AccountType
-  // 后端响应里 credentials 已脱敏：access_token / refresh_token / id_token /
-  // api_key / session_key / cookie / aws_secret_access_key / aws_session_token /
-  // service_account_json / service_account / private_key 不会出现，
-  // 改为通过 credentials_status.has_<key> 暴露存在性。
-  credentials?: Record<string, unknown>
+  credentials?: {
+    email?: string
+    siwc_state?: SIWCState
+    model_mapping?: Record<string, string>
+  }
   credentials_status?: Record<string, boolean>
-  ollama_cloud_usage?: OllamaCloudUsageState
-  opencode_go_usage?: OpenCodeGoUsageState
-  // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
-  extra?: (CodexUsageSnapshot & OpenAICompactState & {
+  extra?: {
+    siwc_migration_state?: 'legacy_codex_enrollment_required' | 'retired_legacy_type' | 'enrolled' | 'unregistered'
+    admin_paused?: boolean
+    fingerprint_last_check?: FingerprintCheck
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
-    antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
-    upstream_billing_probe_enabled?: boolean
-    upstream_billing_group_sync_enabled?: boolean
-    upstream_billing_rate_sync_enabled?: boolean
-    upstream_billing_probe?: UpstreamBillingProbeSnapshot
-    codex_reset_credit_snapshot?: {
-      available_count?: number
-      credits?: { expires_at?: string }[]
-    }
-    codex_credits_snapshot?: {
-      credits: { has_credits: boolean; unlimited: boolean; balance: string | null } | null
-      fetched_at: number
-    }
-    codex_referral_snapshot?: import('./openaiReferrals').OpenAIReferralEligibility | null
-    auto_reset_credit_enabled?: boolean
-    auto_reset_credit_5h_disabled?: boolean
-    auto_reset_credit_7d_disabled?: boolean
-    auto_reset_credit_5h_threshold?: number
-    auto_reset_credit_7d_threshold?: number
-    codex_auto_reset_credit_state?: {
-      status?: 'checking' | 'available' | 'resetting' | 'success' | 'no_credit' | 'failed'
-      trigger_window?: string
-      available_count?: number
-      checked_at?: string
-      last_result_at?: string
-      error_code?: string
-    }
-  } & Record<string, unknown>)
+  }
   proxy_id: number | null
   proxy_fallback_origin_id?: number | null
   proxy_fallback_origin_name?: string | null
   concurrency: number
   load_factor?: number | null
   current_concurrency?: number // Real-time concurrency count from Redis
-  scheduler_score?: {
-    base_score: number
-    sticky_score?: number
-    sticky_score_infinity?: boolean
-    sticky_weighted_enabled: boolean
-  } | null
-  scheduler_scores?: AccountSchedulerGroupScore[] | null
   priority: number
   rate_multiplier?: number // Account billing multiplier (>=0, 0 means free)
-  status: 'active' | 'inactive' | 'error'
+  status: 'active' | 'inactive' | 'error' | 'disabled'
   error_message: string | null
   last_used_at: string | null
   expires_at: number | null
@@ -1359,91 +884,11 @@ export interface Account {
   overload_until: string | null
   temp_unschedulable_until: string | null
   temp_unschedulable_reason: string | null
-
-  // Session window fields (5-hour window)
-  session_window_start: string | null
-  session_window_end: string | null
-  session_window_status: 'allowed' | 'allowed_warning' | 'rejected' | null
-
-  // 5h窗口费用控制（仅 Anthropic OAuth/SetupToken 账号有效）
-  window_cost_limit?: number | null
-  window_cost_sticky_reserve?: number | null
-
-  // 会话数量控制（仅 Anthropic OAuth/SetupToken 账号有效）
-  max_sessions?: number | null
-  session_idle_timeout_minutes?: number | null
-
-  // RPM 限制（仅 Anthropic OAuth/SetupToken 账号有效）
-  base_rpm?: number | null
-  rpm_strategy?: string | null
-  rpm_sticky_buffer?: number | null
-  user_msg_queue_mode?: string | null  // "serialize" | "throttle" | null
-
-  // TLS指纹伪装（仅 Anthropic OAuth/SetupToken 账号有效）
-  enable_tls_fingerprint?: boolean | null
-  tls_fingerprint_profile_id?: number | null
-
-  // 会话ID伪装（仅 Anthropic OAuth/SetupToken 账号有效）
-  // 启用后将在15分钟内固定 metadata.user_id 中的 session ID
-  session_id_masking_enabled?: boolean | null
-
-  // 缓存 TTL 强制替换（仅 Anthropic OAuth/SetupToken 账号有效）
-  cache_ttl_override_enabled?: boolean | null
-  cache_ttl_override_target?: string | null
-
-  // 自定义 Base URL 中继转发（仅 Anthropic OAuth/SetupToken 账号有效）
-  custom_base_url_enabled?: boolean | null
-  custom_base_url?: string | null
-
-  // API Key 账号配额限制
-  quota_limit?: number | null
-  quota_used?: number | null
-  quota_daily_limit?: number | null
-  quota_daily_used?: number | null
-  quota_weekly_limit?: number | null
-  quota_weekly_used?: number | null
-
-  // 配额固定时间重置配置
-  quota_daily_reset_mode?: 'rolling' | 'fixed' | null
-  quota_daily_reset_hour?: number | null
-  quota_weekly_reset_mode?: 'rolling' | 'fixed' | null
-  quota_weekly_reset_day?: number | null
-  quota_weekly_reset_hour?: number | null
-  quota_reset_timezone?: string | null
-  quota_daily_reset_at?: string | null
-  quota_weekly_reset_at?: string | null
-
-  // 运行时状态（仅当启用对应限制时返回）
-  current_window_cost?: number | null // 当前窗口费用
-  active_sessions?: number | null // 当前活跃会话数
-  current_rpm?: number | null // 当前分钟 RPM 计数
-
-  // 影子账号关系（spark 维度影子）
-  parent_account_id?: number | null
-  quota_dimension?: string
-  // 影子账号回填的母账号信息（仅影子非空）
-  parent_email?: string
-  parent_plan_type?: string
-  parent_privacy_mode?: string
-  parent_subscription_expires_at?: string
-  parent_chatgpt_account_id?: string
-
-  grok_model_diagnostics?: GrokModelDiagnostics
 }
 
 // The admin account list may return this compact shape when lite=1. Detail
 // operations still use Account from /admin/accounts/:id.
 export type AccountListItem = Omit<Account, 'groups'>
-
-export interface AccountSchedulerGroupScore {
-  group_id?: number | null
-  group_name?: string
-  group_priority?: number | null
-  base_score: number
-  sticky_score?: number
-  sticky_score_infinity?: boolean
-  sticky_weighted_enabled: boolean
-}
 
 // Account Usage types
 export interface WindowStats {
@@ -1455,244 +900,19 @@ export interface WindowStats {
   upstream_errors?: number | null // Today stats only; absent when ops monitoring is disabled
 }
 
-export interface UsageProgress {
-  utilization: number // Percentage (0-100+, 100 = 100%)
-  utilization_unknown?: boolean
-  resets_at: string | null
-  remaining_seconds: number
-  window_stats?: WindowStats | null // 窗口期统计（从窗口开始到当前的使用量）
-  used_requests?: number
-  limit_requests?: number
-}
-
-// Antigravity 单个模型的配额信息
-export interface AntigravityQuotaWindow {
-  window: string // '5h' or 'weekly'
-  utilization: number // 0-100
-  resets_at: string | null
-}
-
-export interface AntigravityQuotaGroup {
-  key: string // bucket prefix: 'gemini' or '3p' (Claude and GPT)
-  name: string
-  description?: string
-  windows: AntigravityQuotaWindow[]
-}
-
-export interface AntigravityModelQuota {
-  utilization: number // 使用率 0-100
-  reset_time: string  // 重置时间 ISO8601
-}
-
-export interface GrokQuotaWindow {
-  limit?: number | null
-  remaining?: number | null
-  reset_unix?: number | null
-  reset_at?: string | null
-}
-
-export interface GrokBillingProductUsage {
-  product: string
-  usage_percent?: number | null
-}
-
-export interface GrokBillingSummary {
-  period_type?: string
-  usage_percent?: number | null
-  period_start?: string
-  period_end?: string
-  product_usage?: GrokBillingProductUsage[]
-  monthly_limit_cents?: number | null
-  used_cents?: number | null
-  included_used_cents?: number | null
-  billing_period_start?: string
-  billing_period_end?: string
-  used_percent?: number | null
-  /** Absolute USD money from billing probes */
-  prepaid_balance?: number | null
-  monthly_limit?: number | null
-  monthly_used?: number | null
-  on_demand_cap?: number | null
-  on_demand_used?: number | null
-  top_up_method?: string
-  is_unified_billing_user?: boolean
-  plan?: string
-  status_code?: number
-  source?: string
-  fetched_at?: string
-  updated_at?: string
-  weekly_updated_at?: string
-  monthly_updated_at?: string
-  partial?: boolean
-  failed_windows?: string[]
-}
-
-export interface AccountUsageInfo {
-  source?: 'passive' | 'active'
-  updated_at: string | null
-  five_hour: UsageProgress | null
-  seven_day: UsageProgress | null
-  seven_day_sonnet: UsageProgress | null
-  seven_day_fable?: UsageProgress | null
-  thirty_day?: UsageProgress | null
-  gemini_shared_daily?: UsageProgress | null
-  gemini_pro_daily?: UsageProgress | null
-  gemini_flash_daily?: UsageProgress | null
-  gemini_shared_minute?: UsageProgress | null
-  gemini_pro_minute?: UsageProgress | null
-  gemini_flash_minute?: UsageProgress | null
-  antigravity_quota?: Record<string, AntigravityModelQuota> | null
-  // Per-group 5-hour and weekly windows (retrieveUserQuotaSummary); every model of a group shares them.
-  antigravity_quota_groups?: AntigravityQuotaGroup[] | null
-  grok_request_quota?: GrokQuotaWindow | null
-  grok_token_quota?: GrokQuotaWindow | null
-  grok_retry_after_seconds?: number | null
-  grok_entitlement_status?: string
-  grok_quota_snapshot_state?: string
-  grok_last_quota_probe_at?: string
-  grok_last_headers_seen_at?: string
-  grok_last_status_code?: number
-  grok_free_token_limit?: number
-  grok_local_usage?: WindowStats | null
-  grok_local_usage_24h?: WindowStats | null
-  grok_local_usage_7d?: WindowStats | null
-  grok_local_usage_monthly?: WindowStats | null
-  grok_billing?: GrokBillingSummary | null
-  subscription_tier?: string
-  subscription_tier_raw?: string
-  ai_credits?: Array<{
-    credit_type?: string
-    amount?: number
-    minimum_balance?: number
-  }> | null
-  // Antigravity 403 forbidden 状态
-  is_forbidden?: boolean
-  forbidden_reason?: string
-  forbidden_type?: string   // "validation" | "violation" | "forbidden"
-  validation_url?: string   // 验证/申诉链接
-
-  // 状态标记（后端自动推导）
-  needs_verify?: boolean    // 需要人工验证（forbidden_type=validation）
-  is_banned?: boolean       // 账号被封（forbidden_type=violation）
-  needs_reauth?: boolean    // 已确认需要重新授权
-
-  // 机器可读错误码：forbidden / unauthenticated / access_token_expired / rate_limited / network_error
-  error_code?: string
-
-  error?: string            // usage 获取失败时的错误信息
-}
-
-// OpenAI Codex usage snapshot (from response headers)
-export interface CodexUsageSnapshot {
-  // Legacy fields (kept for backwards compatibility)
-  // NOTE: The naming is ambiguous - actual window type is determined by window_minutes value
-  codex_primary_used_percent?: number // Usage percentage (check window_minutes for actual window type)
-  codex_primary_reset_after_seconds?: number // Seconds until reset
-  codex_primary_window_minutes?: number // Window in minutes
-  codex_secondary_used_percent?: number // Usage percentage (check window_minutes for actual window type)
-  codex_secondary_reset_after_seconds?: number // Seconds until reset
-  codex_secondary_window_minutes?: number // Window in minutes
-  codex_primary_over_secondary_percent?: number // Overflow ratio
-
-  // Canonical fields (normalized by backend, use these preferentially)
-  codex_5h_used_percent?: number // 5-hour window usage percentage
-  codex_5h_reset_after_seconds?: number // Seconds until 5h window reset
-  codex_5h_reset_at?: string // 5-hour window absolute reset time (RFC3339)
-  codex_5h_window_minutes?: number // 5h window in minutes (should be ~300)
-  codex_7d_used_percent?: number // 7-day window usage percentage
-  codex_7d_reset_after_seconds?: number // Seconds until 7d window reset
-  codex_7d_reset_at?: string // 7-day window absolute reset time (RFC3339)
-  codex_7d_window_minutes?: number // 7d window in minutes (should be ~10080)
-
-  codex_usage_updated_at?: string // Last update timestamp
-}
-
-export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
-export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance'
-
-export interface OpenAICompactState {
-  openai_compact_mode?: OpenAICompactMode
-  openai_compact_supported?: boolean
-  openai_compact_checked_at?: string
-  openai_compact_last_status?: number
-  openai_compact_last_error?: string
-}
-
-export interface OpenAIResponsesState {
-  openai_responses_mode?: OpenAIResponsesMode
-  openai_responses_supported?: boolean
-}
-
-export interface CreateAccountRequest {
-  name: string
-  notes?: string | null
-  platform: AccountPlatform
-  type: AccountType
-  credentials: Record<string, unknown>
-  extra?: Record<string, unknown>
-  proxy_id?: number | null
-  concurrency?: number
-  load_factor?: number | null
-  priority?: number
-  rate_multiplier?: number // Account billing multiplier (>=0, 0 means free)
-  group_ids?: number[]
-  expires_at?: number | null
-  auto_pause_on_expired?: boolean
-  upstream_billing_probe_enabled?: boolean
-  upstream_billing_group_sync_enabled?: boolean
-  confirm_mixed_channel_risk?: boolean
-}
-
 export interface UpdateAccountRequest {
   name?: string
   notes?: string | null
-  type?: AccountType
-  credentials?: Record<string, unknown>
-  extra?: Record<string, unknown>
+  credentials?: { model_mapping?: Record<string, string> }
   proxy_id?: number | null
   concurrency?: number
   load_factor?: number | null
   priority?: number
   rate_multiplier?: number // Account billing multiplier (>=0, 0 means free)
-  schedulable?: boolean
   status?: 'active' | 'inactive' | 'error'
   group_ids?: number[]
   expires_at?: number | null
   auto_pause_on_expired?: boolean
-  upstream_billing_probe_enabled?: boolean
-  upstream_billing_group_sync_enabled?: boolean
-  upstream_billing_rate_sync_enabled?: boolean
-  confirm_mixed_channel_risk?: boolean
-}
-
-export type GrokMediaEligibilityMode = 'auto' | 'enabled' | 'disabled'
-
-export interface GrokMediaEligibilityState {
-  account_id: number
-  mode: GrokMediaEligibilityMode
-  eligible: boolean
-  reason: string
-}
-
-export interface CheckMixedChannelRequest {
-  platform: AccountPlatform
-  group_ids: number[]
-  account_id?: number
-}
-
-export interface MixedChannelWarningDetails {
-  group_id: number
-  group_name: string
-  current_platform: string
-  other_platform: string
-}
-
-export interface CheckMixedChannelResponse {
-  has_risk: boolean
-  error?: string
-  message?: string
-  details?: MixedChannelWarningDetails
 }
 
 export interface CreateProxyRequest {
@@ -1728,8 +948,7 @@ export interface AdminDataPayload {
   exported_at: string
   proxies: AdminDataProxy[]
   accounts: AdminDataAccount[]
-  // 导出时被排除的 spark 影子账号数量(影子不持凭据、其调度配置不在备份范围)。
-  skipped_shadows?: number
+  skipped_accounts?: number
 }
 
 export interface AdminDataProxy {
@@ -1772,69 +991,6 @@ export interface AdminDataImportResult {
   account_created: number
   account_failed: number
   errors?: AdminDataImportError[]
-}
-
-export interface CodexSessionImportRequest {
-  content?: string
-  contents?: string[]
-  name?: string
-  notes?: string | null
-  group_ids?: number[]
-  proxy_id?: number | null
-  concurrency?: number
-  priority?: number
-  rate_multiplier?: number
-  load_factor?: number | null
-  expires_at?: number | null
-  auto_pause_on_expired?: boolean
-  credential_extras?: Record<string, unknown>
-  extra?: Record<string, unknown>
-  update_existing?: boolean
-  skip_default_group_bind?: boolean
-  confirm_mixed_channel_risk?: boolean
-}
-
-export interface OpenAICodexPATCreateRequest {
-  access_token: string
-  name?: string
-  notes?: string | null
-  group_ids?: number[]
-  proxy_id?: number | null
-  concurrency?: number
-  priority?: number
-  rate_multiplier?: number
-  load_factor?: number | null
-  expires_at?: number | null
-  auto_pause_on_expired?: boolean
-  credential_extras?: Record<string, unknown>
-  extra?: Record<string, unknown>
-  skip_default_group_bind?: boolean
-  confirm_mixed_channel_risk?: boolean
-}
-
-export interface CodexSessionImportMessage {
-  index: number
-  name?: string
-  message: string
-}
-
-export interface CodexSessionImportItem {
-  index: number
-  name?: string
-  action: 'created' | 'updated' | 'skipped' | 'failed'
-  account_id?: number
-  message?: string
-}
-
-export interface CodexSessionImportResult {
-  total: number
-  created: number
-  updated: number
-  skipped: number
-  failed: number
-  items?: CodexSessionImportItem[]
-  warnings?: CodexSessionImportMessage[]
-  errors?: CodexSessionImportMessage[]
 }
 
 // ==================== Usage & Redeem Types ====================

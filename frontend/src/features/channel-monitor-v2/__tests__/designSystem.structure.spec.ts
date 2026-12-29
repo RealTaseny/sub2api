@@ -13,24 +13,25 @@ function read(rel: string) {
 }
 
 describe('channel-monitor-v2 design system structure', () => {
-  it('user ChannelStatus V2 shell uses page-header, card, btn, tabs utilities', () => {
+  it('user ChannelStatus V2 delegates the title and actions to AppLayout, with a shared card and tabs', () => {
     // Route wrapper may switch V1/V2; design chrome lives on the V2 implementation.
     const src = read('views/user/ChannelStatusV2View.vue')
-    expect(src).toContain('page-header')
-    expect(src).toContain('page-title')
+    expect(src).toContain('<AppLayout>')
+    expect(src).toContain('<template #actions>')
+    expect(src).not.toContain('<h1')
     expect(src).toContain('class="card')
     expect(src).toContain('btn btn-secondary')
     expect(src).toContain('class="tab')
     expect(src).toContain('tab-active')
     expect(src).toContain('badge badge-warning')
-    // Compact single-row toolbar
+    // Filters and view modes can wrap independently on mobile
     expect(src).toContain('monitor-toolbar')
     expect(src).toContain('clearFilters')
     expect(src).toContain('healthModeOptions')
     expect(src).toContain("'cache'")
-    // Ops elevation: rounded-3xl + ring surfaces
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    expect(src).toContain('showMatrixDetails')
+    expect(src).toContain(':aria-pressed="trendView === view"')
+    expect(src).not.toContain('!border-0')
     // Overview-first KPI strip before primary viz
     expect(src.indexOf('summaryAria')).toBeLessThan(src.indexOf('MonitorTrendChart'))
     // No page-level fixed min-width that forces viewport horizontal scroll
@@ -54,25 +55,26 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toMatch(/max-h-\[min\(42vh/)
     expect(src).toContain('overflow-auto')
     expect(src).toContain('pulse-tooltip')
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    expect(src).toContain('matrix-row--compact')
+    expect(src).toContain('@keydown="moveFocus"')
     expect(src).not.toContain('modal-overlay')
     expect(src).not.toContain('modal-content')
   })
 
-  it('MetricCell uses stat-card utility', () => {
+  it('MetricCell uses the shared card and category icon', () => {
     const src = read('features/channel-monitor-v2/MetricCell.vue')
-    expect(src).toContain('stat-card')
-    expect(src).toContain('stat-label')
-    expect(src).toContain('stat-value')
-    expect(src).toContain('rounded-3xl')
+    expect(src).toContain('monitor-metric')
+    expect(src).toContain('class="card')
+    expect(src).toContain('<GlyphIcon')
+    expect(src).toContain('tabular-nums')
+    expect(src).not.toContain('stat-card')
   })
 
   it('MonitorTrendChart uses Ops chart shell tokens', () => {
     const src = read('features/channel-monitor-v2/MonitorTrendChart.vue')
     expect(src).toContain('class="card')
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    expect(src).toContain('card-header')
+    expect(src).toContain('card-body')
     expect(src).toContain('EmptyState')
     expect(src).toContain('min-h-[360px]')
   })
@@ -84,19 +86,19 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('dropdown-item')
   })
 
-  it('MonitorSettingsPanel uses page-header, card, btn-primary, tabs', () => {
+  it('MonitorSettingsPanel uses responsive cards and a pressed state for refresh frequency', () => {
     const src = read('features/channel-monitor-v2/MonitorSettingsPanel.vue')
-    expect(src).toContain('page-header')
+    expect(src).toContain('channelMonitorV2.settings.description')
     expect(src).toContain('btn btn-primary')
     expect(src).toContain('class="card')
-    expect(src).toContain('tab-active')
+    expect(src).toContain(':aria-pressed')
     expect(src).toMatch(/max-h-\[min\(40vh/)
   })
 
   it('admin ChannelMonitorView V2 tab chrome uses project tabs', () => {
     const src = read('views/admin/ChannelMonitorView.vue')
-    expect(src).toContain('page-header')
-    expect(src).toContain('page-title')
+    expect(src).toContain('<template #description>')
+    expect(src).toContain('role="tablist"')
     expect(src).toContain('class="tabs')
     expect(src).toContain('tab-active')
     expect(src).toContain('MonitorSettingsPanel')

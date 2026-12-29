@@ -8,7 +8,7 @@ vi.mock('@/api/admin/accounts', () => ({ update: vi.fn() }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 const account = (overrides: Partial<Account> = {}) => ({
-  id: 7, name: 'Claude 1', platform: 'anthropic', type: 'oauth', priority: 3,
+  id: 7, name: 'Primary', platform: 'openai', type: 'oauth', priority: 3,
   ...overrides,
 }) as Account
 
@@ -39,8 +39,8 @@ describe('AccountPriorityCell', () => {
     expect(wrapper.emitted('updated')?.[0]?.[0]).toMatchObject({ id: 7, priority: 4 })
   })
 
-  it('does not go below 1', async () => {
-    const wrapper = mountCell(account({ priority: 1 }))
+  it('does not go below zero', async () => {
+    const wrapper = mountCell(account({ priority: 0 }))
     const dec = wrapper.get('[data-testid="account-priority-decrement"]')
     expect(dec.attributes('disabled')).toBeDefined()
     // 到达下限时按钮仍应随悬停显隐，而不是常驻半透明
@@ -49,6 +49,13 @@ describe('AccountPriorityCell', () => {
     await dec.trigger('click')
     await vi.runAllTimersAsync()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('allows the zero-priority tier supported by the server', async () => {
+    const wrapper = mountCell(account({ priority: 1 }))
+    await wrapper.get('[data-testid="account-priority-decrement"]').trigger('click')
+    await vi.runAllTimersAsync()
+    expect(update).toHaveBeenCalledWith(7, { priority: 0 })
   })
 
   it('saves a typed value on Enter and ignores unchanged input', async () => {

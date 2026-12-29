@@ -3,6 +3,7 @@
  * Handles proxy server management for administrators
  */
 
+import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from '../client'
 import type {
   Proxy,
@@ -259,8 +260,8 @@ export async function exportData(options?: {
 
 export async function importData(payload: {
   data: AdminDataPayload
-}): Promise<AdminDataImportResult> {
-  const { data } = await apiClient.post<AdminDataImportResult>('/admin/proxies/data', payload)
+}, onUploadProgress?: AxiosRequestConfig['onUploadProgress']): Promise<AdminDataImportResult> {
+  const { data } = await apiClient.post<AdminDataImportResult>('/admin/proxies/data', payload, { onUploadProgress })
   return data
 }
 

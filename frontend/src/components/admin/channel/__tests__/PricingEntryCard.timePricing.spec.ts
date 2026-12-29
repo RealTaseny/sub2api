@@ -68,11 +68,11 @@ describe('PricingEntryCard time pricing visibility', () => {
       props: { entry, enableTimePricing: true },
     })
 
-    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'image')
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'per_request')
 
     expect(wrapper.emitted('update')?.[0]?.[0]).toEqual({
       ...entry,
-      billing_mode: 'image',
+      billing_mode: 'per_request',
       intervals: [],
       time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: false, periods: [] },
     })
@@ -81,6 +81,14 @@ describe('PricingEntryCard time pricing visibility', () => {
 })
 
 describe('PricingEntryCard request multipliers', () => {
+  it('only offers image input pricing on the channel, while retaining image output token pricing for statistics', () => {
+    const channel = shallowMount(PricingEntryCard, { props: { entry: createEntry() } })
+    expect(channel.text()).toContain('admin.channels.form.imageInputPrice')
+    const stats = shallowMount(PricingEntryCard, { props: { entry: createEntry(), accountStats: true } })
+    expect(stats.text()).not.toContain('admin.channels.form.imageInputPrice')
+    expect(stats.text()).toContain('admin.channels.form.imageTokenPrice')
+  })
+
   it('shows Fast and Flex controls only when explicitly enabled', () => {
     const hidden = shallowMount(PricingEntryCard, { props: { entry: createEntry() } })
     expect(hidden.text()).not.toContain('admin.channels.form.fastMultiplier')
@@ -93,7 +101,7 @@ describe('PricingEntryCard request multipliers', () => {
     expect(shown.text()).toContain('admin.channels.form.reasoningEffortMultipliers')
   })
 
-  it.each(['token', 'per_request', 'image', 'video'] as const)('supports every reasoning level for %s pricing and account statistics', billingMode => {
+  it.each(['token', 'per_request'] as const)('supports every reasoning level for %s pricing and account statistics', billingMode => {
     const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry(billingMode) } })
     expect(wrapper.findAll('[data-reasoning-effort]').map(input => input.attributes('data-reasoning-effort')))
       .toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
@@ -138,7 +146,7 @@ describe('PricingEntryCard request multipliers', () => {
 
   it('does not assign a model-specific multiplier to Fable', () => {
     const wrapper = shallowMount(PricingEntryCard, {
-      props: { entry: { ...createEntry(), models: ['claude-fable-5-1'] } },
+      props: { entry: { ...createEntry(), models: ['gpt-5.4'] } },
     })
     expect(wrapper.get<HTMLInputElement>('[data-reasoning-effort="max"]').element.value).toBe('')
     expect(wrapper.get('[data-reasoning-effort="max"]').attributes('placeholder'))

@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ProfileBalanceNotifyCard from '../ProfileBalanceNotifyCard.vue'
 
-const { sendNotifyEmailCode, verifyNotifyEmail, getProfile } = vi.hoisted(() => ({
+const { sendNotifyEmailCode, verifyNotifyEmail, getProfile, updateProfile, toggleNotifyEmail } = vi.hoisted(() => ({
+  updateProfile: vi.fn(),
+  toggleNotifyEmail: vi.fn(),
   sendNotifyEmailCode: vi.fn(),
   verifyNotifyEmail: vi.fn(),
   getProfile: vi.fn()
 }))
 
 vi.mock('@/api', () => ({
-  userAPI: { sendNotifyEmailCode, verifyNotifyEmail, getProfile }
+  userAPI: { sendNotifyEmailCode, verifyNotifyEmail, getProfile, updateProfile, toggleNotifyEmail }
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: null }) }))
 vi.mock('@/stores/app', () => ({
@@ -42,6 +44,38 @@ describe('ProfileBalanceNotifyCard', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+  })
+
+  it('restores the switch when saving fails, without sending a second update while busy', async () => {
+    const request = deferred()
+    updateProfile.mockImplementationOnce(() => request.promise.then(() => Promise.reject(new Error('failed'))))
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: { enabled: false, threshold: null, extraEmails: [], systemDefaultThreshold: 5, userEmail: '' }
+    })
+    const toggle = wrapper.get('#balance-notify')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    await toggle.trigger('click')
+    expect(updateProfile).toHaveBeenCalledOnce()
+    expect(updateProfile).toHaveBeenCalledWith({ balance_notify_enabled: true })
+    request.resolve()
+    await flushPromises()
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(toggle.attributes('disabled')).toBeUndefined()
+  })
+
+  it('names the saved email switch and reflects the server confirmation', async () => {
+    const entry = { email: 'saved@example.com', disabled: false, verified: true }
+    toggleNotifyEmail.mockResolvedValue({ balance_notify_extra_emails: [{ ...entry, disabled: true }] })
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: { enabled: true, threshold: null, extraEmails: [entry], systemDefaultThreshold: 5, userEmail: '' }
+    })
+    const toggle = wrapper.get('[role="switch"][aria-label="saved@example.com"]')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(toggleNotifyEmail).toHaveBeenCalledWith(entry.email, true)
+    expect(toggle.attributes('aria-checked')).toBe('false')
   })
 
   it.each(['remove', 'unmount'])('does not start a pending email timer after %s', async (action) => {

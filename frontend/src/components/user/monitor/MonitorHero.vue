@@ -1,116 +1,47 @@
 <template>
-  <section class="py-3 md:py-4">
-    <div class="flex items-center justify-end gap-3 flex-wrap">
-      <div
-        role="tablist"
-        class="inline-flex p-0.5 rounded-xl bg-gray-100 dark:bg-dark-800 border border-gray-200/60 dark:border-dark-700/60 text-xs"
-      >
-        <button
-          v-for="opt in windowOptions"
-          :key="opt.value"
-          type="button"
-          role="tab"
-          :aria-selected="window === opt.value"
-          class="px-3 py-1 rounded-lg transition-colors"
-          :class="window === opt.value
-            ? 'bg-white dark:bg-dark-700 shadow-sm text-gray-900 dark:text-white font-semibold'
-            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
-          @click="emit('update:window', opt.value)"
-        >
-          {{ opt.label }}
-        </button>
-      </div>
-
-      <span
-        class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wider uppercase"
-        :class="overallChipClass"
-      >
-        <span
-          class="w-1.5 h-1.5 rounded-full mr-1.5"
-          :class="overallDotClass"
-        ></span>
-        {{ overallLabel }}
-      </span>
-
+  <section class="mb-5 flex flex-wrap items-center justify-between gap-3" :aria-busy="loading">
+    <div
+      class="card inline-flex gap-1 !rounded-[9px] p-1"
+      role="group"
+      :aria-label="t('channelMonitorV2.timeRange')"
+    >
       <button
+        v-for="period in periods"
+        :key="period"
         type="button"
-        class="h-8 w-8 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-dark-700 transition-colors disabled:opacity-50"
-        :disabled="loading"
-        :title="t('common.refresh')"
-        @click="emit('refresh')"
+        :aria-pressed="window === period"
+        class="min-h-8 min-w-[60px] rounded-md px-3 text-[13px] font-medium transition-colors sm:min-w-[68px]"
+        :class="
+          window === period
+            ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
+            : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700 dark:hover:text-white'
+        "
+        @click="emit('update:window', period)"
       >
-        <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+        {{ t('channelStatus.windowTab.' + period) }}
       </button>
-
-      <AutoRefreshButton
-        v-if="autoRefresh"
-        :enabled="autoRefresh.enabled.value"
-        :interval-seconds="autoRefresh.intervalSeconds.value"
-        :countdown="autoRefresh.countdown.value"
-        :intervals="autoRefresh.intervals"
-        @update:enabled="autoRefresh.setEnabled"
-        @update:interval="autoRefresh.setInterval"
-      />
     </div>
+    <span
+      v-if="overallStatus"
+      class="badge"
+      :class="overallStatus === 'operational' ? 'badge-success' : 'badge-warning'"
+    >
+      {{ t('channelStatus.overall.' + overallStatus) }}
+    </span>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
-import AutoRefreshButton from '@/components/common/AutoRefreshButton.vue'
-export type MonitorWindow = '7d' | '15d' | '30d'
+const periods = ['7d','15d','30d'] as const
+export type MonitorWindow = typeof periods[number]
 export type OverallStatus = 'operational' | 'degraded'
 
-const props = defineProps<{
-  overallStatus: OverallStatus
-  intervalSeconds: number
+defineProps<{
+  overallStatus: OverallStatus | null
   window: MonitorWindow
   loading: boolean
-  autoRefresh?: {
-    enabled: { value: boolean }
-    intervalSeconds: { value: number }
-    countdown: { value: number }
-    intervals: readonly number[]
-    setEnabled: (v: boolean) => void
-    setInterval: (v: number) => void
-  }
 }>()
-
-const emit = defineEmits<{
-  (e: 'update:window', value: MonitorWindow): void
-  (e: 'refresh'): void
-}>()
-
+const emit = defineEmits<{ (e: 'update:window', value: MonitorWindow): void }>()
 const { t } = useI18n()
-
-const windowOptions = computed<{ value: MonitorWindow; label: string }[]>(() => [
-  { value: '7d', label: t('channelStatus.windowTab.7d') },
-  { value: '15d', label: t('channelStatus.windowTab.15d') },
-  { value: '30d', label: t('channelStatus.windowTab.30d') },
-])
-
-const overallLabel = computed(() => t(`channelStatus.overall.${props.overallStatus}`))
-
-const overallChipClass = computed(() => {
-  switch (props.overallStatus) {
-    case 'operational':
-      return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-    case 'degraded':
-    default:
-      return 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
-  }
-})
-
-const overallDotClass = computed(() => {
-  switch (props.overallStatus) {
-    case 'operational':
-      return 'bg-emerald-500 animate-pulse'
-    case 'degraded':
-    default:
-      return 'bg-amber-500 animate-pulse'
-  }
-})
-
 </script>

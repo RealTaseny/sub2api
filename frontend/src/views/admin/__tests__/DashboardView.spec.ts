@@ -143,6 +143,39 @@ describe('admin DashboardView', () => {
     expect(chart.props('data').datasets[0].data).toEqual([5])
   })
 
+  it('keeps users with identical display names separate when switching line visibility', async () => {
+    const point = { date: '2026-01-01', username: 'Member', email: '', requests: 1, cost: 5, actual_cost: 5 }
+    getUserUsageTrend.mockResolvedValueOnce({
+      trend: [
+        { ...point, user_id: 10, tokens: 30 },
+        { ...point, user_id: 20, tokens: 90 }
+      ]
+    })
+    const wrapper = mount(DashboardView, {
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          ModelDistributionChart: true,
+          TokenUsageTrend: true
+        }
+      }
+    })
+    await flushPromises()
+    const line = wrapper.getComponent({ name: 'Line' })
+    const first = wrapper.get('button[title="Member (#10)"]')
+    const second = wrapper.get('button[title="Member (#20)"]')
+    await first.trigger('click')
+    expect(line.props('data').datasets).toMatchObject([
+      { userId: 10, data: [30], hidden: true },
+      { userId: 20, data: [90], hidden: false }
+    ])
+    expect(first.attributes('aria-pressed')).toBe('false')
+    expect(second.attributes('disabled')).toBeDefined()
+    await first.trigger('click')
+    expect(second.attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('uses last 24 hours as default dashboard range', async () => {
     mount(DashboardView, {
       global: {

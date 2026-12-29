@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import type { AdminUser } from '@/types'
+import { initI18n } from '@/i18n'
 import UsersView from '../UsersView.vue'
 
 const {
@@ -178,6 +179,8 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 }
 
 describe('admin UsersView', () => {
+  beforeAll(initI18n)
+
   beforeEach(() => {
     vi.useRealTimers()
     localStorage.clear()
@@ -412,10 +415,7 @@ describe('admin UsersView', () => {
         'groups',
         'subscriptions',
         'concurrency',
-        'usage_anthropic',
         'usage_openai',
-        'usage_gemini',
-        'usage_antigravity',
         'balance_platform_quota'
       ])
     )
@@ -503,7 +503,7 @@ describe('admin UsersView', () => {
 
   it('retains restored platform usage sorting across pages and resets the page on sort changes', async () => {
     localStorage.setItem('user-column-settings-version', '3')
-    localStorage.setItem('user-hidden-columns', JSON.stringify(['balance_platform_quota', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity']))
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['balance_platform_quota', 'usage_openai']))
     localStorage.setItem('admin-users-usage-sort', JSON.stringify({ key: 'usage_openai', metric: 'total', order: 'asc' }))
     listUsers.mockResolvedValue({ items: [createAdminUser()], total: 45, page: 1, page_size: 20, pages: 3 })
     const wrapper = mountBulkDeleteView()

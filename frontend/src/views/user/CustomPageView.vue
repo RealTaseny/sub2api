@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="custom-page-layout">
-      <div class="card flex-1 min-h-0 overflow-hidden">
+      <div class="card relative flex-1 min-h-0 overflow-hidden">
         <div v-if="loading" class="flex h-full items-center justify-center py-12">
           <div
             class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
@@ -28,15 +28,25 @@
         </div>
 
         <!-- Markdown mode with TOC -->
-        <div v-else-if="isMarkdownMode" class="flex h-full overflow-hidden">
+        <div v-else-if="isMarkdownMode" class="relative flex h-full min-w-0 overflow-hidden" @keydown.esc="hideContents">
+          <button
+            v-if="tocItems.length && tocVisible"
+            type="button"
+            class="absolute inset-0 z-10 bg-gray-900/15 md:hidden"
+            tabindex="-1"
+            :aria-label="t('common.close')"
+            @click="hideContents"
+          ></button>
           <!-- TOC Sidebar -->
           <aside
-            v-show="tocVisible"
+            v-show="tocVisible && tocItems.length"
+            id="doc-contents"
             class="toc-sidebar"
+            :aria-label="t('customPage.tableOfContents')"
           >
             <div class="toc-header">
               <span class="toc-title">{{ t('customPage.tableOfContents') }}</span>
-              <button class="toc-close-btn" @click="tocVisible = false">
+              <button ref="closeButton" type="button" class="toc-close-btn" :aria-label="t('common.close')" @click="hideContents">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
               </button>
             </div>
@@ -50,6 +60,8 @@
                   `toc-level-${item.level}`,
                   { 'toc-active': activeHeadingId === item.id }
                 ]"
+                :title="item.text"
+                :aria-current="activeHeadingId === item.id ? 'location' : undefined"
                 @click.prevent="scrollToHeading(item.id)"
               >
                 {{ item.text }}
@@ -60,8 +72,11 @@
           <!-- TOC Toggle Button (when collapsed) -->
           <button
             v-show="!tocVisible && tocItems.length > 0"
+            ref="contentsButton"
+            type="button"
             class="toc-toggle-btn"
-            @click="tocVisible = true"
+            aria-controls="doc-contents"
+            @click="showContents"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
             <span class="ml-1 text-xs">{{ t('customPage.tableOfContents') }}</span>
@@ -70,7 +85,12 @@
           <!-- Content -->
           <div
             ref="markdownContainer"
-            class="markdown-page-content flex-1 h-full overflow-auto p-6 md:p-10"
+            class="markdown-page-content h-full min-w-0 flex-1 overflow-auto p-5 md:px-10 md:py-[38px] xl:px-[58px]"
+            :class="{ '!pt-16': !tocVisible && tocItems.length }"
+            :inert="tocVisible && tocItems.length > 0 && narrow"
+            tabindex="0"
+            role="region"
+            :aria-label="menuItem.label || t('customPage.title')"
             v-html="renderedHtml"
             @scroll="onContentScroll"
           ></div>
@@ -116,6 +136,7 @@
           </a>
           <iframe
             :src="embeddedUrl"
+            :title="menuItem.label || t('customPage.title')"
             class="custom-embed-frame"
             allowfullscreen
           ></iframe>
@@ -157,7 +178,29 @@ const pageTheme = ref<'light' | 'dark'>('light')
 const renderedHtml = ref('')
 const markdownContainer = ref<HTMLElement | null>(null)
 const tocItems = ref<TocItem[]>([])
-const tocVisible = ref(typeof window !== 'undefined' ? window.innerWidth > 768 : true)
+const narrow = ref(typeof window !== 'undefined' && window.innerWidth < 768)
+const tocVisible = ref(!narrow.value)
+const closeButton = ref<HTMLButtonElement | null>(null)
+const contentsButton = ref<HTMLButtonElement | null>(null)
+
+function updateDocumentLayout() {
+  const next = window.innerWidth < 768
+  if (narrow.value === next) return
+  narrow.value = next
+  tocVisible.value = !next
+}
+
+function hideContents() {
+  if (!tocVisible.value) return
+  tocVisible.value = false
+  nextTick(() => contentsButton.value?.focus())
+}
+
+function showContents() {
+  tocVisible.value = true
+  nextTick(() => closeButton.value?.focus())
+}
+
 const activeHeadingId = ref('')
 let themeObserver: MutationObserver | null = null
 let markdownRequestVersion = 0
@@ -334,6 +377,7 @@ async function fetchAndRenderMarkdown(slug: string) {
 
     renderedHtml.value = withIds
     tocItems.value = toc
+    activeHeadingId.value = toc[0]?.id || ''
   } catch {
     if (version === markdownRequestVersion) {
       renderedHtml.value = '<p class="text-red-500">Failed to load page</p>'
@@ -353,10 +397,15 @@ function scrollToHeading(id: string) {
   if (!container) return
   const el = container.querySelector(`#${CSS.escape(id)}`)
   if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const top = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+    container.scrollTo({
+      top: Math.max(0, top - (narrow.value ? 64 : 24)),
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
     activeHeadingId.value = id
-    if (window.innerWidth <= 640) {
+    if (narrow.value) {
       tocVisible.value = false
+      nextTick(() => container.focus({ preventScroll: true }))
     }
   }
 }
@@ -391,11 +440,21 @@ function injectCopyButtons() {
 
   container.querySelectorAll('pre').forEach((pre) => {
     if (pre.querySelector('.copy-btn')) return
+    const codeElement = pre.querySelector('code')
+    if (codeElement) codeElement.tabIndex = 0
+    const code = codeElement?.textContent ?? pre.textContent ?? ''
+    const language = codeElement?.className.match(/(?:^|\s)language-([\w-]+)/)?.[1]
+    if (language) {
+      const label = document.createElement('span')
+      label.className = 'language-name'
+      label.textContent = language
+      pre.prepend(label)
+    }
     const btn = document.createElement('button')
+    btn.type = 'button'
     btn.className = 'copy-btn'
     btn.textContent = t('customPage.copyCode')
     btn.addEventListener('click', async () => {
-      const code = pre.querySelector('code')?.textContent ?? pre.textContent ?? ''
       try {
         await navigator.clipboard.writeText(code)
         btn.textContent = t('customPage.copiedCode')
@@ -423,6 +482,7 @@ watch(markdownSlug, (slug) => {
 
 onMounted(async () => {
   pageTheme.value = detectTheme()
+  window.addEventListener('resize', updateDocumentLayout)
 
   if (typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => {
@@ -444,6 +504,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', updateDocumentLayout)
+  if (scrollRafId) cancelAnimationFrame(scrollRafId)
   markdownRequestVersion++
   if (themeObserver) {
     themeObserver.disconnect()
@@ -454,73 +516,60 @@ onUnmounted(() => {
 
 <style scoped>
 .custom-page-layout {
-  @apply flex flex-col;
-  height: calc(100vh - 64px - 4rem);
+  @apply flex min-h-[360px] flex-col;
+  height: calc(100dvh - 212px);
+}
+
+@media (max-width: 1023px) {
+  .custom-page-layout {
+    height: calc(100dvh - 166px);
+  }
 }
 
 .toc-sidebar {
-  @apply flex flex-col h-full border-r border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-800;
-  width: min(240px, 30%);
-  min-width: 160px;
-  max-width: 280px;
-  overflow: hidden;
+  @apply flex h-full w-[228px] shrink-0 flex-col overflow-hidden border-r bg-gray-50 p-4 dark:bg-dark-900;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .toc-sidebar {
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 20;
-    width: 70%;
-    max-width: 240px;
-    height: 100%;
-    box-shadow: 2px 0 8px rgba(0, 0, 0, 0.1);
+    @apply absolute inset-y-0 left-0 z-20 max-w-[82%] shadow-xl;
   }
 }
 
 .toc-header {
-  @apply flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-dark-600;
+  @apply mb-3 flex items-center justify-between;
 }
 
 .toc-title {
-  @apply text-sm font-semibold text-gray-700 dark:text-dark-200;
+  @apply text-sm font-semibold;
 }
 
 .toc-close-btn {
-  @apply p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-dark-200 hover:bg-gray-200 dark:hover:bg-dark-600 transition-colors;
+  @apply rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-white;
 }
 
 .toc-nav {
-  @apply flex-1 overflow-y-auto py-2 px-2;
+  @apply flex-1 space-y-1 overflow-y-auto;
 }
 
 .toc-item {
-  @apply block px-2 py-1.5 text-sm rounded transition-colors truncate;
-  @apply text-gray-600 dark:text-dark-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-dark-600;
+  @apply block truncate rounded-lg px-3 py-2 text-sm text-gray-600 transition-colors hover:bg-white hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white;
 }
 
 .toc-item.toc-active {
-  @apply text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20 font-medium;
+  @apply bg-white font-semibold text-primary-700 dark:bg-dark-700 dark:text-primary-300;
 }
 
-.toc-level-1 { padding-left: 8px; }
-.toc-level-2 { padding-left: 20px; }
-.toc-level-3 { padding-left: 32px; }
-.toc-level-4 { padding-left: 44px; }
+.toc-level-2 { padding-left: 26px; }
+.toc-level-3 { padding-left: 40px; }
+.toc-level-4 { padding-left: 54px; }
 
 .toc-toggle-btn {
-  @apply absolute left-2 top-2 z-10 flex items-center px-2 py-1.5 rounded-md text-sm;
-  @apply bg-white dark:bg-dark-700 border border-gray-200 dark:border-dark-500;
-  @apply text-gray-600 dark:text-dark-300 hover:bg-gray-100 dark:hover:bg-dark-600;
-  @apply shadow-sm transition-colors cursor-pointer;
+  @apply absolute left-3 top-3 z-10 flex items-center rounded-lg border bg-white px-3 py-2 text-sm text-gray-600 transition-colors hover:text-gray-900 dark:bg-dark-700 dark:text-dark-300 dark:hover:text-white;
 }
 
 .custom-embed-shell {
-  @apply relative;
-  @apply h-full w-full overflow-hidden rounded-2xl;
-  @apply bg-gradient-to-b from-gray-50 to-white dark:from-dark-900 dark:to-dark-950;
-  @apply p-0;
+  @apply relative h-full w-full overflow-hidden bg-gray-50 dark:bg-dark-900;
 }
 
 .custom-open-fab {
@@ -542,43 +591,34 @@ onUnmounted(() => {
 
 <style>
 .markdown-page-content {
-  line-height: 1.7;
-  color: inherit;
+  @apply text-[15px] leading-7 text-gray-700 dark:text-gray-300;
+  overflow-wrap: anywhere;
 }
-.markdown-page-content h1 { @apply text-3xl font-bold mt-8 mb-4 pb-2 border-b border-gray-200 dark:border-dark-600; }
-.markdown-page-content h2 { @apply text-2xl font-bold mt-6 mb-3; }
-.markdown-page-content h3 { @apply text-xl font-semibold mt-5 mb-2; }
-.markdown-page-content h4 { @apply text-lg font-semibold mt-4 mb-2; }
-.markdown-page-content p { @apply mb-4; }
-.markdown-page-content ul { @apply list-disc pl-6 mb-4; }
-.markdown-page-content ol { @apply list-decimal pl-6 mb-4; }
-.markdown-page-content li { @apply mb-1; }
-.markdown-page-content a { @apply text-primary-500 hover:text-primary-600 underline; }
-.markdown-page-content blockquote { @apply border-l-4 border-gray-300 dark:border-dark-500 pl-4 italic text-gray-600 dark:text-dark-300 my-4; }
-.markdown-page-content img { @apply max-w-full h-auto rounded-lg my-4; }
-.markdown-page-content table { @apply w-full border-collapse my-4; }
-.markdown-page-content th { @apply border border-gray-300 dark:border-dark-500 px-3 py-2 bg-gray-50 dark:bg-dark-700 font-semibold text-left; }
-.markdown-page-content td { @apply border border-gray-300 dark:border-dark-500 px-3 py-2; }
-.markdown-page-content code { @apply bg-gray-100 dark:bg-dark-700 px-1.5 py-0.5 rounded text-sm font-mono; }
-.markdown-page-content pre { @apply bg-gray-900 dark:bg-dark-900 text-gray-100 p-4 rounded-lg overflow-x-auto my-4 relative; }
-.markdown-page-content pre code { @apply bg-transparent p-0 text-inherit; }
-.markdown-page-content hr { @apply my-6 border-gray-200 dark:border-dark-600; }
 
-.copy-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.15);
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.2s, background 0.2s;
-  font-family: inherit;
+.markdown-page-content :is(h1, h2, h3, h4) {
+  @apply mb-4 mt-7 font-semibold text-gray-900 first:mt-0 dark:text-white;
 }
-.copy-btn:hover { background: rgba(255, 255, 255, 0.25); }
-pre:hover .copy-btn { opacity: 1; }
+
+.markdown-page-content h1 { @apply text-3xl; }
+.markdown-page-content h2 { @apply text-[21px]; }
+.markdown-page-content h3 { @apply text-lg; }
+.markdown-page-content h4 { @apply text-base; }
+.markdown-page-content p { @apply mb-4; }
+.markdown-page-content ul { @apply mb-4 list-disc pl-6; }
+.markdown-page-content ol { @apply mb-4 list-decimal pl-6; }
+.markdown-page-content li { @apply mb-1; }
+.markdown-page-content a { @apply font-medium text-primary-700 underline dark:text-primary-300; }
+.markdown-page-content blockquote { @apply my-4 border-l-2 pl-4 text-gray-600 dark:text-dark-300; }
+.markdown-page-content img { @apply my-4 h-auto max-w-full rounded-lg; }
+.markdown-page-content table { @apply my-4 w-full border-collapse; }
+.markdown-page-content th { @apply border bg-gray-50 px-3 py-2 text-left font-semibold dark:bg-dark-700; }
+.markdown-page-content td { @apply border px-3 py-2; }
+.markdown-page-content code { @apply rounded bg-gray-100 px-1.5 py-0.5 font-mono text-sm dark:bg-dark-700; }
+.markdown-page-content pre { @apply relative my-5 rounded-[14px] border bg-white px-[18px] pb-[18px] pt-12 shadow-sm dark:bg-dark-900; }
+.markdown-page-content pre code { @apply block overflow-x-auto bg-transparent p-0 text-inherit; }
+.markdown-page-content hr { @apply my-6; }
+.markdown-page-content .language-name { @apply absolute left-[18px] top-3 text-[13px] text-gray-500 dark:text-dark-400; }
+.markdown-page-content .copy-btn {
+  @apply absolute right-2.5 top-2.5 rounded-lg px-2.5 py-1.5 font-sans text-xs text-primary-700 transition-colors hover:bg-primary-50 hover:text-primary-800 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-white;
+}
 </style>

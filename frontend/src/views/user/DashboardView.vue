@@ -1,40 +1,152 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
-      <template v-else-if="stats">
-        <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
-        <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div class="lg:col-span-2"><UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" /></div>
-          <div class="lg:col-span-1"><UserDashboardQuickActions /></div>
+    <template #actions>
+      <ChartPeriod
+        v-model:start-date="startDate"
+        v-model:end-date="endDate"
+        v-model:granularity="granularity"
+        refreshable
+        :loading="loading || chartsLoading || recentLoading"
+        @date-change="refreshPeriod"
+        @granularity-change="loadCharts"
+        @refresh="refreshAll"
+      />
+    </template>
+
+    <div v-if="loading && !stats" class="flex justify-center py-16"><LoadingSpinner /></div>
+    <div v-else-if="stats" class="space-y-4 sm:space-y-5">
+      <UserDashboardStats
+        v-slot="{ balance }"
+        :balance="authStore.user?.balance || 0"
+        :stats="stats"
+        :is-simple="authStore.isSimpleMode"
+        :platform-quotas="platformQuotas"
+      >
+        <div class="grid min-w-0 gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(300px,1fr)]">
+          <TokenUsageTrend :trend-data="trend" :loading="chartsLoading" />
+          <UserDashboardQuickActions
+            :stats="stats"
+            :balance="balance"
+            :is-simple="authStore.isSimpleMode"
+          />
         </div>
-      </template>
+        <UserDashboardRecentUsage :data="recent" :loading="recentLoading" />
+        <ModelDistributionChart
+          :model-stats="models"
+          :loading="chartsLoading"
+          :enable-breakdown="false"
+          :show-account-cost="false"
+        />
+      </UserDashboardStats>
     </div>
+    <ChartEmpty v-else :title="t('insights.collectionFailure')" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'; import { useAuthStore } from '@/stores/auth'; import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
-import AppLayout from '@/components/layout/AppLayout.vue'; import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'; import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
-import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'; import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
-import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
+import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import { usageAPI, type UserDashboardStats as UserStats } from '@/api/usage'
 import { getMyPlatformQuotas } from '@/api/user'
+import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
 import { formatDateLocalInput } from '@/utils/format'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import ChartPeriod from '@/components/charts/ChartPeriod.vue'
+import ChartEmpty from '@/components/charts/ChartEmpty.vue'
+import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
+import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
+import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
+import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 
-const authStore = useAuthStore(); const user = computed(() => authStore.user)
-const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
-const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
+const { t } = useI18n()
+const authStore = useAuthStore()
+const appStore = useAppStore()
+const stats = ref<UserStats | null>(null)
+const loading = ref(true)
+const chartsLoading = ref(false)
+const recentLoading = ref(false)
+const trend = ref<TrendDataPoint[]>([])
+const models = ref<ModelStat[]>([])
+const recent = ref<UsageLog[]>([])
 const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
 
-const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000))); const endDate = ref(formatDateLocalInput(new Date())); const granularity = ref('day')
+const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000)))
+const endDate = ref(formatDateLocalInput(new Date()))
+const granularity = ref<'day' | 'hour'>('day')
 
-const loadStats = async () => { loading.value = true; try { await authStore.refreshUser(); stats.value = await usageAPI.getDashboardStats() } catch (error) { console.error('Failed to load dashboard stats:', error) } finally { loading.value = false } }
-const loadCharts = async () => { loadingCharts.value = true; try { const res = await Promise.all([usageAPI.getDashboardTrend({ start_date: startDate.value, end_date: endDate.value, granularity: granularity.value as any }), usageAPI.getDashboardModels({ start_date: startDate.value, end_date: endDate.value })]); trendData.value = res[0].trend || []; modelStats.value = res[1].models || [] } catch (error) { console.error('Failed to load charts:', error) } finally { loadingCharts.value = false } }
-const loadRecent = async () => { loadingUsage.value = true; try { const res = await usageAPI.getByDateRange(startDate.value, endDate.value); recentUsage.value = res.items.slice(0, 5) } catch (error) { console.error('Failed to load recent usage:', error) } finally { loadingUsage.value = false } }
-const loadPlatformQuotas = async () => { try { const data = await getMyPlatformQuotas(); platformQuotas.value = data.platform_quotas ?? [] } catch (error) { console.warn('Failed to load platform quotas:', error); platformQuotas.value = [] } }
-const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas() }
+async function loadStats() {
+  loading.value = true
+  try {
+    await authStore.refreshUser()
+    stats.value = await usageAPI.getDashboardStats()
+  } catch {
+    appStore.showError(t('insights.collectionFailure'))
+  } finally {
+    loading.value = false
+  }
+}
 
-onMounted(() => { refreshAll() })
+let chartRequest = 0
+async function loadCharts() {
+  const seq = ++chartRequest
+  chartsLoading.value = true
+  const range = { start_date: startDate.value, end_date: endDate.value }
+  try {
+    const [usage, distribution] = await Promise.all([
+      usageAPI.getDashboardTrend({ ...range, granularity: granularity.value }),
+      usageAPI.getDashboardModels(range)
+    ])
+    if (seq !== chartRequest) return
+    trend.value = usage.trend || []
+    models.value = distribution.models || []
+  } catch {
+    if (seq !== chartRequest) return
+    trend.value = []
+    models.value = []
+    appStore.showError(t('insights.collectionFailure'))
+  } finally {
+    if (seq === chartRequest) chartsLoading.value = false
+  }
+}
+
+let recentRequest = 0
+async function loadRecent() {
+  const seq = ++recentRequest
+  recentLoading.value = true
+  try {
+    const result = await usageAPI.getByDateRange(startDate.value, endDate.value)
+    if (seq === recentRequest) recent.value = result.items.slice(0, 5)
+  } catch {
+    if (seq !== recentRequest) return
+    recent.value = []
+    appStore.showError(t('insights.collectionFailure'))
+  } finally {
+    if (seq === recentRequest) recentLoading.value = false
+  }
+}
+
+async function loadPlatformQuotas() {
+  try {
+    const data = await getMyPlatformQuotas()
+    platformQuotas.value = data.platform_quotas ?? []
+  } catch (error) {
+    console.warn('Failed to load platform quotas:', error)
+  }
+}
+
+function refreshPeriod() {
+  void loadCharts()
+  void loadRecent()
+}
+function refreshAll() {
+  void loadStats()
+  refreshPeriod()
+  void loadPlatformQuotas()
+}
+
+onMounted(refreshAll)
 </script>

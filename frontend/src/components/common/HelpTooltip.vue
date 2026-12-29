@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, nextTick } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, useId, nextTick } from 'vue'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 
 const props = withDefaults(defineProps<{
@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   widthClass: 'w-64',
 })
 
+const tooltipId = useId()
 const show = ref(false)
 const triggerRef = useTemplateRef<HTMLElement>('trigger')
 const tooltipRef = useTemplateRef<HTMLElement>('tooltip')
@@ -116,6 +117,11 @@ onBeforeUnmount(() => {
   <div
     ref="trigger"
     class="group relative ml-1 inline-flex items-center align-middle"
+    :tabindex="$slots.trigger ? undefined : 0"
+    :aria-describedby="show ? tooltipId : undefined"
+    @focusin="onEnter"
+    @focusout="closeTooltip"
+    @keydown.esc.stop="closeTooltip"
     @mouseenter="onEnter"
     @mouseleave="onLeave"
     @click="onClick"
@@ -143,9 +149,10 @@ onBeforeUnmount(() => {
       <div
         ref="tooltip"
         v-show="show"
+        :id="tooltipId"
         role="tooltip"
         :class="[
-          'fixed z-[99999] rounded-lg bg-gray-900 p-3 text-xs leading-relaxed text-white shadow-xl ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
+          'fixed z-[99999] max-w-[calc(100vw-24px)] rounded-xl bg-gray-900 px-3.5 py-2.5 text-[13px] leading-relaxed text-white shadow-xl ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
           placeBelow ? 'before:bottom-full' : 'before:top-full',
           props.widthClass,
         ]"

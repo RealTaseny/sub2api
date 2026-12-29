@@ -75,8 +75,8 @@ describe('OpsOpenAITokenStatsCard', () => {
     vi.clearAllMocks()
   })
 
-  it('默认不限定平台并展示各平台模型的统计', async () => {
-    const models = ['gpt-4o-mini', 'o3', 'claude-sonnet-4-5', 'gemini-2.5-pro']
+  it('展示选定时间范围内各 OpenAI 模型的统计', async () => {
+    const models = ['gpt-4o-mini', 'o3', 'gpt-5.4', 'gpt-5.5']
     mockGetOpenAITokenStats.mockResolvedValue({
       ...sampleResponse,
       platform: '',
@@ -108,10 +108,9 @@ describe('OpsOpenAITokenStatsCard', () => {
     }
   })
 
-  it.each([
-    ['anthropic', 'claude-sonnet-4-5'],
-    ['gemini', 'gemini-2.5-pro'],
-  ])('切换至 %s 平台后刷新统计并重置分页', async (platform, model) => {
+  it('切换至 OpenAI 过滤后刷新统计并重置分页', async () => {
+    const platform = 'openai'
+    const model = 'gpt-5.5'
     mockGetOpenAITokenStats.mockImplementation(async (params: Record<string, any>) => ({
       ...sampleResponse,
       platform: params.platform,
@@ -123,7 +122,7 @@ describe('OpsOpenAITokenStatsCard', () => {
     }))
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
-      props: { platformFilter: 'openai', groupIdFilter: 7, refreshToken: 0 },
+      props: { platformFilter: '', groupIdFilter: 7, refreshToken: 0 },
       global: {
         stubs: {
           Select: SelectStub,

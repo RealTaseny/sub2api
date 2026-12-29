@@ -7,7 +7,8 @@ const { getConnectionConfig, listGrants, revokeGrant, copyToClipboard, showSucce
   getConnectionConfig: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
 }))
 vi.mock('@/api/mcp', () => ({ mcpAPI: { getConnectionConfig, listGrants, revokeGrant } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
+const settings = vi.hoisted(() => ({ mcp_enabled: undefined as boolean | undefined }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess, cachedPublicSettings: settings }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
 vi.mock('@/utils/format', () => ({ formatDate: (value: string) => value }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -36,6 +37,7 @@ function render() {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  settings.mcp_enabled = undefined
   getConnectionConfig.mockResolvedValue({ resource: 'https://mcp.example.com/api/v1/mcp' })
   listGrants.mockResolvedValue([])
   revokeGrant.mockResolvedValue(undefined)
@@ -43,6 +45,27 @@ beforeEach(() => {
 afterEach(() => { mounted.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('MCP OAuth connections', () => {
+  it('hides connection setup while disabled but keeps existing grants manageable', async () => {
+    settings.mcp_enabled = false
+    listGrants.mockResolvedValue([item])
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.disabledHint')
+    expect(wrapper.find('#mcp-endpoint').exists()).toBe(false)
+    expect(getConnectionConfig).not.toHaveBeenCalled()
+    expect(listGrants).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-grant-id="grant-1"] button').exists()).toBe(true)
+  })
+
+  it('omits instructions about the server URL when no endpoint is available', async () => {
+    settings.mcp_enabled = false
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.noGrants')
+    expect(wrapper.text()).not.toContain('mcp.connectStep1')
+    expect(wrapper.text()).not.toContain('mcp.empty')
+  })
+
   it('shows OAuth instructions and only copies the server URL, without static credential creation', async () => {
     const wrapper = render()
     await flushPromises()

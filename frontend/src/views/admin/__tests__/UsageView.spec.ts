@@ -734,7 +734,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
     const wrapper = await mountErrorsView()
     // 模拟用户在过滤器里选择了模型/账户/分组
     const vm = wrapper.vm as any
-    vm.filters.model = 'gpt-5.3-codex'
+    vm.filters.model = 'gpt-5.4'
     vm.filters.account_id = 7
     vm.filters.group_id = 3
     await flushPromises()
@@ -746,7 +746,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
 
     expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
       view: 'all',
-      model: 'gpt-5.3-codex',
+      model: 'gpt-5.4',
       account_id: 7,
       group_id: 3,
     }))

@@ -25,8 +25,12 @@
             </button>
           </span>
         </div>
-        <div class="mt-2 flex items-center justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
-          <span class="text-xs text-gray-400">{{ t('admin.accounts.modelCount', { count: modelValue.length }) }}</span>
+        <div
+          class="mt-2 flex items-center justify-between border-t border-gray-200 pt-2 dark:border-dark-600"
+        >
+          <span class="text-xs text-gray-400">{{
+            t('admin.accounts.modelCount', { count: modelValue.length })
+          }}</span>
           <svg class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
           </svg>
@@ -67,7 +71,13 @@
                     : 'border-gray-300 dark:border-dark-500'
                 ]"
               >
-                <svg v-if="modelValue.includes(model.value)" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg
+                  v-if="modelValue.includes(model.value)"
+                  class="h-3 w-3"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
                 </svg>
               </span>
@@ -102,16 +112,6 @@
         {{ t('admin.accounts.fillRelatedModels') }}
       </button>
       <button
-        v-if="canSyncUpstream && showSyncButton"
-        type="button"
-        data-testid="sync-upstream-models"
-        @click="syncUpstreamModels"
-        :disabled="isSyncingUpstream"
-        class="rounded-lg border border-emerald-200 px-3 py-1.5 text-sm text-emerald-600 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
-      >
-        {{ isSyncingUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
-      </button>
-      <button
         type="button"
         @click="clearAll"
         class="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30"
@@ -122,7 +122,9 @@
 
     <!-- Custom Model Input -->
     <div class="mb-3">
-      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.accounts.customModelName') }}</label>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">{{
+        t('admin.accounts.customModelName')
+      }}</label>
       <div class="flex gap-2">
         <input
           v-model="customModel"
@@ -146,40 +148,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import { accountsAPI } from '@/api/admin/accounts'
-import type { SyncUpstreamPreviewParams } from '@/api/admin/accounts'
 import { useClipboard } from '@/composables/useClipboard'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { allModels, getModelsByPlatform } from '@/composables/useModelWhitelist'
-import { supportsUpstreamModelSync } from '@/constants/platformCatalog'
-import { extractApiErrorMessage } from '@/utils/apiError'
+import { allModels } from '@/composables/useModelWhitelist'
 
 const { t } = useI18n()
 
-const props = withDefaults(defineProps<{
-  modelValue: string[]
-  modelMappings?: { from: string; to: string }[]
-  platform?: string
-  platforms?: string[]
-  accountId?: number
-  syncCredentials?: {
-    platform: string
-    type: string
-    base_url?: string
-    api_key: string
-  }
-  showSyncButton?: boolean
-}>(), { showSyncButton: true })
-
-const emit = defineEmits<{
-  'update:modelValue': [value: string[]]
-  'upstream-synced': []
-  'upstream-sync-finished': []
-}>()
+const props = defineProps<{ modelValue: string[] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
@@ -188,69 +168,11 @@ const showDropdown = ref(false)
 const searchQuery = ref('')
 const customModel = ref('')
 const isComposing = ref(false)
-const isSyncingUpstream = ref(false)
-let upstreamSyncVersion = 0
-
-watch(
-  () => props.accountId,
-  () => {
-    upstreamSyncVersion += 1
-    isSyncingUpstream.value = false
-  }
-)
-
-onUnmounted(() => {
-  upstreamSyncVersion += 1
-})
-
-const normalizedPlatforms = computed(() => {
-  const rawPlatforms =
-    props.platforms && props.platforms.length > 0
-      ? props.platforms
-      : props.platform
-        ? [props.platform]
-        : []
-
-  return Array.from(
-    new Set(
-      rawPlatforms
-        .map(platform => platform?.trim())
-        .filter((platform): platform is string => Boolean(platform))
-    )
-  )
-})
-
-const canSyncUpstream = computed(() => {
-  if (props.accountId) {
-    if (normalizedPlatforms.value.length === 0) return true
-    return normalizedPlatforms.value.some(supportsUpstreamModelSync)
-  }
-  if (props.syncCredentials) {
-    return supportsUpstreamModelSync(props.syncCredentials.platform)
-  }
-  return false
-})
-
-const availableOptions = computed(() => {
-  if (normalizedPlatforms.value.length === 0) {
-    return allModels
-  }
-
-  const allowedModels = new Set<string>()
-  for (const platform of normalizedPlatforms.value) {
-    for (const model of getModelsByPlatform(platform)) {
-      allowedModels.add(model)
-    }
-  }
-
-  return allModels.filter(model => allowedModels.has(model.value))
-})
-
 const filteredModels = computed(() => {
   const query = searchQuery.value.toLowerCase().trim()
-  if (!query) return availableOptions.value
-  return availableOptions.value.filter(
-    m => m.value.toLowerCase().includes(query) || m.label.toLowerCase().includes(query)
+  if (!query) return allModels
+  return allModels.filter(
+    (m) => m.value.toLowerCase().includes(query) || m.label.toLowerCase().includes(query)
   )
 })
 
@@ -260,7 +182,10 @@ const toggleDropdown = () => {
 }
 
 const removeModel = (model: string) => {
-  emit('update:modelValue', props.modelValue.filter(m => m !== model))
+  emit(
+    'update:modelValue',
+    props.modelValue.filter((m) => m !== model)
+  )
 }
 
 const toggleModel = (model: string) => {
@@ -286,11 +211,6 @@ const addCustom = () => {
     appStore.showInfo(t('admin.accounts.modelExists'))
     return
   }
-  const conflict = props.modelMappings?.find(mapping => mapping.from.trim() === model && mapping.to.trim() && mapping.to.trim() !== model)
-  if (conflict) {
-    appStore.showInfo(t('admin.accounts.modelMappingConflict', { from: model, to: conflict.to.trim() }))
-    return
-  }
   emit('update:modelValue', [...props.modelValue, model])
   customModel.value = ''
 }
@@ -300,98 +220,10 @@ const handleEnter = () => {
 }
 
 const fillRelated = () => {
-  const newModels = [...props.modelValue]
-  for (const platform of normalizedPlatforms.value) {
-    for (const model of getModelsByPlatform(platform)) {
-      if (!newModels.includes(model)) {
-        newModels.push(model)
-      }
-    }
-  }
-  emit('update:modelValue', newModels)
+  emit('update:modelValue', [...new Set([...props.modelValue, ...allModels.map((model) => model.value)])])
 }
-
-const syncUpstreamModels = async () => {
-  if (isSyncingUpstream.value || !canSyncUpstream.value) return
-
-  const syncVersion = upstreamSyncVersion
-  const accountId = props.accountId
-  const previewCredentials = props.syncCredentials
-  const isCurrentSync = () => syncVersion === upstreamSyncVersion
-  isSyncingUpstream.value = true
-  try {
-    let result
-    if (accountId) {
-      result = await accountsAPI.syncUpstreamModels(accountId)
-    } else if (previewCredentials) {
-      result = await accountsAPI.syncUpstreamModelsPreview(previewCredentials as SyncUpstreamPreviewParams)
-    } else {
-      return
-    }
-    if (!isCurrentSync()) return
-
-    if (result.discovery_source === 'configured_fallback') {
-      appStore.showWarning(t('admin.accounts.grokModelDiagnostics.configuredFallback'))
-      return
-    }
-
-    const upstreamModels = result.models.map(model => model.trim()).filter(Boolean)
-    if (upstreamModels.length === 0) {
-      appStore.showInfo(t('admin.accounts.syncUpstreamModelsEmpty'))
-      return
-    }
-
-    if (!accountId) {
-      emit('upstream-synced')
-    }
-
-    const newModels = [...props.modelValue]
-    let addedCount = 0
-    for (const model of upstreamModels) {
-      if (!newModels.includes(model)) {
-        newModels.push(model)
-        addedCount += 1
-      }
-    }
-
-    emit('update:modelValue', newModels)
-    const warnings = result.warnings ?? []
-    const hasPartialMetadata = warnings.some(
-      warning => warning.code === 'upstream_model_metadata_partial'
-    )
-    const hasIncompleteMetadata = warnings.some(
-      warning => warning.code === 'upstream_model_metadata_incomplete'
-    )
-    if (hasIncompleteMetadata) {
-      appStore.showWarning(t('admin.accounts.syncUpstreamModelsMetadataIncomplete'))
-      return
-    }
-    if (addedCount > 0) {
-      appStore.showSuccess(t('admin.accounts.syncUpstreamModelsSuccess', { count: addedCount, total: upstreamModels.length }))
-    } else {
-      appStore.showInfo(t('admin.accounts.syncUpstreamModelsNoChanges', { count: upstreamModels.length }))
-    }
-    if (hasPartialMetadata) {
-      appStore.showWarning(t('admin.accounts.syncUpstreamModelsMetadataPartial'))
-    }
-  } catch (error) {
-    if (!isCurrentSync()) return
-    const message = extractApiErrorMessage(error, t('admin.accounts.syncUpstreamModelsFailed'))
-    appStore.showError(t('admin.accounts.syncUpstreamModelsError', { message }))
-  } finally {
-    if (isCurrentSync()) {
-      isSyncingUpstream.value = false
-      if (accountId) {
-        emit('upstream-sync-finished')
-      }
-    }
-  }
-}
-
-defineExpose({ syncUpstreamModels, isSyncingUpstream })
 
 const clearAll = () => {
   emit('update:modelValue', [])
 }
-
 </script>

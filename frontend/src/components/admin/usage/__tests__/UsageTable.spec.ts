@@ -148,7 +148,7 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
-  it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
+  it('shows the two OpenAI cache-write buckets without legacy lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
     const wrapper = mount(UsageTable, {
       props: { data: [row], loading: false, columns: [] },
@@ -466,8 +466,8 @@ describe('admin UsageTable tooltip', () => {
   it('shows requested and upstream models separately for admin rows', () => {
     const row = {
       request_id: 'req-admin-model-1',
-      model: 'claude-sonnet-4',
-      upstream_model: 'claude-sonnet-4-20250514',
+      model: 'gpt-5.4',
+      upstream_model: 'gpt-5.4-2026-03-05',
       actual_cost: 0,
       total_cost: 0,
       account_rate_multiplier: 1,
@@ -497,8 +497,8 @@ describe('admin UsageTable tooltip', () => {
     })
 
     const text = wrapper.text()
-    expect(text).toContain('claude-sonnet-4')
-    expect(text).toContain('claude-sonnet-4-20250514')
+    expect(text).toContain('gpt-5.4')
+    expect(text).toContain('gpt-5.4-2026-03-05')
   })
 
   it.each([
@@ -660,39 +660,6 @@ describe('admin UsageTable tooltip', () => {
 		const text = wrapper.text()
 		expect(text).toContain('gpt-5.6-sol')
 		expect(text).toContain('gpt-5.5')
-		expect(text).toContain(responseModel)
-		expect(text).toContain(expectedBadge)
-	})
-
-	it.each([
-		{ sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-carbon', expectedBadge: 'Possible version variant' },
-		{ sent: 'gemini-4-neon-xhigh', responseModel: 'gemini-4-neon', expectedBadge: 'Possible version variant' },
-		{ sent: 'gemini-4-neon-high', responseModel: 'gemini-4-neon-low', expectedBadge: 'Different model' },
-		{ sent: 'gemini-4-carbon-high', responseModel: 'gemini-4-neon', expectedBadge: 'Different model' },
-	])('classifies legacy Gemini tier audit rows $sent -> $responseModel', ({ sent, responseModel, expectedBadge }) => {
-		const wrapper = mount(UsageTable, {
-			props: {
-				data: [{
-					request_id: `req-${sent}-${responseModel}`,
-					model: sent,
-					upstream_model: sent,
-					upstream_response_model: responseModel,
-					upstream_model_mismatch: true,
-				}],
-				loading: false,
-				columns: [],
-			},
-			global: {
-				stubs: {
-					DataTable: DataTableStub,
-					EmptyState: true,
-					Icon: true,
-					Teleport: true,
-				},
-			},
-		})
-
-		const text = wrapper.text()
 		expect(text).toContain(responseModel)
 		expect(text).toContain(expectedBadge)
 	})
@@ -1002,7 +969,7 @@ describe('admin UsageTable deleted-user badge', () => {
   it('renders deleted badge for a soft-deleted user row', () => {
     const row = {
       request_id: 'req-deleted-user-1',
-      model: 'claude-3',
+      model: 'gpt-4.1',
       user_id: 2,
       user: { id: 2, email: 'd@test.com', deleted_at: '2026-05-28T00:00:00Z' },
       actual_cost: 0,
@@ -1037,7 +1004,7 @@ describe('admin UsageTable deleted-user badge', () => {
   it('does NOT render deleted badge for an active user row', () => {
     const row = {
       request_id: 'req-active-user-1',
-      model: 'claude-3',
+      model: 'gpt-4.1',
       user_id: 3,
       user: { id: 3, email: 'active@test.com', deleted_at: null },
       actual_cost: 0,

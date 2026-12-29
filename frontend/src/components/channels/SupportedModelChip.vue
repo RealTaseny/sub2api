@@ -1,67 +1,63 @@
 <template>
-  <div class="relative inline-block">
+  <div class="relative inline-block min-w-0 max-w-full">
     <span
       ref="triggerEl"
-      :class="[
-        'inline-flex cursor-help items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors',
-        effectivePlatform
-          ? platformBadgeClass(effectivePlatform)
-          : 'border-gray-200 bg-gray-50 text-gray-700 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300',
-      ]"
+      class="inline-flex max-w-full cursor-help items-center gap-1.5 whitespace-normal rounded-[7px] border bg-gray-50 px-2.5 py-1 font-mono text-xs leading-5 text-gray-700 [overflow-wrap:anywhere] hover:border-primary-500 dark:bg-dark-900 dark:text-gray-200"
+      :aria-describedby="show ? tooltipId : undefined"
+      :class="{ 'border-primary-500': show }"
+      @keydown.esc.stop="onLeave"
       @mouseenter="onEnter"
-      @mouseleave="onLeave"
+      @mouseleave="deferLeave"
       @focusin="onEnter"
       @focusout="onLeave"
       tabindex="0"
     >
       <PlatformIcon
-        v-if="effectivePlatform"
+        v-if="showPlatform && effectivePlatform"
         :platform="effectivePlatform as GroupPlatform"
         size="xs"
       />
       <span
         v-if="showPlatform && model.platform"
-        class="rounded bg-gray-200/60 px-1 text-[10px] uppercase text-gray-600 dark:bg-dark-700 dark:text-gray-400"
+        class="rounded bg-gray-200/60 px-1 text-[10px] uppercase text-gray-600 dark:bg-dark-700 dark:text-dark-400"
       >
         {{ model.platform }}
       </span>
-      {{ model.name }}
+      <span class="min-w-0 [overflow-wrap:anywhere]">{{ model.name }}</span>
     </span>
 
-    <!-- Teleport to body so the popover is not clipped by card/overflow-hidden
-         ancestors. Fixed-position coords are computed from the trigger's
-         bounding rect; re-measured on enter / scroll / resize. -->
     <Teleport to="body">
       <div
-        v-show="show"
+        v-if="show"
         ref="popoverEl"
+        :id="tooltipId"
         role="tooltip"
-        class="pointer-events-none fixed z-[99999] w-80 max-w-[min(22rem,calc(100vw-1rem))] rounded-lg border bg-white text-xs shadow-xl dark:bg-dark-800"
-        :class="[popoverBorderClass]"
-        :style="popoverStyle"
+        class="fixed z-[99999] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#181a20]/95 text-xs text-white shadow-xl [overflow-wrap:anywhere]"
+        :style="floatingStyles"
+        @mouseenter="onEnter"
+        @mouseleave="deferLeave"
       >
-        <!-- Header：平台主题色背景，含模型名 + 平台徽章 -->
+        <!-- 模型与平台 -->
         <div
-          class="flex items-center justify-between gap-2 rounded-t-lg border-b px-3 py-2"
-          :class="[popoverHeaderClass, popoverBorderClass]"
+          class="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5"
         >
-          <span class="truncate font-semibold">{{ model.name }}</span>
+          <span class="min-w-0 break-words font-semibold">{{ model.name }}</span>
           <span
             v-if="model.platform"
-            class="flex-shrink-0 rounded bg-white/70 px-1.5 py-0.5 text-[10px] uppercase tracking-wide dark:bg-dark-900/60"
+            class="flex-shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
           >
             {{ model.platform }}
           </span>
         </div>
 
         <div class="p-3">
-          <div v-if="!model.pricing" class="text-gray-500 dark:text-gray-400">
+          <div v-if="!model.pricing" class="text-gray-200">
             {{ noPricingLabel }}
           </div>
 
-          <div v-else class="space-y-2 text-gray-700 dark:text-gray-300">
+          <div v-else class="space-y-2">
             <div class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t(prefixKey('billingMode')) }}</span>
+              <span class="text-gray-200">{{ t(prefixKey('billingMode')) }}</span>
               <span>{{ billingModeLabel }}</span>
             </div>
 
@@ -131,31 +127,11 @@
               :scale="1"
             />
 
-            <PricingRow
-              v-if="
-                model.pricing.billing_mode === BILLING_MODE_IMAGE &&
-                model.pricing.image_output_price != null
-              "
-              :label="t(prefixKey('imageOutputPrice'))"
-              :value="model.pricing.image_output_price"
-              :unit="t(prefixKey('unitPerRequest'))"
-              :scale="1"
-            />
-
-            <PricingRow
-              v-if="model.pricing.billing_mode === BILLING_MODE_VIDEO && model.pricing.per_request_price != null"
-              :label="t(prefixKey('videoPrice'))"
-              :value="model.pricing.per_request_price"
-              :unit="t(prefixKey('unitPerSecond'))"
-              :scale="1"
-            />
-
             <div
               v-if="model.pricing.intervals && model.pricing.intervals.length > 0"
-              class="mt-2 border-t pt-2"
-              :class="[popoverBorderClass]"
+              class="mt-2 border-t border-white/10 pt-2"
             >
-              <div class="mb-1 font-medium text-gray-600 dark:text-gray-400">
+              <div class="mb-1 font-medium text-gray-200">
                 {{ t(prefixKey('intervals')) }}
               </div>
               <div class="space-y-1">
@@ -164,9 +140,11 @@
                   :key="idx"
                   class="flex justify-between text-[11px]"
                 >
-                  <span class="text-gray-500 dark:text-gray-400">
+                  <span class="text-gray-200">
                     <template v-if="iv.tier_label">{{ iv.tier_label }}</template>
-                    <template v-else>{{ formatRange(iv.min_tokens, iv.max_tokens) }}</template>
+                    <template v-if="!iv.tier_label || model.pricing.billing_mode === BILLING_MODE_PER_REQUEST">
+                      {{ formatRange(iv.min_tokens, iv.max_tokens) }}
+                    </template>
                   </span>
                   <span>{{ formatInterval(iv, model.pricing) }}</span>
                 </div>
@@ -180,22 +158,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
+import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/vue'
+import { useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import PricingRow from './PricingRow.vue'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_PER_REQUEST,
-  BILLING_MODE_IMAGE,
-  BILLING_MODE_VIDEO
 } from '@/constants/channel'
 // 复用 api/channels.ts 的用户侧最小形态 DTO。
 // admin 侧 ChannelModelPricing 字段更多，但结构上是用户 DTO 的超集，admin 视图传入可直接通过结构化子类型检查。
 import type { UserPricingInterval, UserSupportedModel, UserSupportedModelPricing } from '@/api/channels'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { GroupPlatform } from '@/types'
-import { platformBadgeClass, platformBorderClass, platformBadgeLightClass } from '@/utils/platformColors'
 
 const props = withDefaults(
   defineProps<{
@@ -225,18 +202,7 @@ const { t } = useI18n()
 /** 按 token 定价展示时的换算单位：每百万 token。 */
 const perMillionScale = 1_000_000
 
-// Popover border + header classes echo the platform theme so each card reads
-// at a glance which model family it belongs to.
-const popoverBorderClass = computed(() =>
-  effectivePlatform.value
-    ? platformBorderClass(effectivePlatform.value)
-    : 'border-gray-200 dark:border-dark-600',
-)
-const popoverHeaderClass = computed(() =>
-  effectivePlatform.value
-    ? platformBadgeLightClass(effectivePlatform.value)
-    : 'bg-gray-50 text-gray-700 dark:bg-dark-700/60 dark:text-gray-300',
-)
+const tooltipId = useId()
 
 function prefixKey(k: string): string {
   return `${props.pricingKeyPrefix}.${k}`
@@ -249,10 +215,6 @@ const billingModeLabel = computed(() => {
       return t(prefixKey('billingModeToken'))
     case BILLING_MODE_PER_REQUEST:
       return t(prefixKey('billingModePerRequest'))
-    case BILLING_MODE_IMAGE:
-      return t(prefixKey('billingModeImage'))
-    case BILLING_MODE_VIDEO:
-      return t(prefixKey('billingModeVideo'))
     default:
       return '-'
   }
@@ -264,10 +226,7 @@ function formatRange(min: number, max: number | null): string {
 }
 
 function formatInterval(iv: UserPricingInterval, pricing: UserSupportedModelPricing): string {
-  if (pricing.billing_mode === BILLING_MODE_VIDEO) {
-    return `${formatScaled(iv.per_request_price, 1)} ${t(prefixKey('unitPerSecond'))}`
-  }
-  if (pricing.billing_mode === BILLING_MODE_PER_REQUEST || pricing.billing_mode === BILLING_MODE_IMAGE) {
+  if (pricing.billing_mode === BILLING_MODE_PER_REQUEST) {
     return formatScaled(iv.per_request_price, 1)
   }
   const resolved = resolveIntervalPrices(iv, pricing)
@@ -276,61 +235,38 @@ function formatInterval(iv: UserPricingInterval, pricing: UserSupportedModelPric
   return `${input} / ${output}`
 }
 
-// ── Popover positioning ─────────────────────────────────────────────
-// Teleport-to-body + fixed positioning avoids being clipped by
-// overflow-hidden ancestors (the parent table card). We re-measure on
-// hover enter, scroll, and resize. Pinning to the trigger's top-center
-// with a flip when the viewport edge is near keeps it aligned without a
-// full-blown positioning lib.
 const show = ref(false)
 const triggerEl = ref<HTMLElement | null>(null)
 const popoverEl = ref<HTMLElement | null>(null)
-const popoverStyle = ref<Record<string, string>>({ top: '0px', left: '0px' })
+const { floatingStyles } = useFloating(triggerEl, popoverEl, {
+  placement: 'top',
+  strategy: 'fixed',
+  middleware: [
+    offset(8),
+    flip({ padding: 8 }),
+    shift({ padding: 8 }),
+    size({
+      padding: 8,
+      apply({ availableHeight, elements }) {
+        elements.floating.style.maxHeight = Math.max(120, availableHeight) + 'px'
+      }
+    })
+  ],
+  whileElementsMounted: autoUpdate
+})
 
-function updatePosition() {
-  const trigger = triggerEl.value
-  if (!trigger) return
-  const rect = trigger.getBoundingClientRect()
-  const margin = 8
-  const popover = popoverEl.value
-  const popWidth = popover?.offsetWidth ?? 320
-  const popHeight = popover?.offsetHeight ?? 240
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-
-  let top = rect.bottom + margin
-  // Flip upward if it would overflow below.
-  if (top + popHeight > vh - margin) {
-    top = Math.max(margin, rect.top - popHeight - margin)
-  }
-
-  let left = rect.left + rect.width / 2 - popWidth / 2
-  if (left < margin) left = margin
-  if (left + popWidth > vw - margin) left = vw - margin - popWidth
-
-  popoverStyle.value = {
-    top: `${Math.round(top)}px`,
-    left: `${Math.round(left)}px`,
-  }
-}
+// Give the pointer time to cross the gap and keep lengthy pricing tiers scrollable.
+const { start: deferLeave, stop: cancelLeave } = useTimeoutFn(() => {
+  if (document.activeElement !== triggerEl.value) onLeave()
+}, 140, { immediate: false })
 
 function onEnter() {
+  cancelLeave()
   show.value = true
-  nextTick(() => {
-    updatePosition()
-    window.addEventListener('scroll', updatePosition, true)
-    window.addEventListener('resize', updatePosition)
-  })
 }
 
 function onLeave() {
+  cancelLeave()
   show.value = false
-  window.removeEventListener('scroll', updatePosition, true)
-  window.removeEventListener('resize', updatePosition)
 }
-
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', updatePosition, true)
-  window.removeEventListener('resize', updatePosition)
-})
 </script>

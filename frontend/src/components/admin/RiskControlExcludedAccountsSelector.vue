@@ -236,17 +236,7 @@ function handleOutsideClick(event: MouseEvent) {
 }
 
 function formatAccountType(type: string): string {
-  switch (type.toLowerCase()) {
-    case 'oauth':
-      return 'OAuth'
-    case 'apikey':
-    case 'api_key':
-      return 'API Key'
-    case 'setup-token':
-      return 'Setup Token'
-    default:
-      return type
-  }
+  return type === 'oauth' ? 'SIWC' : t('siwc.state.retired')
 }
 
 function handleFocus() {

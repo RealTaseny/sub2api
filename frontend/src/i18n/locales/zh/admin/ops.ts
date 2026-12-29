@@ -1,8 +1,7 @@
 export default {
-    ops: {
+  ops: {
       title: '运维监控',
       description: '运维监控与排障',
-      // Dashboard
       systemHealth: '系统健康',
       outputTps: '单次输出 TPS',
       outputTpsSamples: '有效样本：{count}',
@@ -142,7 +141,6 @@ export default {
       errorTrend: '错误趋势',
       errorDistribution: '错误分布',
       switchRate: '平均账号切换',
-      // Health Score & Diagnosis
       health: '健康',
       healthCondition: '健康状况',
       healthHelp: '基于 SLA、错误率和资源使用情况的系统整体健康评分',
@@ -245,7 +243,6 @@ export default {
         healthy: '所有系统指标正常',
         healthyImpact: '服务运行稳定'
       },
-      // Error Log
       errorLog: {
         timeId: '时间 / ID',
         commonErrors: {
@@ -288,7 +285,6 @@ export default {
         requestTypeStream: '流式',
         requestTypeWs: 'WS'
       },
-      // Error Details Modal
       errorDetails: {
         upstreamErrors: '上游错误',
         requestErrors: '请求错误',
@@ -314,7 +310,6 @@ export default {
         total: '总计：',
         searchPlaceholder: '搜索 request_id / client_request_id / message'
       },
-      // Error Detail Modal
       errorDetail: {
         title: '错误详情',
         titleWithId: '错误 #{id}',
@@ -738,17 +733,11 @@ export default {
         aggregation: '预聚合任务',
         enableAggregation: '启用预聚合任务',
         aggregationHint: '预聚合可提升长时间窗口查询性能',
-        openaiQuotaAutoPause: 'OpenAI 账号配额自动暂停',
-        openaiQuotaAutoPauseHint: '当 OpenAI 账号 5h / 7d 用量达到阈值时，调度会自动跳过该账号；窗口滚动后自动恢复。账号级阈值优先于此全局默认值。',
-        openaiQuotaAutoPauseDefault5h: '默认 5h 用量阈值 (%)',
-        openaiQuotaAutoPauseDefault7d: '默认 7d 用量阈值 (%)',
-        openaiQuotaAutoPauseThresholdHint: '取值 0-100，留空或 0 表示不启用全局默认阈值。',
         errorFiltering: '错误过滤',
         ignoreCountTokensErrors: '忽略 count_tokens 错误',
         ignoreCountTokensErrorsHint: '启用后，count_tokens 请求的错误将不会写入错误日志。',
         ignoreContextCanceled: '忽略客户端断连错误',
-        ignoreContextCanceledHint:
-          '启用后，客户端主动断开连接（context canceled）的错误将不会写入错误日志。',
+        ignoreContextCanceledHint: '启用后，客户端主动断开连接（context canceled）的错误将不会写入错误日志。',
         ignoreNoAvailableAccounts: '忽略无可用账号错误',
         ignoreNoAvailableAccountsHint: '启用后，"No available accounts" 错误将不会写入错误日志（不推荐，这通常是配置问题）。',
         ignoreInsufficientBalanceErrors: '忽略余额不足错误',
@@ -772,8 +761,7 @@ export default {
           slaMinPercentRange: 'SLA最低百分比必须在0-100之间',
           ttftP99MaxRange: 'TTFT P99最大值必须大于等于0',
           requestErrorRateMaxRange: '请求错误率最大值必须在0-100之间',
-          upstreamErrorRateMaxRange: '上游错误率最大值必须在0-100之间',
-          openaiQuotaAutoPauseRange: 'OpenAI 配额自动暂停阈值必须在 0-100 之间'
+          upstreamErrorRateMaxRange: '上游错误率最大值必须在0-100之间'
         }
       },
       concurrency: {
@@ -844,7 +832,5 @@ export default {
         downloadChart: '下载',
         downloadChartHint: '下载图表图片'
       }
-    },
-
-    // Settings
+    }
 }

@@ -6,9 +6,10 @@
       @click="toggle"
       :disabled="disabled"
       :aria-expanded="isOpen"
-      :aria-haspopup="true"
+      aria-haspopup="listbox"
+      :aria-controls="isOpen ? instanceId : undefined"
       :id="id"
-      :aria-label="ariaLabel ?? 'Select option'"
+      :aria-label="ariaLabel && !selectedLabel ? ariaLabel : undefined"
       :aria-describedby="ariaDescribedby"
       :class="[
         'select-trigger',
@@ -19,22 +20,11 @@
       @keydown.down.prevent="onTriggerKeyDown"
       @keydown.up.prevent="onTriggerKeyDown"
     >
-      <span class="select-value">
+      <span v-if="ariaLabel && ariaLabel !== selectedLabel" class="sr-only">{{ ariaLabel }}</span>
+      <span class="select-value" :class="{ 'mr-6': clearable && hasValue && !disabled }">
         <slot name="selected" :option="selectedOption">
           {{ selectedLabel }}
         </slot>
-      </span>
-      <span
-        v-if="clearable && hasValue && !disabled"
-        class="select-clear"
-        role="button"
-        tabindex="-1"
-        aria-label="Clear selection"
-        @click.stop="clearSelection"
-        @mousedown.stop
-        @keydown.enter.stop.prevent="clearSelection"
-      >
-        <Icon name="x" size="sm" />
       </span>
       <span class="select-icon">
         <Icon
@@ -43,6 +33,16 @@
           :class="['transition-transform duration-200', isOpen && 'rotate-180']"
         />
       </span>
+    </button>
+
+    <button
+      v-if="clearable && hasValue && !disabled"
+      type="button"
+      class="select-clear absolute right-10 top-1/2 -translate-y-1/2 p-1"
+      :aria-label="t('common.clear')"
+      @click.stop="clearSelection"
+    >
+      <Icon name="x" size="sm" />
     </button>
 
     <!-- Teleport dropdown to body to escape stacking context -->
@@ -54,7 +54,10 @@
           class="select-dropdown-portal"
           :class="[instanceId]"
           :style="dropdownStyle"
+          :id="instanceId"
           role="listbox"
+          :aria-label="ariaLabel || placeholderText"
+          :aria-activedescendant="focusedIndex >= 0 ? instanceId + '-' + focusedIndex : undefined"
           tabindex="-1"
           @click.stop
           @mousedown.stop
@@ -79,6 +82,7 @@
             <div
               v-for="(option, index) in filteredOptions"
               :key="`${typeof getOptionValue(option)}:${String(getOptionValue(option) ?? '')}`"
+              :id="instanceId + '-' + index"
               role="option"
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
@@ -200,7 +204,7 @@ const placeholderText = computed(() => props.placeholder ?? t('common.selectOpti
 const searchPlaceholderText = computed(() => props.searchPlaceholder ?? t('common.searchPlaceholder'))
 const emptyTextDisplay = computed(() => props.emptyText ?? t('common.noOptionsFound'))
 
-// 远程搜索的防抖间隔（对齐 OpenAIFastPolicyUserSelector 的 300ms 惯例）。
+// 远程搜索的防抖间隔。
 const REMOTE_SEARCH_DEBOUNCE_MS = 300
 let remoteSearchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -467,6 +471,7 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       break
     case 'Escape':
       e.preventDefault()
+      e.stopPropagation()
       isOpen.value = false
       triggerRef.value?.focus()
       break
@@ -520,18 +525,18 @@ onUnmounted(() => {
 <style scoped>
 .select-trigger {
   @apply flex w-full items-center justify-between gap-2;
-  @apply rounded-xl px-4 py-2.5 text-sm;
+  @apply rounded-[11px] px-3 py-[9px] text-sm shadow-control;
   @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
+  @apply border border-gray-900/[.06] dark:border-dark-600;
   @apply text-gray-900 dark:text-gray-100;
-  @apply transition-all duration-200;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
+  @apply transition-colors duration-150;
+  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/15;
   @apply hover:border-gray-300 dark:hover:border-dark-500;
   @apply cursor-pointer;
 }
 
 .select-trigger-open {
-  @apply border-primary-500 ring-2 ring-primary-500/30;
+  @apply border-primary-500 ring-2 ring-primary-500/15;
 }
 
 .select-trigger-error {

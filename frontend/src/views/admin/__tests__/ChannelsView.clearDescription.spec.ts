@@ -15,7 +15,6 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list: listChannels, create: vi.fn(), update: updateChannel },
     groups: { getAll: getGroups },
-    settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
 
@@ -40,7 +39,7 @@ function mountView() {
         }),
         DataTable: defineComponent({
           props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
+          template: '<section><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></section>'
         }),
         Pagination: true,
         ConfirmDialog: true,
@@ -87,7 +86,7 @@ describe('ChannelsView edit description', () => {
     vi.clearAllMocks()
     localStorage.clear()
     listChannels.mockResolvedValue({ items: [makeChannel()], total: 1 })
-    getGroups.mockResolvedValue([{ id: 11, name: 'Anthropic group', platform: 'anthropic', rate_multiplier: 1 }])
+    getGroups.mockResolvedValue([{ id: 11, name: 'OpenAI group', platform: 'openai', status: 'active', rate_multiplier: 1 }])
     updateChannel.mockImplementation(async (_id: number, request: UpdateChannelRequest) => ({ ...makeChannel(), ...request }))
   })
 

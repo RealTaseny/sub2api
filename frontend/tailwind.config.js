@@ -5,19 +5,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 主色调 - Teal/Cyan 青色系
         primary: {
-          50: '#f0fdfa',
-          100: '#ccfbf1',
-          200: '#99f6e4',
-          300: '#5eead4',
-          400: '#2dd4bf',
-          500: '#14b8a6',
-          600: '#0d9488',
-          700: '#0f766e',
-          800: '#115e59',
-          900: '#134e4a',
-          950: '#042f2e'
+          50: '#e8f1ff',
+          100: '#d8e9ff',
+          200: '#b4d5ff',
+          300: '#89bbff',
+          400: '#609fff',
+          500: '#3484f8',
+          600: '#146eea',
+          700: '#155fca',
+          800: '#164da3',
+          900: '#153e80',
+          950: '#112a50'
+        },
+        gray: {
+          50: '#f4f5f7',
+          100: '#eff1f5',
+          200: '#e5e8ee',
+          300: '#d4d8e1',
+          400: '#6a717e',
+          500: '#636b78',
+          600: '#434c5d',
+          700: '#373c46',
+          800: '#282c34',
+          900: '#15161a',
+          950: '#0b0d12'
         },
         // 辅助色 - 深蓝灰
         accent: {
@@ -33,54 +45,49 @@ export default {
           900: '#0f172a',
           950: '#020617'
         },
-        // 深色模式背景
         dark: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#475569',
-          700: '#334155',
-          800: '#1e293b',
-          900: '#0f172a',
-          950: '#020617'
+          50: '#fafafb',
+          100: '#ecedef',
+          200: '#d3d5da',
+          300: '#bec1c9',
+          400: '#a1a5ae',
+          500: '#9599a2',
+          600: '#41434b',
+          700: '#303238',
+          800: '#1c1d21',
+          900: '#16171a',
+          950: '#101114'
+        }
+      },
+      // Resolve muted text against the current surface, leaving borders and fills unchanged.
+      textColor: {
+        gray: {
+          400: 'rgb(var(--text-muted, 106 113 126) / <alpha-value>)',
+          500: 'rgb(var(--text-secondary, 99 107 120) / <alpha-value>)'
         }
       },
       fontFamily: {
         sans: [
-          'system-ui',
-          '-apple-system',
-          'BlinkMacSystemFont',
-          'Segoe UI',
-          'Roboto',
-          'Helvetica Neue',
-          'Arial',
+          'Geist Variable',
+          'Noto Sans SC',
+          'Noto Sans CJK SC',
           'PingFang SC',
-          'Hiragino Sans GB',
           'Microsoft YaHei',
+          'system-ui',
           'sans-serif'
         ],
-        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+        mono: ['IBM Plex Mono', 'ui-monospace', 'Menlo', 'Consolas', 'monospace']
       },
       boxShadow: {
-        glass: '0 8px 32px rgba(0, 0, 0, 0.08)',
-        'glass-sm': '0 4px 16px rgba(0, 0, 0, 0.06)',
-        glow: '0 0 20px rgba(20, 184, 166, 0.25)',
-        'glow-lg': '0 0 40px rgba(20, 184, 166, 0.35)',
-        card: '0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
-        'card-hover': '0 10px 40px rgba(0, 0, 0, 0.08)',
+        glass: '0 6px 24px rgba(0, 0, 0, 0.06)',
+        'glass-sm': '0 3px 12px rgba(0, 0, 0, 0.04)',
+        glow: '0 0 12px rgba(23, 24, 27, 0.10)',
+        'glow-lg': '0 0 24px rgba(23, 24, 27, 0.12)',
+        card: '0 1px 2px rgba(20,36,66,.04), 0 6px 16px rgba(20,36,66,.055)',
+        control: '0 1px 2px rgba(20,36,66,.065), 0 3px 7px rgba(20,36,66,.05)',
+        action: '0 1px 2px rgba(18,70,170,.12), 0 4px 10px rgba(33,120,247,.22)',
+        'card-hover': '0 4px 16px rgba(23, 24, 27, 0.07)',
         'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
-      },
-      backgroundImage: {
-        'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)',
-        'gradient-dark': 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
-        'gradient-glass':
-          'linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%)',
-        'mesh-gradient':
-          'radial-gradient(at 40% 20%, rgba(20, 184, 166, 0.12) 0px, transparent 50%), radial-gradient(at 80% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%), radial-gradient(at 0% 50%, rgba(20, 184, 166, 0.08) 0px, transparent 50%)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
@@ -118,8 +125,8 @@ export default {
           '100%': { backgroundPosition: '200% 0' }
         },
         glow: {
-          '0%': { boxShadow: '0 0 20px rgba(20, 184, 166, 0.25)' },
-          '100%': { boxShadow: '0 0 30px rgba(20, 184, 166, 0.4)' }
+          '0%': { boxShadow: '0 0 20px rgba(23, 24, 27, 0.25)' },
+          '100%': { boxShadow: '0 0 30px rgba(23, 24, 27, 0.4)' }
         }
       },
       backdropBlur: {

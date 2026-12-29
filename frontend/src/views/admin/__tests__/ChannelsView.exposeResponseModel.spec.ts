@@ -17,7 +17,6 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list: listChannels, create: createChannel, update: updateChannel },
     groups: { getAll: getGroups },
-    settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
 
@@ -32,7 +31,7 @@ function mountView() {
   return mount(ChannelsView, {
     global: {
       stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
+        AppLayout: defineComponent({ template: '<main><slot name="actions" /><slot /></main>' }),
         TablePageLayout: defineComponent({
           template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
         }),
@@ -42,7 +41,7 @@ function mountView() {
         }),
         DataTable: defineComponent({
           props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
+          template: '<section><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></section>'
         }),
         Pagination: true,
         ConfirmDialog: true,
@@ -65,18 +64,12 @@ async function clickButton(wrapper: View, text: string) {
   await flushPromises()
 }
 
-function platformCheckbox(wrapper: View, platform: string) {
-  return wrapper.findAll('label')
-    .find(label => label.text() === `admin.groups.platforms.${platform}`)!
-    .get('input[type="checkbox"]')
-}
-
 
 function makeChannel(features: Record<string, unknown>): Channel {
   return {
-    id: 1, name: 'Bedrock relay', description: '', status: 'active',
+    id: 1, name: 'Primary relay', description: '', status: 'active',
     billing_model_source: 'channel_mapped', restrict_models: false,
-    features_config: features, group_ids: [11, 22], model_pricing: [], model_mapping: {},
+    features_config: features, group_ids: [22], model_pricing: [], model_mapping: {},
     apply_pricing_to_account_stats: false, account_stats_pricing_rules: [],
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z'
   }
@@ -95,8 +88,7 @@ describe('ChannelsView expose response model', () => {
     stored = []
     listChannels.mockImplementation(async () => ({ items: stored, total: stored.length }))
     getGroups.mockResolvedValue([
-      { id: 11, name: 'Anthropic group', platform: 'anthropic', rate_multiplier: 1 },
-      { id: 22, name: 'OpenAI group', platform: 'openai', rate_multiplier: 1 }
+      { id: 22, name: 'OpenAI group', platform: 'openai', status: 'active', rate_multiplier: 1 }
     ])
     createChannel.mockImplementation(async (request: CreateChannelRequest) => {
       const channel = makeChannel(request.features_config || {})
@@ -116,9 +108,8 @@ describe('ChannelsView expose response model', () => {
     await clickButton(wrapper, 'admin.channels.createChannel')
     expect((exposeCheckbox(wrapper).element as HTMLInputElement).checked).toBe(false)
     await wrapper.get('input[required]').setValue('Relay')
-    await platformCheckbox(wrapper, 'anthropic').setValue(true)
-    await clickButton(wrapper, 'admin.groups.platforms.anthropic')
-    await wrapper.findAll('label').find(label => label.text().includes('Anthropic group'))!
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    await wrapper.findAll('label').find(label => label.text().includes('OpenAI group'))!
       .get('input[type="checkbox"]').setValue(true)
     if (enabled) await exposeCheckbox(wrapper).setValue(true)
 
@@ -133,7 +124,7 @@ describe('ChannelsView expose response model', () => {
     wrapper.unmount()
   })
 
-  it('turns the toggle off on update while preserving other features', async () => {
+  it('turns the toggle off without writing back retired features', async () => {
     stored = [makeChannel({ expose_response_model: true, future_feature: { enabled: true } })]
     const wrapper = mountView()
     await flushPromises()
@@ -147,7 +138,7 @@ describe('ChannelsView expose response model', () => {
     expect(updateChannel).toHaveBeenCalledOnce()
     const features = updateChannel.mock.calls[0][1].features_config
     expect(features.expose_response_model).toBe(false)
-    expect(features.future_feature).toEqual({ enabled: true })
+    expect(features).toEqual({ expose_response_model: false })
     wrapper.unmount()
   })
 })

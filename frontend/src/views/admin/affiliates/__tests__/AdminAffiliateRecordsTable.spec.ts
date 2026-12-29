@@ -58,7 +58,8 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
     props: { type },
     global: {
       stubs: {
-        AppLayout: { template: '<main><slot /></main>' },
+        AppLayout: { template: '<main><slot name="actions" /><slot /></main>' },
+        RouterLink: true,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         Pagination: true,

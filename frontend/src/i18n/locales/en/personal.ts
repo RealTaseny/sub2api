@@ -1,0 +1,23 @@
+export default {
+  matrixDetails: 'Show channel metrics and legend',
+  ordersDescription: 'Track payments and manage your orders.',
+  notifications: 'Balance alerts',
+  connectSteps: 'Connection steps',
+  records: '{count} total',
+  channelCount: '1 channel | {count} channels',
+  searchKeys: 'Search by name or key',
+  stepDown: 'Decrease amount',
+  stepUp: 'Increase amount',
+  selectPlan: 'Show plan group {number}',
+  plans: 'Subscription plans',
+  nextPlan: 'Next plans',
+  prevPlan: 'Previous plans',
+  moveUp: 'Move {name} up',
+  moveDown: 'Move {name} down',
+  moveColumn: 'Drag or use Alt + arrow keys to move {name}',
+  columnPosition: 'Moved {name} to position {number}',
+  uploadDrop: 'Drop to preview',
+  uploadHint: 'Or drop an image here',
+  codeDigit: 'Code digit {number}',
+  orderSummary: 'Order summary'
+}

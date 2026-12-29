@@ -152,29 +152,44 @@ describe('validateIntervals', () => {
     })
   })
 
-  describe('image / per_request mode', () => {
-    it('allows multiple unbounded tiers identified by label', () => {
-      const intervals: IntervalFormEntry[] = [
-        makeInterval({ tier_label: '1K', per_request_price: 0.04 }),
-        makeInterval({ tier_label: '2K', per_request_price: 0.06 }),
-        makeInterval({ tier_label: '4K', per_request_price: 0.08 }),
+  describe('per-request mode', () => {
+    it('uses context size ranges, independent of display labels', () => {
+      const intervals = [
+        makeInterval({ tier_label: 'large', min_tokens: 512, max_tokens: null, per_request_price: '0.05' }),
+        makeInterval({ tier_label: 'small', min_tokens: 0, max_tokens: 512, per_request_price: 0 })
       ]
-      expect(validateIntervals(intervals, 'image', t)).toBeNull()
       expect(validateIntervals(intervals, 'per_request', t)).toBeNull()
+      const serialized = formIntervalsToAPI(intervals)
+      expect(serialized.map(i => i.per_request_price)).toEqual([0.05, 0])
+      expect(apiIntervalsToForm(serialized).map(i => i.tier_label)).toEqual(['large', 'small'])
     })
 
-    it('still rejects negative prices', () => {
-      const intervals: IntervalFormEntry[] = [
-        makeInterval({ tier_label: '1K', per_request_price: -1 }),
+    it('does not allow multiple unbounded intervals even when labels differ', () => {
+      const intervals = [
+        makeInterval({ tier_label: 'small', per_request_price: 0.04 }),
+        makeInterval({ tier_label: 'large', per_request_price: 0.06 })
       ]
-      expect(validateIntervals(intervals, 'image', t)).toContain('negativePrice')
+      expect(validateIntervals(intervals, 'per_request', t)).toContain('unboundedLast')
     })
 
-    it('still rejects max <= min on a single tier', () => {
-      const intervals: IntervalFormEntry[] = [
-        makeInterval({ tier_label: '1K', min_tokens: 100, max_tokens: 50, per_request_price: 0.04 }),
+    it('rejects overlapping context ranges with distinct labels', () => {
+      const intervals = [
+        makeInterval({ tier_label: 'short', max_tokens: 512, per_request_price: 0.04 }),
+        makeInterval({ tier_label: 'long', min_tokens: 511, per_request_price: 0.06 })
       ]
-      expect(validateIntervals(intervals, 'image', t)).toContain('maxGreaterThanMin')
+      expect(validateIntervals(intervals, 'per_request', t)).toContain('overlap')
+    })
+
+    it.each([null, ''])('requires a per-request price even if a token price exists (%s)', price => {
+      const interval = makeInterval({ input_price: 1, per_request_price: price })
+      expect(validateIntervals([interval], 'per_request', t)).toContain('missingRequestPrice')
+    })
+
+    it('rejects negative prices and invalid bounds', () => {
+      const negative = makeInterval({ per_request_price: -1 })
+      const inverted = makeInterval({ min_tokens: 100, max_tokens: 50, per_request_price: 0.04 })
+      expect(validateIntervals([negative], 'per_request', t)).toContain('negativePrice')
+      expect(validateIntervals([inverted], 'per_request', t)).toContain('maxGreaterThanMin')
     })
   })
 })

@@ -32,15 +32,7 @@ function updateDocumentTitle() {
 }
 
 // Watch for site settings changes and update favicon/title
-watch(
-  () => appStore.siteLogo,
-  (newLogo) => {
-    if (newLogo) {
-      updateFavicon(newLogo)
-    }
-  },
-  { immediate: true }
-)
+watch(() => appStore.siteLogo, updateFavicon, { immediate: true })
 
 watch(
   [

@@ -78,6 +78,7 @@
         <label class="input-label">{{ t('admin.affiliates.withdraw.amount') }}</label>
         <div class="flex gap-2">
           <input
+            :aria-label="t('admin.affiliates.withdraw.amount')"
             v-model="amount"
             type="number"
             min="0"

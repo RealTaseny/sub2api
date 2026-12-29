@@ -10,7 +10,6 @@ import type {
   CustomEndpoint,
   CustomMenuItem,
   LoginAgreementDocument,
-  NotifyEmailEntry,
 } from "@/types";
 import type { RechargeBonusTier } from "@/utils/rechargeBonus";
 
@@ -34,55 +33,7 @@ export interface PlatformQuotaLimits {
 /** 全平台默认限额 map（key = PlatformType） */
 export type DefaultPlatformQuotasMap = Partial<Record<PlatformType, PlatformQuotaLimits>>
 
-
-export type SchedulingThresholdPlatformType =
-  | "openai"
-  | "anthropic"
-  | "grok"
-  | "kimi"
-  | "zhipu"
-  | "minimax"
-  | "opencode_go"
-  | "command_code"
-  | "ollama_cloud"
-
-export type AccountSchedulingThresholdsMap = Record<SchedulingThresholdPlatformType, number>
-
-// 与后端 AllowedSchedulingThresholdPlatforms 保持一致（deepseek 为余额型，
-// 走余额检测而非用量阈值；minimax Coding/Token Plan、OpenCode GO 与 Command Code 有滚动窗口；
-// ollama_cloud 仅 legacy 账号有 5h/7d 滚动窗口，credits 型月度信用池无窗口不停调）。
-export const SCHEDULING_THRESHOLD_PLATFORMS: SchedulingThresholdPlatformType[] = [
-  "openai",
-  "anthropic",
-  "grok",
-  "kimi",
-  "zhipu",
-  "minimax",
-  "opencode_go",
-  "command_code",
-  "ollama_cloud",
-]
-
-export function normalizeAccountSchedulingThresholdsMap(
-  input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
-): AccountSchedulingThresholdsMap {
-  const result = {} as AccountSchedulingThresholdsMap
-  for (const platform of SCHEDULING_THRESHOLD_PLATFORMS) {
-    const value = input?.[platform]
-    result[platform] = typeof value === "number" && Number.isFinite(value)
-      ? Math.min(100, Math.max(1, Math.trunc(value)))
-      : 100
-  }
-  return result
-}
-
-export function sanitizeAccountSchedulingThresholdsMap(
-  input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
-): AccountSchedulingThresholdsMap {
-  return normalizeAccountSchedulingThresholdsMap(input)
-}
-
-/** 归一化为全部平台 × 3 窗口（缺失填 null），供模板非空绑定；保留输入中的未知平台 key */
+/** 归一化为全部平台 × 3 窗口（缺失填 null），供模板非空绑定 */
 export function normalizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | null): DefaultPlatformQuotasMap {
   const normalizeOne = (src?: PlatformQuotaLimits): PlatformQuotaLimits => ({
     daily:   typeof src?.daily === "number" ? src.daily : null,
@@ -94,19 +45,10 @@ export function normalizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | nu
   for (const p of platforms) {
     result[p] = normalizeOne(input?.[p])
   }
-  // 稳健性护栏：后端新加、前端尚未收录的平台 key 原样保留（整体替换语义下
-  // 丢弃 = 静默删除该平台的默认配额）。
-  if (input) {
-    for (const [key, value] of Object.entries(input)) {
-      if (!platforms.includes(key)) {
-        result[key] = normalizeOne(value)
-      }
-    }
-  }
   return result
 }
 
-/** 提交前清洗：非有限数/负数/空字符串 → null（保留 0 = 显式禁用），返回全部平台嵌套 map；保留未知平台 key */
+/** 提交前清洗：非有限数/负数/空字符串 → null（保留 0 = 显式禁用），返回全部平台嵌套 map */
 export function sanitizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | null): DefaultPlatformQuotasMap {
   const clean = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null)
   const sanitizeOne = (src?: PlatformQuotaLimits): PlatformQuotaLimits => ({
@@ -116,13 +58,6 @@ export function sanitizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | nul
   const platforms = listPlatformIds()
   for (const p of platforms) {
     result[p] = sanitizeOne(input?.[p])
-  }
-  if (input) {
-    for (const [key, value] of Object.entries(input)) {
-      if (!platforms.includes(key)) {
-        result[key] = sanitizeOne(value)
-      }
-    }
   }
   return result
 }
@@ -513,7 +448,6 @@ export interface SystemSettings {
   doc_url: string;
   home_content: string;
   compact_home_enabled: boolean;
-  hide_ccs_import_button: boolean;
   table_default_page_size: number;
   table_page_size_options: number[];
   backend_mode_enabled: boolean;
@@ -622,64 +556,17 @@ export interface SystemSettings {
   google_oauth_redirect_url: string;
   google_oauth_frontend_redirect_url: string;
 
-  // Model fallback configuration
-  enable_model_fallback: boolean;
-  fallback_model_anthropic: string;
-  fallback_model_openai: string;
-  fallback_model_gemini: string;
-  fallback_model_antigravity: string;
-  grok_default_text_model: string;
-  grok_cross_client_model_map_enabled: boolean;
-  grok_default_base_url_mode: string;
-
-  // Per-platform account auto-pause thresholds (100 = disabled)
-  account_scheduling_thresholds: AccountSchedulingThresholdsMap;
-
-  // Identity patch configuration (Claude -> Gemini)
-  enable_identity_patch: boolean;
-  identity_patch_prompt: string;
-
   // Ops Monitoring (vNext)
   ops_monitoring_enabled: boolean;
   ops_realtime_monitoring_enabled: boolean;
   ops_query_mode_default: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds: number;
 
-  // Claude Code version check
-  min_claude_code_version: string;
-  max_claude_code_version: string;
-
-  // 分组隔离
-  allow_ungrouped_key_scheduling: boolean;
-
   // Gateway forwarding behavior
+  openai_siwc_strict: boolean;
+  openai_siwc_agent_name_hint: string;
+  payment_retired_group_balance_compensation_enabled: boolean;
   openai_ttft_mode: string;
-  enable_fingerprint_unification: boolean;
-  enable_metadata_passthrough: boolean;
-  enable_cch_signing: boolean;
-  enable_claude_oauth_system_prompt_injection: boolean;
-  claude_oauth_system_prompt: string;
-  claude_oauth_system_prompt_blocks: string;
-  enable_anthropic_cache_ttl_1h_injection: boolean;
-  rewrite_message_cache_control: boolean;
-  enable_client_dateline_normalization: boolean;
-  antigravity_user_agent_version: string;
-  openai_codex_user_agent: string;
-  openai_codex_client_version: string;
-  openai_codex_client_version_synced: string;
-  openai_codex_version_auto_sync_enabled: boolean;
-  claude_code_client_version: string;
-  claude_code_client_version_synced: string;
-  claude_code_version_auto_sync_enabled: boolean;
-  // codex_cli_only 加固
-  min_codex_version: string;
-  max_codex_version: string;
-  codex_cli_only_blacklist: string;
-  codex_cli_only_whitelist: string;
-  codex_cli_only_allow_app_server_clients: boolean;
-  codex_cli_only_engine_fingerprint_signals: string;
-  web_search_emulation_enabled?: boolean;
-
   // Payment configuration
   payment_enabled: boolean;
   risk_control_enabled: boolean;
@@ -718,49 +605,18 @@ export interface SystemSettings {
   payment_visible_method_wxpay_source?: string;
   payment_visible_method_alipay_enabled?: boolean;
   payment_visible_method_wxpay_enabled?: boolean;
-  openai_low_upstream_rate_priority_enabled?: boolean;
-  /** null means OAuth accounts use their individual account rates. */
-  openai_oauth_scheduling_rate_multiplier?: number | null;
-  openai_advanced_scheduler_enabled?: boolean;
-  openai_advanced_scheduler_sticky_weighted_enabled?: boolean;
-  openai_advanced_scheduler_subscription_priority_enabled?: boolean;
-  openai_advanced_scheduler_lb_top_k?: string;
-  openai_advanced_scheduler_weight_priority?: string;
-  openai_advanced_scheduler_weight_load?: string;
-  openai_advanced_scheduler_weight_queue?: string;
-  openai_advanced_scheduler_weight_error_rate?: string;
-  openai_advanced_scheduler_weight_ttft?: string;
-  openai_advanced_scheduler_weight_reset?: string;
-  openai_advanced_scheduler_weight_quota_headroom?: string;
-  openai_advanced_scheduler_weight_upstream_cost?: string;
-  openai_advanced_scheduler_weight_previous_response?: string;
-  openai_advanced_scheduler_weight_session_sticky?: string;
-  openai_advanced_scheduler_effective_lb_top_k?: string;
-  openai_advanced_scheduler_effective_weight_priority?: string;
-  openai_advanced_scheduler_effective_weight_load?: string;
-  openai_advanced_scheduler_effective_weight_queue?: string;
-  openai_advanced_scheduler_effective_weight_error_rate?: string;
-  openai_advanced_scheduler_effective_weight_ttft?: string;
-  openai_advanced_scheduler_effective_weight_reset?: string;
-  openai_advanced_scheduler_effective_weight_quota_headroom?: string;
-  openai_advanced_scheduler_effective_weight_upstream_cost?: string;
-  openai_advanced_scheduler_effective_weight_previous_response?: string;
-  openai_advanced_scheduler_effective_weight_session_sticky?: string;
 
-  // 余额、订阅到期与账号限额通知
+  // 余额与订阅到期通知
   balance_low_notify_enabled: boolean;
   balance_low_notify_threshold: number;
   balance_low_notify_recharge_url: string;
   subscription_expiry_notify_enabled: boolean;
-  account_quota_notify_enabled: boolean;
-  account_quota_notify_emails: NotifyEmailEntry[];
 
   // Channel Monitor feature switch
   channel_monitor_enabled: boolean;
   channel_monitor_mode?: 'v1' | 'v2';
   channel_monitor_default_interval_seconds: number;
   channel_monitor_hide_throughput?: boolean;
-  channel_monitor_show_quota?: boolean;
   channel_monitor_hide_user_ranking?: boolean;
 
   // Available Channels feature switch
@@ -777,9 +633,6 @@ export interface SystemSettings {
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: boolean;
-
-  // OpenAI fast/flex policy
-  openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
   // Allow user view error requests
   allow_user_view_error_requests: boolean;
@@ -866,7 +719,6 @@ export interface UpdateSettingsRequest {
   doc_url?: string;
   home_content?: string;
   compact_home_enabled?: boolean;
-  hide_ccs_import_button?: boolean;
   table_default_page_size?: number;
   table_page_size_options?: number[];
   backend_mode_enabled?: boolean;
@@ -964,47 +816,14 @@ export interface UpdateSettingsRequest {
   google_oauth_client_secret?: string;
   google_oauth_redirect_url?: string;
   google_oauth_frontend_redirect_url?: string;
-  enable_model_fallback?: boolean;
-  fallback_model_anthropic?: string;
-  fallback_model_openai?: string;
-  fallback_model_gemini?: string;
-  fallback_model_antigravity?: string;
-  grok_default_text_model?: string;
-  grok_cross_client_model_map_enabled?: boolean;
-  grok_default_base_url_mode?: string;
-  account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
-  enable_identity_patch?: boolean;
-  identity_patch_prompt?: string;
   ops_monitoring_enabled?: boolean;
   ops_realtime_monitoring_enabled?: boolean;
   ops_query_mode_default?: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds?: number;
-  min_claude_code_version?: string;
-  max_claude_code_version?: string;
-  allow_ungrouped_key_scheduling?: boolean;
+  openai_siwc_strict?: boolean;
+  openai_siwc_agent_name_hint?: string;
+  payment_retired_group_balance_compensation_enabled?: boolean;
   openai_ttft_mode?: string;
-  enable_fingerprint_unification?: boolean;
-  enable_metadata_passthrough?: boolean;
-  enable_cch_signing?: boolean;
-  enable_claude_oauth_system_prompt_injection?: boolean;
-  claude_oauth_system_prompt?: string;
-  claude_oauth_system_prompt_blocks?: string;
-  enable_anthropic_cache_ttl_1h_injection?: boolean;
-  rewrite_message_cache_control?: boolean;
-  enable_client_dateline_normalization?: boolean;
-  antigravity_user_agent_version?: string;
-  openai_codex_user_agent?: string;
-  openai_codex_client_version?: string;
-  openai_codex_version_auto_sync_enabled?: boolean;
-  claude_code_client_version?: string;
-  claude_code_version_auto_sync_enabled?: boolean;
-  // codex_cli_only 加固
-  min_codex_version?: string;
-  max_codex_version?: string;
-  codex_cli_only_blacklist?: string;
-  codex_cli_only_whitelist?: string;
-  codex_cli_only_allow_app_server_clients?: boolean;
-  codex_cli_only_engine_fingerprint_signals?: string;
   // Payment configuration
   payment_enabled?: boolean;
   risk_control_enabled?: boolean;
@@ -1043,37 +862,17 @@ export interface UpdateSettingsRequest {
   payment_visible_method_wxpay_source?: string;
   payment_visible_method_alipay_enabled?: boolean;
   payment_visible_method_wxpay_enabled?: boolean;
-  openai_low_upstream_rate_priority_enabled?: boolean;
-  /** Omit to preserve the override; null clears it; zero is an explicit rate. */
-  openai_oauth_scheduling_rate_multiplier?: number | null;
-  openai_advanced_scheduler_enabled?: boolean;
-  openai_advanced_scheduler_sticky_weighted_enabled?: boolean;
-  openai_advanced_scheduler_subscription_priority_enabled?: boolean;
-  openai_advanced_scheduler_lb_top_k?: string;
-  openai_advanced_scheduler_weight_priority?: string;
-  openai_advanced_scheduler_weight_load?: string;
-  openai_advanced_scheduler_weight_queue?: string;
-  openai_advanced_scheduler_weight_error_rate?: string;
-  openai_advanced_scheduler_weight_ttft?: string;
-  openai_advanced_scheduler_weight_reset?: string;
-  openai_advanced_scheduler_weight_quota_headroom?: string;
-  openai_advanced_scheduler_weight_upstream_cost?: string;
-  openai_advanced_scheduler_weight_previous_response?: string;
-  openai_advanced_scheduler_weight_session_sticky?: string;
-  // 余额、订阅到期与账号限额通知
+  // 余额与订阅到期通知
   balance_low_notify_enabled?: boolean;
   balance_low_notify_threshold?: number;
   balance_low_notify_recharge_url?: string;
   subscription_expiry_notify_enabled?: boolean;
-  account_quota_notify_enabled?: boolean;
-  account_quota_notify_emails?: NotifyEmailEntry[];
 
   // Channel Monitor feature switch
   channel_monitor_enabled?: boolean;
   channel_monitor_mode?: 'v1' | 'v2';
   channel_monitor_default_interval_seconds?: number;
   channel_monitor_hide_throughput?: boolean;
-  channel_monitor_show_quota?: boolean;
   channel_monitor_hide_user_ranking?: boolean;
 
   // Available Channels feature switch
@@ -1090,9 +889,6 @@ export interface UpdateSettingsRequest {
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled?: boolean;
-
-  // OpenAI fast/flex policy
-  openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
   allow_user_view_error_requests?: boolean;
 }
@@ -1318,57 +1114,6 @@ export async function deleteAdminApiKey(): Promise<{ message: string }> {
   return data;
 }
 
-// ==================== Overload Cooldown Settings ====================
-
-/**
- * Overload cooldown settings interface (529 handling)
- */
-export interface OverloadCooldownSettings {
-  enabled: boolean;
-  cooldown_minutes: number;
-}
-
-export async function getOverloadCooldownSettings(): Promise<OverloadCooldownSettings> {
-  const { data } = await apiClient.get<OverloadCooldownSettings>(
-    "/admin/settings/overload-cooldown",
-  );
-  return data;
-}
-
-export async function updateOverloadCooldownSettings(
-  settings: OverloadCooldownSettings,
-): Promise<OverloadCooldownSettings> {
-  const { data } = await apiClient.put<OverloadCooldownSettings>(
-    "/admin/settings/overload-cooldown",
-    settings,
-  );
-  return data;
-}
-
-// ==================== 429 Rate Limit Cooldown Settings ====================
-
-export interface RateLimit429CooldownSettings {
-  enabled: boolean;
-  cooldown_seconds: number;
-}
-
-export async function getRateLimit429CooldownSettings(): Promise<RateLimit429CooldownSettings> {
-  const { data } = await apiClient.get<RateLimit429CooldownSettings>(
-    "/admin/settings/rate-limit-429-cooldown",
-  );
-  return data;
-}
-
-export async function updateRateLimit429CooldownSettings(
-  settings: RateLimit429CooldownSettings,
-): Promise<RateLimit429CooldownSettings> {
-  const { data } = await apiClient.put<RateLimit429CooldownSettings>(
-    "/admin/settings/rate-limit-429-cooldown",
-    settings,
-  );
-  return data;
-}
-
 // ==================== Panel Rate Limit Settings ====================
 
 /**
@@ -1430,216 +1175,6 @@ export async function updatePanelRateLimitSettings(
   return data;
 }
 
-// ==================== Stream Timeout Settings ====================
-
-/**
- * Stream timeout settings interface
- */
-export interface StreamTimeoutSettings {
-  enabled: boolean;
-  action: "temp_unsched" | "error" | "none";
-  temp_unsched_minutes: number;
-  threshold_count: number;
-  threshold_window_minutes: number;
-}
-
-/**
- * Get stream timeout settings
- * @returns Stream timeout settings
- */
-export async function getStreamTimeoutSettings(): Promise<StreamTimeoutSettings> {
-  const { data } = await apiClient.get<StreamTimeoutSettings>(
-    "/admin/settings/stream-timeout",
-  );
-  return data;
-}
-
-/**
- * Update stream timeout settings
- * @param settings - Stream timeout settings to update
- * @returns Updated settings
- */
-export async function updateStreamTimeoutSettings(
-  settings: StreamTimeoutSettings,
-): Promise<StreamTimeoutSettings> {
-  const { data } = await apiClient.put<StreamTimeoutSettings>(
-    "/admin/settings/stream-timeout",
-    settings,
-  );
-  return data;
-}
-
-// ==================== Rectifier Settings ====================
-
-/**
- * Rectifier settings interface
- */
-export interface RectifierSettings {
-  enabled: boolean;
-  thinking_signature_enabled: boolean;
-  thinking_budget_enabled: boolean;
-  apikey_signature_enabled: boolean;
-  apikey_signature_patterns: string[];
-}
-
-/**
- * Get rectifier settings
- * @returns Rectifier settings
- */
-export async function getRectifierSettings(): Promise<RectifierSettings> {
-  const { data } = await apiClient.get<RectifierSettings>(
-    "/admin/settings/rectifier",
-  );
-  return data;
-}
-
-/**
- * Update rectifier settings
- * @param settings - Rectifier settings to update
- * @returns Updated settings
- */
-export async function updateRectifierSettings(
-  settings: RectifierSettings,
-): Promise<RectifierSettings> {
-  const { data } = await apiClient.put<RectifierSettings>(
-    "/admin/settings/rectifier",
-    settings,
-  );
-  return data;
-}
-
-// ==================== OpenAI Fast Policy Settings ====================
-
-/**
- * OpenAI fast/flex policy rule interface.
- * Matches backend dto.OpenAIFastPolicyRule.
- */
-export interface OpenAIFastPolicyRule {
-  service_tier: "all" | "priority" | "flex" | "ultrafast" | "missing";
-  action: "pass" | "filter" | "block" | "force_priority";
-  scope: "all" | "oauth" | "apikey" | "bedrock";
-  user_ids?: number[];
-  error_message?: string;
-  model_whitelist?: string[];
-  fallback_action?: "pass" | "filter" | "block" | "force_priority";
-  fallback_error_message?: string;
-}
-
-/**
- * OpenAI fast/flex policy settings interface.
- */
-export interface OpenAIFastPolicySettings {
-  rules: OpenAIFastPolicyRule[];
-}
-
-// ==================== Beta Policy Settings ====================
-
-/**
- * Beta policy rule interface
- */
-export interface BetaPolicyRule {
-  beta_token: string;
-  action: "pass" | "filter" | "block";
-  scope: "all" | "oauth" | "apikey" | "bedrock";
-  error_message?: string;
-  model_whitelist?: string[];
-  fallback_action?: "pass" | "filter" | "block";
-  fallback_error_message?: string;
-}
-
-/**
- * Beta policy settings interface
- */
-export interface BetaPolicySettings {
-  rules: BetaPolicyRule[];
-}
-
-/**
- * Get beta policy settings
- * @returns Beta policy settings
- */
-export async function getBetaPolicySettings(): Promise<BetaPolicySettings> {
-  const { data } = await apiClient.get<BetaPolicySettings>(
-    "/admin/settings/beta-policy",
-  );
-  return data;
-}
-
-/**
- * Update beta policy settings
- * @param settings - Beta policy settings to update
- * @returns Updated settings
- */
-export async function updateBetaPolicySettings(
-  settings: BetaPolicySettings,
-): Promise<BetaPolicySettings> {
-  const { data } = await apiClient.put<BetaPolicySettings>(
-    "/admin/settings/beta-policy",
-    settings,
-  );
-  return data;
-}
-
-// --- Web Search Emulation Config ---
-
-export interface WebSearchProviderConfig {
-  type: "brave" | "tavily" | "exa" | "searchapi";
-  api_key: string;
-  api_key_configured: boolean;
-  quota_limit: number | null;
-  subscribed_at: number | null;
-  quota_used?: number;
-  proxy_id: number | null;
-  expires_at: number | null;
-}
-
-export interface WebSearchEmulationConfig {
-  enabled: boolean;
-  providers: WebSearchProviderConfig[];
-}
-
-export interface WebSearchTestResult {
-  provider: string;
-  results: { url: string; title: string; snippet: string; page_age?: string }[];
-  query: string;
-}
-
-export async function getWebSearchEmulationConfig(): Promise<WebSearchEmulationConfig> {
-  const { data } = await apiClient.get<WebSearchEmulationConfig>(
-    "/admin/settings/web-search-emulation",
-  );
-  return data;
-}
-
-export async function updateWebSearchEmulationConfig(
-  config: WebSearchEmulationConfig,
-): Promise<WebSearchEmulationConfig> {
-  const { data } = await apiClient.put<WebSearchEmulationConfig>(
-    "/admin/settings/web-search-emulation",
-    config,
-  );
-  return data;
-}
-
-export async function testWebSearchEmulation(
-  query: string,
-): Promise<WebSearchTestResult> {
-  const { data } = await apiClient.post<WebSearchTestResult>(
-    "/admin/settings/web-search-emulation/test",
-    { query },
-  );
-  return data;
-}
-
-export async function resetWebSearchUsage(payload: {
-  provider_type: string;
-}): Promise<void> {
-  await apiClient.post(
-    "/admin/settings/web-search-emulation/reset-usage",
-    payload,
-  );
-}
-
 export const settingsAPI = {
   getSettings,
   updateSettings,
@@ -1653,24 +1188,10 @@ export const settingsAPI = {
   getAdminApiKey,
   regenerateAdminApiKey,
   deleteAdminApiKey,
-  getOverloadCooldownSettings,
-  updateOverloadCooldownSettings,
-  getRateLimit429CooldownSettings,
-  updateRateLimit429CooldownSettings,
   getRegistrationEmailBlacklist,
   updateRegistrationEmailBlacklist,
   getPanelRateLimitSettings,
   updatePanelRateLimitSettings,
-  getStreamTimeoutSettings,
-  updateStreamTimeoutSettings,
-  getRectifierSettings,
-  updateRectifierSettings,
-  getBetaPolicySettings,
-  updateBetaPolicySettings,
-  getWebSearchEmulationConfig,
-  updateWebSearchEmulationConfig,
-  testWebSearchEmulation,
-  resetWebSearchUsage,
 };
 
 export default settingsAPI;

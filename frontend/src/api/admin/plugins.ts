@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from '../client'
 
 export interface PluginCapability {
@@ -96,11 +97,12 @@ export async function list(): Promise<PluginInstallation[]> {
   return data
 }
 
-export async function upload(file: File): Promise<PluginInstallation> {
+export async function upload(file: File, onUploadProgress?: AxiosRequestConfig['onUploadProgress']): Promise<PluginInstallation> {
   const form = new FormData()
   form.append('plugin', file)
   const { data } = await apiClient.post<PluginInstallation>('/admin/plugins/upload', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress,
     timeout: 120000
   })
   return data

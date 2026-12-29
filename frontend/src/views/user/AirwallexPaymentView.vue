@@ -1,24 +1,33 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-lg space-y-6 py-8">
+    <div class="mx-auto max-w-lg text-center">
       <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent"></div>
+        <div
+          class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600 border-t-transparent dark:border-primary-300 dark:border-t-transparent"
+        ></div>
       </div>
 
-      <div v-else-if="errorMessage" class="card p-8 text-center">
-        <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
+      <div v-else-if="errorMessage" role="alert" class="card p-8 text-center [overflow-wrap:anywhere]">
+        <div
+          class="mx-auto mb-4 flex h-[54px] w-[54px] items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30"
+        >
           <Icon name="exclamationCircle" size="xl" class="text-red-500" />
         </div>
         <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('payment.airwallexLoadFailed') }}</h3>
-        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ errorMessage }}</p>
-        <button class="btn btn-primary mt-6" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
+        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">{{ errorMessage }}</p>
+        <button class="btn btn-primary mt-6" @click="router.push('/purchase')">
+          {{ t('payment.result.backToRecharge') }}
+        </button>
       </div>
 
-      <div v-else class="card p-6">
-        <div class="flex flex-col items-center space-y-4 py-4">
-          <div class="h-10 w-10 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent"></div>
-          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.payInNewWindowHint') }}</p>
-        </div>
+      <div v-else class="card flex min-h-[264px] flex-col items-center gap-4 p-8" role="status">
+        <span class="flex h-[54px] w-[54px] items-center justify-center rounded-full bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+          <Icon name="externalLink" size="lg" />
+        </span>
+        <h2 class="text-[19px] font-semibold">{{ t('payment.qr.payInNewWindow') }}</h2>
+        <p class="max-w-[336px] text-sm leading-6 text-gray-500 dark:text-dark-400">
+          {{ t('payment.qr.payInNewWindowHint') }}
+        </p>
       </div>
     </div>
   </AppLayout>

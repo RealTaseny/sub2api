@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 import DateRangePicker from '../DateRangePicker.vue'
 
 const messages: Record<string, string> = {
   'dates.today': 'Today',
   'dates.yesterday': 'Yesterday',
-  'dates.last24Hours': 'Last 24 Hours',
+  'dates.last24Hours': 'Yesterday & today',
   'dates.last7Days': 'Last 7 Days',
   'dates.last14Days': 'Last 14 Days',
   'dates.last30Days': 'Last 30 Days',
@@ -34,9 +34,10 @@ const formatLocalDate = (date: Date): string => {
 }
 
 describe('DateRangePicker', () => {
-  it('uses last 24 hours as the default recognized preset', () => {
+  it('can display the inclusive dates instead of the two-day preset label', async () => {
     const now = new Date()
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    const yesterday = new Date(now)
+    yesterday.setDate(now.getDate() - 1)
 
     const wrapper = mount(DateRangePicker, {
       props: {
@@ -50,7 +51,12 @@ describe('DateRangePicker', () => {
       }
     })
 
-    expect(wrapper.text()).toContain('Last 24 Hours')
+    expect(wrapper.text()).toContain('Yesterday & today')
+    await wrapper.setProps({ showRange: true })
+    expect(wrapper.get('.date-picker-value').text()).toContain(
+      `${formatLocalDate(yesterday)} ~ ${formatLocalDate(now)}`
+    )
+    wrapper.unmount()
   })
 
   it('emits range updates with last24Hours preset when applied', async () => {
@@ -71,7 +77,7 @@ describe('DateRangePicker', () => {
 
     await wrapper.find('.date-picker-trigger').trigger('click')
     const presetButton = wrapper.findAll('.date-picker-preset').find((node) =>
-      node.text().includes('Last 24 Hours')
+      node.text().includes('Yesterday & today')
     )
     expect(presetButton).toBeDefined()
 
@@ -79,7 +85,8 @@ describe('DateRangePicker', () => {
     await wrapper.find('.date-picker-apply').trigger('click')
 
     const nowAfterClick = new Date()
-    const yesterdayAfterClick = new Date(nowAfterClick.getTime() - 24 * 60 * 60 * 1000)
+    const yesterdayAfterClick = new Date(nowAfterClick)
+    yesterdayAfterClick.setDate(nowAfterClick.getDate() - 1)
     const expectedStart = formatLocalDate(yesterdayAfterClick)
     const expectedEnd = formatLocalDate(nowAfterClick)
 
@@ -92,5 +99,45 @@ describe('DateRangePicker', () => {
         preset: 'last24Hours'
       }
     ])
+    wrapper.unmount()
+  })
+
+  it('discards draft edits on Escape and returns focus to the trigger', async () => {
+    const wrapper = mount(DateRangePicker, {
+      attachTo: document.body,
+      props: { startDate: '2024-02-04', endDate: '2024-02-08' }
+    })
+    const trigger = wrapper.get('.date-picker-trigger')
+    const applied = trigger.text()
+    await trigger.trigger('click')
+    await wrapper.get('.date-picker-preset').trigger('click')
+    expect(trigger.text()).toBe(applied)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await trigger.trigger('click')
+    const dates = wrapper.findAll<HTMLInputElement>('input[type="date"]').map((input) => input.element.value)
+    expect(dates).toEqual(['2024-02-04', '2024-02-08'])
+    wrapper.unmount()
+  })
+
+  it('waits for a complete calendar range and applies it once', async () => {
+    const wrapper = mount(DateRangePicker, {
+      props: { startDate: '2024-02-04', endDate: '2024-02-08' }
+    })
+    await wrapper.get('.date-picker-trigger').trigger('click')
+    await wrapper.get('[data-value="2024-02-19"]').trigger('click')
+    const apply = wrapper.get('.date-picker-apply')
+    expect(apply.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-value="2024-02-29"]').trigger('click')
+    expect(apply.attributes('disabled')).toBeUndefined()
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await apply.trigger('click')
+    expect(wrapper.emitted('change')).toEqual([
+      [{ startDate: '2024-02-19', endDate: '2024-02-29', preset: null }]
+    ])
+    wrapper.unmount()
   })
 })

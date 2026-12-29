@@ -29,7 +29,7 @@ describe('AccountBulkActionsBar', () => {
     expect(wrapper.emitted('select-all-results')).toHaveLength(1)
   })
 
-  it('preserves the upstream billing probe action from v0.1.166', async () => {
+  it('exposes the refresh action for selected accounts', async () => {
     const wrapper = mount(AccountBulkActionsBar, {
       props: {
         selectedIds: [1],
@@ -40,11 +40,11 @@ describe('AccountBulkActionsBar', () => {
     })
 
     const button = wrapper.findAll('button').find(item =>
-      item.text().includes('admin.accounts.bulkActions.probeUpstreamBilling')
+      item.text().includes('admin.accounts.bulkActions.refreshToken')
     )
 
     expect(button).toBeDefined()
     await button!.trigger('click')
-    expect(wrapper.emitted('probe-upstream-billing')).toHaveLength(1)
+    expect(wrapper.emitted('refresh-token')).toHaveLength(1)
   })
 })

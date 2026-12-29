@@ -12,6 +12,7 @@ export const getAdminSteps = (t: (key: string) => string, isSimpleMode = false):
   {
     popover: {
       title: t('onboarding.admin.welcome.title'),
+      disableButtons: [],
       description: t('onboarding.admin.welcome.description'),
       align: 'center',
       nextBtnText: t('onboarding.admin.welcome.nextBtn'),
@@ -45,16 +46,6 @@ export const getAdminSteps = (t: (key: string) => string, isSimpleMode = false):
     popover: {
       title: t('onboarding.admin.groupName.title'),
       description: t('onboarding.admin.groupName.description'),
-      side: 'right',
-      align: 'start',
-      showButtons: ['next', 'previous']
-    }
-  },
-  {
-    element: '[data-tour="group-form-platform"]',
-    popover: {
-      title: t('onboarding.admin.groupPlatform.title'),
-      description: t('onboarding.admin.groupPlatform.description'),
       side: 'right',
       align: 'start',
       showButtons: ['next', 'previous']
@@ -117,16 +108,6 @@ export const getAdminSteps = (t: (key: string) => string, isSimpleMode = false):
     popover: {
       title: t('onboarding.admin.accountName.title'),
       description: t('onboarding.admin.accountName.description'),
-      side: 'right',
-      align: 'start',
-      showButtons: ['next', 'previous']
-    }
-  },
-  {
-    element: '[data-tour="account-form-platform"]',
-    popover: {
-      title: t('onboarding.admin.accountPlatform.title'),
-      description: t('onboarding.admin.accountPlatform.description'),
       side: 'right',
       align: 'start',
       showButtons: ['next', 'previous']
@@ -250,6 +231,7 @@ export const getUserSteps = (t: (key: string) => string): DriveStep[] => [
   {
     popover: {
       title: t('onboarding.user.welcome.title'),
+      disableButtons: [],
       description: t('onboarding.user.welcome.description'),
       align: 'center',
       nextBtnText: t('onboarding.user.welcome.nextBtn'),

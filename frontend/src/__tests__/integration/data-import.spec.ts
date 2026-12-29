@@ -33,7 +33,7 @@ const mountModal = () =>
     props: { show: true },
     global: {
       stubs: {
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }
+        BaseDialog: { template: '<div><slot /><footer><slot name="footer" /></footer></div>' }
       }
     }
   })
@@ -126,12 +126,48 @@ describe('ImportDataModal', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(adminAPI.accounts.importData).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        accounts: [{ name: 'a' }]
-      }),
-      skip_default_group_bind: true
+    expect(adminAPI.accounts.importData).toHaveBeenCalledWith(
+      {
+        data: expect.objectContaining({ accounts: [{ name: 'a' }] }),
+        skip_default_group_bind: true
+      },
+      expect.any(Function)
+    )
+  })
+
+  it('shows upload progress and waits for server acceptance before announcing success', async () => {
+    const { adminAPI } = await import('@/api/admin')
+    let accept!: () => void
+    const pending = new Promise<void>((resolve) => { accept = resolve })
+    const send = vi.mocked(adminAPI.accounts.importData)
+    send.mockImplementationOnce(async () => {
+      await pending
+      return { proxy_created: 0, proxy_reused: 0, proxy_failed: 0, account_created: 1, account_failed: 0 }
     })
+    const wrapper = mountModal()
+    const input = wrapper.get('input[type="file"]')
+    setInputFiles(input.element, [
+      makeJsonFile('account.json', JSON.stringify({ proxies: [], accounts: [{ name: 'a' }] }))
+    ])
+    await input.trigger('change')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const update = send.mock.calls[0][1]!
+    update({ loaded: 7, total: 20, bytes: 7, progress: 0.35, lengthComputable: true })
+    await flushPromises()
+    expect(wrapper.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('35')
+    update({ loaded: 20, total: 20, bytes: 13, progress: 1, lengthComputable: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('common.processing')
+    expect(wrapper.get('footer button[type="button"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.emitted('imported')).toBeUndefined()
+    expect(showSuccess).not.toHaveBeenCalled()
+
+    accept()
+    await flushPromises()
+    expect(wrapper.emitted('imported')).toHaveLength(1)
+    expect(showSuccess).toHaveBeenCalledWith('admin.accounts.dataImportSuccess')
   })
 
   it('merges multiple selected JSON files before importing', async () => {
@@ -165,13 +201,16 @@ describe('ImportDataModal', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(adminAPI.accounts.importData).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        proxies: [{ proxy_key: 'p' }],
-        accounts: [{ name: 'a' }, { name: 'b' }]
-      }),
-      skip_default_group_bind: true
-    })
+    expect(adminAPI.accounts.importData).toHaveBeenCalledWith(
+      {
+        data: expect.objectContaining({
+          proxies: [{ proxy_key: 'p' }],
+          accounts: [{ name: 'a' }, { name: 'b' }]
+        }),
+        skip_default_group_bind: true
+      },
+      expect.any(Function)
+    )
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.dataImportSuccess')
   })
 
@@ -205,8 +244,7 @@ describe('ImportDataModal', () => {
     expect(showError).toHaveBeenCalledWith('admin.accounts.dataImportCompletedWithErrors')
     expect(wrapper.emitted('imported')).toBeUndefined()
 
-    // 第二个 btn-secondary 是 footer 的取消按钮(第一个是选择文件)
-    await wrapper.findAll('button.btn-secondary')[1]!.trigger('click')
+    await wrapper.get('footer button[type="button"]').trigger('click')
 
     expect(wrapper.emitted('imported')).toHaveLength(1)
     expect(wrapper.emitted('close')).toHaveLength(1)

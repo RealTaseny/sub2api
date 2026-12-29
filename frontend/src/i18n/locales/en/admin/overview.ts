@@ -1,6 +1,5 @@
 export default {
-    // Dashboard
-    dashboard: {
+  dashboard: {
       title: 'Admin Dashboard',
       description: 'System overview and real-time statistics',
       apiKeys: 'API Keys',
@@ -72,16 +71,13 @@ export default {
       viewUserAccounts: 'View and manage user accounts',
       manageAccounts: 'Manage Accounts',
       configureAiAccounts: 'Configure AI platform accounts',
-      batchImage: 'Batch Image',
-      batchImageDesc: 'Submit jobs and copy agent instructions',
       groupPricing: 'Group Pricing',
       groupPricingDesc: 'Configure batch discount and hold ratio',
       systemSettings: 'System Settings',
       configureSystem: 'Configure system settings',
       failedToLoad: 'Failed to load dashboard statistics'
     },
-
-    backup: {
+  backup: {
       title: 'Database Backup',
       description: 'Full database backup to S3-compatible storage with scheduled backup and restore',
       s3: {
@@ -102,19 +98,6 @@ export default {
         testSuccess: 'S3 connection test successful',
         testFailed: 'S3 connection test failed',
         saved: 'S3 configuration saved'
-      },
-      imageStorage: {
-        title: 'Async image object storage',
-        description: 'Enables the asynchronous image endpoints and offloads generated images to object storage, keeping only short links in Redis. Shares the S3 client with backups and takes effect on save — no restart needed.',
-        enabled: 'Enable async image tasks',
-        reuseBackupS3: 'Reuse the backup S3 configuration above (different bucket/prefix only)',
-        bucket: 'Bucket',
-        bucketInherited: 'Leave empty to use the backup bucket',
-        prefix: 'Key prefix',
-        publicBaseUrl: 'Public base URL',
-        publicBaseUrlPlaceholder: 'Leave empty to return presigned links',
-        presignExpiryHours: 'Presigned link TTL (hours)',
-        saved: 'Async image object storage saved'
       },
       schedule: {
         title: 'Scheduled Backup',
@@ -245,8 +228,7 @@ export default {
         freeTier: 'R2 Free Tier: 10GB storage + 1M Class A requests + 10M Class B requests per month — more than enough for database backups.'
       }
     },
-
-    dataManagement: {
+  dataManagement: {
       title: 'Data Management',
       description: 'Manage data management agent status, object storage settings, and backup jobs in one place',
       agent: {
@@ -420,8 +402,7 @@ export default {
         loadMore: 'Load More'
       }
     },
-
-    affiliates: {
+  affiliates: {
       invitesDescription: 'View site-wide inviter and invitee relationships',
       rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges',
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
@@ -491,9 +472,7 @@ export default {
         historyQuota: 'Historical Rebate'
       }
     },
-
-    // Users
-    users: {
+  users: {
       title: 'User Management',
       description: 'Manage users and their permissions',
       createUser: 'Create User',
@@ -599,10 +578,7 @@ export default {
         balance: 'Balance',
         balancePlatformQuota: 'Balance (Platform Quota)',
         usage: 'Usage',
-        usageAnthropic: 'Usage (Claude)',
         usageOpenAI: 'Usage (OpenAI)',
-        usageGemini: 'Usage (Gemini)',
-        usageAntigravity: 'Usage (Antigravity)',
         concurrency: 'Concurrency',
         status: 'Status',
         lastActive: 'Last Active',
@@ -668,15 +644,13 @@ export default {
       failedToAdjust: 'Adjustment failed',
       deleteConfirm: "Are you sure you want to delete '{email}'? This action cannot be undone.",
       setAllowedGroups: 'Set Allowed Groups',
-      allowedGroupsHint:
-        'Select which standard groups this user can use. Subscription groups are managed separately.',
+      allowedGroupsHint: 'Select which standard groups this user can use. Subscription groups are managed separately.',
       noStandardGroups: 'No standard groups available',
       allowAllGroups: 'Allow All Groups',
       allowAllGroupsHint: 'User can use any non-exclusive group',
       allowedGroupsUpdated: 'Allowed groups updated successfully',
       failedToLoadGroups: 'Failed to load groups',
       failedToUpdateAllowedGroups: 'Failed to update allowed groups',
-      // User Group Configuration
       groupConfig: 'User Group Configuration',
       groupConfigHint: 'Configure custom rate multipliers for user {email} (overrides group defaults)',
       exclusiveGroups: 'Exclusive Groups',
@@ -703,10 +677,8 @@ export default {
       withdrawAmount: 'Withdraw Amount',
       withdrawAll: 'All',
       currentBalance: 'Current Balance',
-      depositNotesPlaceholder:
-        'e.g., New user registration bonus, promotional credit, compensation, etc.',
-      withdrawNotesPlaceholder:
-        'e.g., Service issue refund, incorrect charge reversal, account closure refund, etc.',
+      depositNotesPlaceholder: 'e.g., New user registration bonus, promotional credit, compensation, etc.',
+      withdrawNotesPlaceholder: 'e.g., Service issue refund, incorrect charge reversal, account closure refund, etc.',
       notesOptional: 'Notes are optional but helpful for record keeping',
       amountHint: 'Please enter a positive amount',
       newBalance: 'New Balance',
@@ -719,11 +691,9 @@ export default {
       failedToDeposit: 'Failed to deposit',
       failedToWithdraw: 'Failed to withdraw',
       useDepositWithdrawButtons: 'Please use deposit/withdraw buttons to adjust balance',
-      // Balance History
       balanceHistory: 'Recharge History',
       balanceHistoryTip: 'Click to open recharge history',
       columnAlwaysVisible: 'This column is always visible',
-      // Per-platform usage breakdown (hover tooltip)
       platformBreakdown: 'Per-platform breakdown',
       platformBreakdownEmpty: 'No platform usage yet',
       platformBreakdownHint: 'Hover for per-platform usage',
@@ -744,11 +714,9 @@ export default {
         admin: 'Admin',
         user: 'User'
       },
-      // Settings Dropdowns
       filterSettings: 'Filter Settings',
       columnSettings: 'Column Settings',
       filterValue: 'Enter value',
-      // User Attributes
       attributes: {
         title: 'User Attributes',
         description: 'Configure custom user attribute fields',
@@ -844,9 +812,7 @@ export default {
         invalidNumber: 'The following fields contain invalid numbers. Please fix them before saving: {fields}',
       }
     },
-
-    // Groups
-    groups: {
+  groups: {
       title: 'Group Management',
       description: 'Manage API key groups and rate multipliers',
       searchGroups: 'Search groups...',
@@ -862,7 +828,6 @@ export default {
       sortOrderHint: 'Drag groups to adjust display order, groups at the top will be displayed first',
       sortOrderUpdated: 'Sort order updated',
       failedToUpdateSortOrder: 'Failed to update sort order',
-      allPlatforms: 'All Platforms',
       allStatus: 'All Status',
       allGroups: 'All Groups',
       exclusiveFilter: 'Exclusive',
@@ -903,14 +868,6 @@ export default {
       rateAndAccounts: '{rate}x rate · {count} accounts',
       accountsCount: '{count} accounts',
       rateLabel: 'rate',
-      accountFilters: {
-        title: 'Account Filter Controls',
-        oauthOnly: 'Only allow OAuth accounts',
-        oauthOnlyEnabled: 'Enabled — API Key accounts will be excluded',
-        privacySetOnly: 'Only allow accounts with privacy protection set',
-        privacySetOnlyEnabled: 'Enabled — accounts with unset Privacy will be excluded',
-        disabled: 'Disabled'
-      },
       form: {
         name: 'Name',
         description: 'Description',
@@ -929,7 +886,7 @@ export default {
         rpmLimitHint: 'Max requests per minute for each user in this group; 0 = unlimited. Once set, it takes over per-user rate limiting in this group (overrides the user-level rpm_limit fallback).',
         maxReasoningEffort: 'Max reasoning effort',
         maxReasoningEffortUnlimited: 'Unlimited (follow request)',
-        maxReasoningEffortHint: 'Limits explicit Anthropic and OpenAI reasoning effort requests. For Composite groups, it applies to the resolved target platform. Omitted effort stays omitted. The ceiling takes precedence over reasoning effort mappings.',
+        maxReasoningEffortHint: "Set an upper limit for OpenAI reasoning effort on requests that specify it.",
         maxReasoningEffortOverLimit: 'Over-limit access control',
         maxReasoningEffortOverLimitDowngrade: 'Automatically downgrade when over limit',
         maxReasoningEffortOverLimitDeny: 'Deny access',
@@ -981,8 +938,6 @@ export default {
       },
       enterGroupName: 'Enter group name',
       optionalDescription: 'Optional description',
-      platformHint: 'Select the platform this group is associated with',
-      platformNotEditable: 'Platform cannot be changed after creation',
       saving: 'Saving...',
       noGroups: 'No groups yet',
       noGroupsDescription: 'Create a group to better manage API keys and rates.',
@@ -1040,25 +995,10 @@ export default {
       revertChanges: 'Revert',
       userInfo: 'User Info',
       platforms: {
-        all: 'All Platforms',
-        anthropic: 'Anthropic',
-        openai: 'OpenAI',
-        gemini: 'Gemini',
-        antigravity: 'Antigravity',
-        grok: 'Grok',
-        kimi: 'Kimi',
-        zhipu: 'Zhipu GLM',
-        deepseek: 'DeepSeek',
-        minimax: 'MiniMax',
-        opencode_go: 'OpenCode',
-        typesafe: 'TypeSafe / Jev',
-        ollama_cloud: 'Ollama Cloud',
-        composite: 'Composite',
+        openai: 'OpenAI'
       },
-      deleteConfirm:
-        "Are you sure you want to delete '{name}'? All associated API keys will no longer belong to any group.",
-      deleteConfirmSubscription:
-        "Are you sure you want to delete subscription group '{name}'? This will invalidate all API keys bound to this subscription and delete all related subscription records. This action cannot be undone.",
+      deleteConfirm: "Are you sure you want to delete '{name}'? All associated API keys will no longer belong to any group.",
+      deleteConfirmSubscription: "Are you sure you want to delete subscription group '{name}'? This will invalidate all API keys bound to this subscription and delete all related subscription records. This action cannot be undone.",
       subscription: {
         title: 'Subscription Settings',
         type: 'Billing Type',
@@ -1074,68 +1014,12 @@ export default {
         validityHint: 'Number of days the subscription is valid when assigned to a user',
         noLimit: 'No limit'
       },
-      imagePricing: {
-        title: 'Image Generation Pricing',
-        description: 'Configure image generation access and base image prices. Leave empty to use default prices.',
-        allowImageGeneration: 'Allow image generation for this group',
-        allowBatchImageGeneration: 'Allow batch image generation for this group',
-        perImageBilling: 'Bill per generated image',
-        independentMultiplier: 'Use independent image multiplier',
-        imageMultiplier: 'Image multiplier',
-        batchDiscountMultiplier: 'Batch image discount',
-        batchHoldMultiplier: 'Batch hold price ratio',
-        batchSectionHint: 'Batch image settings only apply to batch jobs: settlement applies the batch discount, and the upfront hold is normal image price × batch hold price ratio. Reference images also create upstream input-token usage, so a batch image discount above 0.5 is recommended.',
-        batchDisabledHint: 'Enable image generation for this group before enabling batch image generation.',
-        batchGeminiOnlyHint: 'Batch image generation is currently available only for Gemini groups.',
-        modeHint: 'By default, image billing uses image price × current effective group multiplier. Independent mode uses image price × image multiplier.',
-        finalPricePreview: 'Final per-image price preview',
-        notConfigured: 'Not configured'
-      },
-      videoPricing: {
-        title: 'Video Generation Pricing',
-        description:
-          'Configure Grok video generation prices in USD per second of output video. Leave empty to use the default per-second rates (grok-imagine-video: $0.05/s 480p, $0.07/s 720p; video-1.5: $0.08/s 480p, $0.14/s 720p, $0.25/s 1080p).',
-        modelOverridesTitle: 'Per-model video price overrides',
-        modelOverridesDescription: 'Each populated cell overrides the flat resolution price for that model family. Preview and legacy aliases for video-1.5 use the same family; empty cells fall back to the flat resolution price.',
-        independentMultiplier: 'Use independent video multiplier',
-        videoMultiplier: 'Video multiplier',
-        modeHint:
-          'Videos are billed per second: per-second price × duration (1-15s, default 8s). By default the current effective group multiplier applies; independent mode uses the video multiplier instead.',
-        finalPricePreview: 'Final per-second price preview',
-        notConfigured: 'Not configured'
-      },
-      explicitPricing: {
-        title: 'Grok Search & Voice Pricing',
-        description: 'Optional per-group prices for web_search (per 1k calls) and Voice realtime / TTS / STT (USD). Leave empty if unused.',
-        searchPricePer1k: 'Search price per 1k calls (USD)',
-        pricePlaceholder: 'optional'
-      },
-      geminiGroundingPricing: {
-        title: 'Gemini Google Search Grounding',
-        description: 'Adds a fee for distinct Google Search queries returned by native Gemini 3 and newer text requests. Leave blank or enter zero to disable the fee.',
-        price: 'Price per 1,000 search queries (USD)'
-      },
       modelPricing: {
         title: 'Per-model group pricing',
         description: 'Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.',
         longContext: 'Enable long-context tier pricing',
         longContextHint: 'When checked, channel intervals or official preset tiers apply. Otherwise the first tier is used unless the account explicitly enables long-context billing.',
         add: 'Add model price'
-      },
-      voicePricing: {
-        title: 'Grok Voice Pricing',
-        description: 'Optional per-group prices for Voice realtime / TTS / STT (USD). Leave empty to leave unpriced.',
-        audioRealtimePerMin: 'Realtime price per minute (USD)',
-        audioTtsPerMillionChars: 'TTS price per million chars (USD)',
-        audioSttPerHour: 'STT price per hour (USD)',
-        pricePlaceholder: 'optional'
-      },
-      webSearchPricing: {
-        title: 'Codex Web Search Pricing',
-        pricePerCall: 'Price per search call (USD)',
-        pricePerCallHint:
-          'Leave empty to use the default $0.01 per call (official pricing: $10 per 1,000 calls); 0 means free. The group rate multiplier is applied on top.',
-        finalPricePreview: 'Per-call price after current multiplier: {price}'
       },
       peakRate: {
         enable: 'Enable peak rate multiplier',
@@ -1144,28 +1028,16 @@ export default {
         peakMultiplier: 'Peak multiplier',
         multiplierHint: 'Applies to token billing multiplier; image tokens in token billing are also affected. 0 means peak token requests are billed at 0x.'
       },
-      profitControl: {
-        enable: 'Enable profit control',
-        enabledHint: 'Scheduling only admits accounts whose account multiplier ≤ the request\'s effective downstream multiplier × (1 − min margin − safety buffer). Account multipliers may be maintained manually or synchronized from probes; existing ordering, stickiness and breakers keep working among qualified accounts. Image/video scheduling is not covered yet.',
-        disabledHint: 'When disabled, scheduling does no profit filtering: accounts whose account multiplier exceeds the downstream multiplier can still be selected, which may produce loss-making requests.',
-        minMargin: 'Min gross margin (%)',
-        minMarginHint: 'Percent input, e.g. 30 means 30%; stored as a decimal on the backend',
-        safetyBuffer: 'Safety buffer (%)',
-        safetyBufferHint: 'Added to min margin and deducted from the downstream multiplier; defaults to 0',
-        marginRangeError: 'Min gross margin must be between 0 and 99.99',
-        bufferRangeError: 'Safety buffer must be between 0 and 99.99',
-        sumTooHigh: 'Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded'
-      },
       modelAllowlist: {
         title: 'Model Allowlist',
-        hint: 'When enabled, models outside the allowlist are rejected with 404 model_not_found, and model listing endpoints only show allowlisted models. Entries support exact model IDs and * wildcards anywhere (e.g., gpt-*-codex). Note: Claude Code probes with haiku-family models for titles/summaries and /messages/count_tokens is also allowlist-controlled, so make sure the small models you need are selected too.',
+        hint: "Only allow matching models for requests and model listings. Other model IDs return 404 model_not_found.",
         loading: 'Loading candidate models...',
         empty: 'No candidate models; add custom entries below',
         selectedSummary: 'Selected {selected} / {total}',
         selectAll: 'Select all',
         invertSelection: 'Invert',
         wildcardTag: 'wildcard',
-        customPlaceholder: 'Custom entry, e.g. gpt-*-codex or claude-*',
+        customPlaceholder: "Model ID or wildcard, e.g. gpt-6*",
         addCustom: 'Add',
         emptySelectionError: 'The model allowlist is enabled; select or add at least one model entry',
         errors: {
@@ -1173,126 +1045,14 @@ export default {
           duplicate: 'This entry already exists'
         }
       },
-      codexModelsManifest: {
-        title: 'Pinned Accounts for Model Lists',
-        hint: 'When enabled, ordinary model lists and Codex Model Manifest are discovered from the pinned accounts first, then merged and filtered using account mappings and the group model list. Rate-limited or overloaded pinned accounts are still used.',
-        enable: 'Fetch model lists with specific accounts',
-        enabledHint: 'Accounts are limited to OpenAI accounts bound to this group, at most 10.',
-        disabledHint: 'Disabled: ordinary lists use local mappings or defaults; Codex uses a local catalog when configured, otherwise scheduler discovery.',
-        accounts: 'Pinned accounts',
-        searchPlaceholder: 'Search accounts (OpenAI accounts in this group)',
-        searchEmpty: 'No matching accounts',
-        fallback: 'Fall back to the scheduler when all pinned accounts are unavailable',
-        fallbackHint: 'Off: return 503 / the upstream error. On: fall back to the existing scheduler path.',
-        selectAtLeastOne: 'Select at least one account after enabling pinned accounts',
-        keepHiddenAutoModes: 'Keep upstream-hidden Codex automatic modes',
-        keepHiddenAutoModesHint: 'Keep automatic modes such as codex-auto-review that upstream already hides from the model picker instead of removing them. Codex then reviews approvals with its dedicated reviewer model, and an otherwise unchanged upstream manifest keeps its ETag. Off by default.'
-      },
-      compositeRoutes: {
-        action: 'Routes',
-        title: 'Composite Routes',
-        titleWithGroup: 'Composite Routes: {name}',
-        routes: 'Saved Routes',
-        empty: 'No composite routes configured',
-        publicModel: 'Public Model',
-        target: 'Target',
-        scope: 'Scope',
-        priority: 'Priority',
-        addRoute: 'Add Route',
-        editRoute: 'Edit Route',
-        matchType: 'Match',
-        endpoint: 'Endpoint',
-        targetPlatform: 'Target Platform',
-        candidatePlatforms: 'Candidate Platforms',
-        upstreamModel: 'Upstream Model',
-        upstreamModelHint: 'Leave empty to pass the original requested model through: under prefix match each matched model forwards verbatim (e.g. deepseek-v4-flash and deepseek-v4-pro each forwarded as-is); set a value to forward every matched request to that fixed model.',
-        notes: 'Notes',
-        enabled: 'Enabled',
-        preview: 'Preview',
-        matched: 'Matched',
-        notMatched: 'No Match',
-        publicModelRequired: 'Public model is required',
-        routeCreated: 'Composite route created',
-        routeUpdated: 'Composite route updated',
-        routeDeleted: 'Composite route deleted',
-        failedToLoad: 'Failed to load composite routes',
-        failedToSave: 'Failed to save composite route',
-        failedToDelete: 'Failed to delete composite route',
-        failedToPreview: 'Failed to preview composite route',
-        deleteConfirm: 'Delete this composite route?',
-        endpoints: {
-          any: 'Any',
-          messages: 'Messages',
-          countTokens: 'Count Tokens',
-          responses: 'Responses',
-          chatCompletions: 'Chat Completions',
-          embeddings: 'Embeddings',
-          images: 'Images',
-          gemini: 'Gemini Native'
-        },
-        match: {
-          exact: 'Exact',
-          prefix: 'Prefix'
-        },
-        sources: {
-          route: 'Route',
-          accountModel: 'Account Mapping',
-          accountPool: 'Account Pool',
-          detector: 'Detector'
-        }
-      },
-      claudeCode: {
-        title: 'Claude Code Client Restriction',
-        tooltip: 'When enabled, this group only allows official Claude Code clients. Non-Claude Code requests will be rejected or fallback to the specified group.',
-        enabled: 'Claude Code Only',
-        disabled: 'Allow All Clients',
-        fallbackGroup: 'Fallback Group',
-        fallbackHint: 'Non-Claude Code requests will use this group. Leave empty to reject directly.',
-        noFallback: 'No Fallback (Reject)'
-      },
-      openaiMessages: {
-        title: 'OpenAI Messages Dispatch',
-        allowDispatch: 'Allow /v1/messages dispatch',
-        allowDispatchHint: 'When enabled, API keys in this OpenAI group can dispatch requests through /v1/messages endpoint',
-        familyMappingTitle: 'Family Default Mapping',
-        familyMappingHint: 'Requests that match the Opus, Sonnet, or Haiku families will prefer the target model configured here.',
-        opusModel: 'Opus Target Model',
-        opusModelPlaceholder: 'e.g., gpt-5.4',
-        sonnetModel: 'Sonnet Target Model',
-        sonnetModelPlaceholder: 'e.g., gpt-5.3-codex',
-        haikuModel: 'Haiku Target Model',
-        haikuModelPlaceholder: 'e.g., gpt-5.4-mini',
-        exactMappingTitle: 'Exact Model Overrides',
-        exactMappingHint: 'Exact Claude model overrides take priority over the family defaults and can route a specific Claude model to a different target model.',
-        noExactMappings: 'No exact model overrides yet',
-        addExactMapping: 'Add Exact Mapping',
-        claudeModel: 'Claude Model',
-        claudeModelPlaceholder: 'e.g., claude-sonnet-4-5-20250929',
-        targetModel: 'Target Model',
-        targetModelPlaceholder: 'e.g., gpt-5.4',
-        removeExactMapping: 'Remove Exact Mapping'
-      },
-      openaiLive: {
-        title: 'OpenAI Live',
-        allow: 'Allow Live access',
-        hint: 'When enabled, API keys in this OpenAI group can create and control Live voice sessions. Disabled by default. The Sub2API server must run on Apple Silicon macOS with the official ChatGPT app installed; client platforms are unrestricted.',
-        unsupportedTitle: 'Current server does not support Live',
-        unsupportedMessage: 'This Sub2API server cannot generate the required Live attestation. Live will not work even if enabled. Continue anyway?',
-        enableAnyway: 'Enable anyway'
-      },
       openaiFast: {
         title: 'OpenAI Fast mode',
         force: 'Force Fast (priority)',
-        hint: 'Forces service_tier=priority on OpenAI requests in this group. The global Fast/Flex policy can still filter or block it. New requests update immediately after saving; existing WebSocket sessions must reconnect.',
+        hint: 'Set service_tier=priority on new OpenAI requests for this group.',
         forceUltrafast: 'Force Ultra Fast (ultrafast)',
-        ultrafastHint: 'Forces Ultra Fast (service_tier=ultrafast) on supported models. Pro 200 includes GPT-6.2 Sol Ultrafast. Pro 500 includes both Sol and Astra Ultrafast. Other subscriptions use the tiers advertised by their account. If unavailable, Force Fast takes precedence over the client tier. GPT-6.2 Sol and Astra cost 3× Standard through February 28, 2027 (Pacific time), then 6×. GPT-6 Astra and GPT-6.1 Sol cost 6×. Free Fast excludes Ultra Fast.',
+        ultrafastHint: 'Use service_tier=ultrafast on supported models, including GPT-6 Astra and GPT-6.1 Sol. Free Fast excludes Ultra Fast.',
         free: 'Free Fast',
         freeHint: 'Fast requests in this group still use the priority tier, but customers are charged the equivalent Standard price.'
-      },
-      invalidRequestFallback: {
-        title: 'Invalid Request Fallback Group',
-        hint: 'Triggered only when upstream explicitly returns prompt too long. Leave empty to disable fallback.',
-        noFallback: 'No Fallback'
       },
       copyAccounts: {
         title: 'Copy Accounts from Groups',
@@ -1301,50 +1061,6 @@ export default {
         selectPlaceholder: 'Select groups to copy accounts from...',
         hint: 'Multiple groups can be selected, accounts will be deduplicated',
         hintEdit: '⚠️ Warning: This will replace all existing account bindings'
-      },
-      modelRouting: {
-        title: 'Model Routing',
-        tooltip: 'Configure specific model requests to be routed to designated accounts. Supports wildcard matching, e.g., claude-opus-* matches all opus models.',
-        enabled: 'Enabled',
-        disabled: 'Disabled',
-        disabledHint: 'Routing rules will only take effect when enabled',
-        addRule: 'Add Routing Rule',
-        modelPattern: 'Model Pattern',
-        modelPatternPlaceholder: 'claude-opus-*',
-        modelPatternHint: 'Supports * wildcard, e.g., claude-opus-* matches all opus models',
-        accounts: 'Priority Accounts',
-        selectAccounts: 'Select accounts',
-        noAccounts: 'No accounts in this group',
-        loadingAccounts: 'Loading accounts...',
-        removeRule: 'Remove Rule',
-        noRules: 'No routing rules',
-        noRulesHint: 'Add routing rules to route specific model requests to designated accounts',
-        searchAccountPlaceholder: 'Search accounts...',
-        accountsHint: 'Select accounts to prioritize for this model pattern'
-      },
-      claudeMaxSimulation: {
-        title: 'Claude Max Usage Simulation',
-        tooltip:
-          'When enabled, for Claude models without upstream cache-write usage, the system deterministically maps tokens to a small input plus 1h cache creation while keeping total tokens unchanged.',
-        enabled: 'Enabled (simulate 1h cache)',
-        disabled: 'Disabled',
-        hint: 'Only token categories in usage billing logs are adjusted. No per-request mapping state is persisted.'
-      },
-      mcpXml: {
-        title: 'MCP XML Protocol Injection',
-        tooltip: 'When enabled, if the request contains MCP tools, an XML format call protocol prompt will be injected into the system prompt. Disable this to avoid interference with certain clients.',
-        enabled: 'Enabled',
-        disabled: 'Disabled'
-      },
-      supportedScopes: {
-        title: 'Supported Model Families',
-        tooltip: 'Select the model families this group supports. Unchecked families will not be routed to this group.',
-        claude: 'Claude',
-        geminiText: 'Gemini Text',
-        geminiImage: 'Gemini Image',
-        hint: 'Select at least one model family'
       }
-    },
-
-    // Available Channels (aggregated read-only view)
+    }
 }

@@ -1,150 +1,109 @@
+<template>
+  <section class="card flex h-full min-w-0 flex-col p-[17px]">
+    <h3 class="mb-2 flex min-h-8 items-center text-[15px] font-semibold text-gray-900 dark:text-white">
+      {{ t('admin.ops.switchRateTrend') }}
+      <HelpTooltip v-if="!fullscreen" :content="t('admin.ops.tooltips.switchRateTrend')" />
+    </h3>
+    <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-dark-300">
+      <span>{{ timeRange }}</span>
+      <span class="inline-flex items-center gap-1">
+        <span class="size-2 rounded-full" :style="{ backgroundColor: theme.colors[0] }"></span>
+        {{ t('admin.ops.switchRate') }}
+      </span>
+      <span class="inline-flex items-center gap-1">
+        <span class="size-2 rounded-full" :style="{ backgroundColor: theme.colors[1] }"></span>
+        {{ t('admin.ops.requests') }}
+      </span>
+    </div>
+    <div class="relative min-h-[174px] min-w-0 flex-1">
+      <Line v-if="chartData" :data="chartData" :options="options" :aria-label="t('admin.ops.switchRateTrend')" />
+      <ChartEmpty v-else class="h-full" :title="loading ? t('common.loading') : t('common.noData')" :hint="loading ? '' : t('admin.ops.charts.emptyRequest')" />
+    </div>
+  </section>
+</template>
+
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Chart as ChartJS,
-  CategoryScale,
-  Filler,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Title,
-  Tooltip
+  Chart as ChartJS, CategoryScale, Filler, Legend, LineElement, LinearScale, PointElement, Tooltip,
+  type ChartOptions
 } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import type { OpsThroughputTrendPoint } from '@/api/admin/ops'
-import type { ChartState } from '../types'
 import { formatHistoryLabel, sumNumbers } from '../utils/opsFormatters'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import ChartEmpty from '@/components/charts/ChartEmpty.vue'
+import { formatTokens, seriesGradient, useChartTheme } from '@/components/charts/insights'
 
-ChartJS.register(Title, Tooltip, Legend, LineElement, LinearScale, PointElement, CategoryScale, Filler)
-
-interface Props {
+ChartJS.register(Tooltip, Legend, LineElement, LinearScale, PointElement, CategoryScale, Filler)
+const props = defineProps<{
   points: OpsThroughputTrendPoint[]
   loading: boolean
   timeRange: string
   fullscreen?: boolean
-}
-
-const props = defineProps<Props>()
+}>()
 const { t } = useI18n()
-
-const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
-const colors = computed(() => ({
-  teal: '#14b8a6',
-  tealAlpha: '#14b8a620',
-  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
-  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
-}))
-
-const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
+const theme = useChartTheme()
 
 const chartData = computed(() => {
-  if (!props.points.length || totalRequests.value <= 0) return null
+  if (!props.points.length || sumNumbers(props.points.map(p => p.request_count)) <= 0) return null
+  const [switches, requests] = theme.value.colors
   return {
-    labels: props.points.map((p) => formatHistoryLabel(p.bucket_start, props.timeRange)),
+    labels: props.points.map(p => formatHistoryLabel(p.bucket_start, props.timeRange)),
     datasets: [
       {
         label: t('admin.ops.switchRate'),
-        data: props.points.map((p) => {
-          const requests = p.request_count ?? 0
-          const switches = p.switch_count ?? 0
-          if (requests <= 0) return 0
-          return switches / requests
-        }),
-        borderColor: colors.value.teal,
-        backgroundColor: colors.value.tealAlpha,
-        fill: true,
-        tension: 0.35,
-        pointRadius: 0,
-        pointHitRadius: 10
+        data: props.points.map(p => p.request_count > 0 ? (p.switch_count ?? 0) / p.request_count : 0),
+        borderColor: switches,
+        backgroundColor: seriesGradient(switches),
+        fill: true
+      },
+      {
+        label: t('admin.ops.requests'),
+        data: props.points.map(p => p.request_count),
+        borderColor: requests,
+        backgroundColor: requests,
+        yAxisID: 'requests'
       }
     ]
   }
 })
 
-const state = computed<ChartState>(() => {
-  if (chartData.value) return 'ready'
-  if (props.loading) return 'loading'
-  return 'empty'
-})
-
-const options = computed(() => {
-  const c = colors.value
+const options = computed<ChartOptions<'line'>>(() => {
+  const c = theme.value
+  const ticks = { color: c.text, font: { size: 10 }, maxTicksLimit: 4, maxRotation: 0 }
   return {
     responsive: true,
     maintainAspectRatio: false,
-    interaction: { intersect: false, mode: 'index' as const },
+    animation: c.animation,
+    interaction: { intersect: false, mode: 'index' },
+    elements: {
+      line: { borderWidth: 2, tension: 0.3 },
+      point: { radius: props.points.length === 1 ? 3 : 0, hoverRadius: 4, hitRadius: 10 }
+    },
     plugins: {
-      legend: {
-        position: 'top' as const,
-        align: 'end' as const,
-        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } }
-      },
+      legend: { display: false },
       tooltip: {
-        backgroundColor: isDarkMode.value ? '#1f2937' : '#ffffff',
-        titleColor: isDarkMode.value ? '#f3f4f6' : '#111827',
-        bodyColor: isDarkMode.value ? '#d1d5db' : '#4b5563',
-        borderColor: c.grid,
-        borderWidth: 1,
         padding: 10,
-        displayColors: true,
         callbacks: {
-          label: (context: any) => {
-            const value = typeof context?.parsed?.y === 'number' ? context.parsed.y : 0
-            return `${t('admin.ops.switchRate')}: ${value.toFixed(3)}`
-          }
+          label: item => item.dataset.label + ': ' + (item.datasetIndex
+            ? Number(item.raw).toLocaleString()
+            : Number(item.raw).toFixed(3))
         }
       }
     },
     scales: {
-      x: {
-        type: 'category' as const,
-        grid: { display: false },
-        ticks: {
-          color: c.text,
-          font: { size: 10 },
-          maxTicksLimit: 8,
-          autoSkip: true,
-          autoSkipPadding: 10
-        }
-      },
+      x: { grid: { display: false }, border: { display: false }, ticks },
       y: {
-        type: 'linear' as const,
-        display: true,
-        position: 'left' as const,
-        grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: {
-          color: c.text,
-          font: { size: 10 },
-          callback: (value: any) => Number(value).toFixed(3)
-        }
+        beginAtZero: true, grid: { color: c.grid, drawTicks: false },
+        border: { display: false, dash: [4, 4] }, ticks
+      },
+      requests: {
+        position: 'right', beginAtZero: true, grid: { display: false }, border: { display: false },
+        ticks: { ...ticks, color: c.colors[1], precision: 0, callback: n => formatTokens(Number(n), true) }
       }
     }
   }
 })
 </script>
-
-<template>
-  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
-      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-        <svg class="h-4 w-4 text-teal-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h10M7 12h6m-6 5h3" />
-        </svg>
-        {{ t('admin.ops.switchRateTrend') }}
-        <HelpTooltip v-if="!props.fullscreen" :content="t('admin.ops.tooltips.switchRateTrend')" />
-      </h3>
-    </div>
-
-    <div class="min-h-0 flex-1">
-      <Line v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
-      <div v-else class="flex h-full items-center justify-center">
-        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
-        <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyRequest')" />
-      </div>
-    </div>
-  </div>
-</template>

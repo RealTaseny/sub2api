@@ -7,17 +7,17 @@
       <h2 class="text-lg font-medium text-gray-900 dark:text-white">
         {{ t('profile.authBindings.title') }}
       </h2>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <p class="mt-2 text-[13px] text-gray-500 dark:text-dark-400">
         {{ t('profile.authBindings.description') }}
       </p>
     </div>
 
     <div :class="props.embedded ? 'space-y-4' : 'divide-y divide-gray-100 dark:divide-dark-700'">
       <div v-if="props.embedded">
-        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+        <h3 class="text-[17px] font-semibold text-gray-900 dark:text-white">
           {{ t('profile.authBindings.title') }}
-        </p>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        </h3>
+        <p class="mt-2 text-[13px] text-gray-500 dark:text-dark-400">
           {{ t('profile.authBindings.description') }}
         </p>
       </div>
@@ -30,8 +30,7 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 flex-1 items-start gap-4">
             <div
-              :class="providerIconClass(item.provider)"
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-sm font-semibold"
+              class="bg-gray-50 text-primary-700 dark:bg-dark-900 dark:text-primary-300 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-sm font-semibold"
             >
               <Icon
                 v-if="item.provider === 'email'"
@@ -42,15 +41,16 @@
               <span v-else>{{ providerInitial(item.provider) }}</span>
             </div>
 
-            <div class="min-w-0 flex-1 space-y-3">
+            <div class="min-w-0 flex-1 space-y-1.5 [overflow-wrap:anywhere]">
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="font-medium text-gray-900 dark:text-white">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
                   {{ item.label }}
                 </h3>
                 <span
                   :data-testid="`profile-binding-${item.provider}-status`"
                   :class="['badge', item.bound ? 'badge-success' : 'badge-gray']"
                 >
+                  <span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-current"></span>
                   {{
                     item.bound
                       ? t('profile.authBindings.status.bound')
@@ -68,7 +68,7 @@
 
               <div
                 v-if="hasBindingDetails(item.provider, item.details)"
-                class="grid gap-1 text-sm text-gray-500 dark:text-gray-400"
+                class="grid gap-1 text-sm text-gray-500 dark:text-dark-400"
               >
                 <p
                   v-if="item.provider !== 'email' && item.details?.display_name"
@@ -151,7 +151,7 @@
             </div>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-3">
+          <div class="flex shrink-0 flex-wrap items-center gap-3 empty:hidden">
             <button
               v-if="item.provider === 'email' && compact"
               data-testid="profile-binding-email-toggle"
@@ -169,7 +169,7 @@
               v-if="item.canBind"
               :data-testid="`profile-binding-${item.provider}-action`"
               type="button"
-              class="btn btn-primary btn-sm"
+              class="btn btn-secondary btn-sm"
               @click="startBinding(item.provider)"
             >
               {{ t('profile.authBindings.bindAction', { providerName: item.label }) }}
@@ -294,7 +294,7 @@ const compact = computed(() => props.compact)
 const rowClass = computed(() =>
   props.embedded
     ? compact.value
-      ? 'rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-900/40'
+      ? 'border-t pt-4'
       : 'rounded-2xl border border-gray-100 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-900/30'
     : 'px-6 py-5'
 )
@@ -498,21 +498,6 @@ function providerInitial(provider: UserAuthProvider): string {
   return 'E'
 }
 
-function providerIconClass(provider: UserAuthProvider): string {
-  if (provider === 'linuxdo') {
-    return 'bg-orange-100 text-orange-600 dark:bg-orange-900/20 dark:text-orange-300'
-  }
-  if (provider === 'dingtalk') {
-    return 'bg-blue-100 text-blue-600 dark:bg-blue-900/20 dark:text-blue-300'
-  }
-  if (provider === 'wechat') {
-    return 'bg-green-100 text-green-600 dark:bg-green-900/20 dark:text-green-300'
-  }
-  if (provider === 'oidc') {
-    return 'bg-sky-100 text-sky-600 dark:bg-sky-900/20 dark:text-sky-300'
-  }
-  return 'bg-primary-100 text-primary-600 dark:bg-primary-900/20 dark:text-primary-300'
-}
 
 function providerSummary(provider: UserAuthProvider): string {
   if (provider === 'email') {

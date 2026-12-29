@@ -5,6 +5,7 @@ import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
+
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
@@ -31,6 +32,9 @@ const translate = vi.hoisted(() => vi.fn((key: string) => key))
 const appStoreState = vi.hoisted(() => ({
   setPublicSettings: (_value: Record<string, unknown> | undefined) => {},
 }))
+
+// Price assertions use the screen-reader text next to the animated figure.
+vi.mock('@number-flow/vue', () => ({ default: { name: 'NumberFlow', template: '<span />' } }))
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -246,6 +250,7 @@ async function mountSubscriptionConfirm(options: Parameters<typeof checkoutInfoW
         AppLayout: {
           template: '<div><slot /></div>',
         },
+        PlanCarousel: { template: '<div><slot /></div>' },
         Teleport: true,
         Transition: false,
       },
@@ -286,6 +291,7 @@ async function mountSubscriptionPlanList(planCount: number) {
         AppLayout: {
           template: '<div><slot /></div>',
         },
+        PlanCarousel: { template: '<div><slot /></div>' },
         Teleport: true,
         Transition: false,
       },
@@ -367,9 +373,10 @@ describe('PaymentView subscription plan grid', () => {
     expect(cards).toHaveLength(planCount)
     expect([...(cards[0].element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
       'grid',
-      'grid-cols-1',
-      'sm:grid-cols-2',
-      'lg:grid-cols-3',
+      'grid-flow-col',
+      'auto-cols-[100%]',
+      'sm:auto-cols-[calc((100%_-_1.25rem)_/_2)]',
+      'lg:auto-cols-[calc((100%_-_2.5rem)_/_3)]',
     ]))
   })
 })

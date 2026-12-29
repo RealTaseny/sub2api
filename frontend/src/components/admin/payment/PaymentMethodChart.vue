@@ -1,91 +1,46 @@
 <template>
-  <div class="card p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
-      {{ t('payment.admin.paymentDistribution') }}
-    </h3>
-    <div
-      v-if="!methods?.length"
-      class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t('payment.admin.noData') }}
-    </div>
-    <div v-else class="space-y-3">
-      <div v-for="method in methods" :key="method.type" class="space-y-1">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <span :class="['inline-block h-3 w-3 rounded-full', colorMap[method.type] || 'bg-gray-400']"></span>
-            <span class="text-sm text-gray-700 dark:text-gray-300">
-              {{ t('payment.methods.' + method.type, method.type) }}
-            </span>
-          </div>
-          <div class="space-y-1 text-right">
-            <span v-for="[currency, amount] in sortedAmounts(method.amount)" :key="currency" class="block text-sm font-medium text-gray-900 dark:text-white">
-              {{ formatMoney(currency, amount) }}
-            </span>
-            <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">
-              ({{ method.count }})
-            </span>
-          </div>
-        </div>
-        <div v-for="[currency, amount] in sortedAmounts(method.amount)" :key="currency" class="flex items-center gap-2">
-          <span class="w-10 text-xs text-gray-500 dark:text-gray-400">{{ currency }}</span>
-          <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
-            <div
-              :class="['h-full rounded-full transition-all', barColorMap[method.type] || 'bg-gray-400']"
-              :style="{ width: barWidth(currency, amount) + '%' }"
-            ></div>
-          </div>
-        </div>
+  <section class="card min-h-[264px] min-w-0 p-[15px] sm:p-[21px]">
+    <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('payment.admin.paymentDistribution') }}</h2>
+    <ChartEmpty v-if="!methods?.length" class="mt-3 min-h-[182px]" :title="t('payment.admin.noData')" />
+    <template v-else>
+      <div
+        v-if="methods.some(method => method.count > 0)"
+        class="mb-[11px] mt-[11px] flex h-2.5 gap-[3px] overflow-hidden rounded"
+        role="img"
+        :aria-label="t('insights.orderShare')"
+      >
+        <span
+          v-for="(method, index) in methods"
+          v-show="method.count > 0"
+          :key="method.type"
+          :style="{ flexGrow: method.count, backgroundColor: theme.colors[index % theme.colors.length] }"
+          :title="t('payment.methods.' + method.type, method.type) + ' · ' + method.count"
+        ></span>
       </div>
-    </div>
-  </div>
+      <dl class="space-y-[11px] text-[13px] text-gray-700 dark:text-dark-200">
+        <div v-for="(method, index) in methods" :key="method.type" class="flex min-h-[33px] flex-wrap items-center justify-between gap-x-3">
+          <dt class="flex items-center gap-2">
+            <span class="size-2 rounded-full" :style="{ backgroundColor: theme.colors[index % theme.colors.length] }"></span>
+            {{ t('payment.methods.' + method.type, method.type) }}
+            <span class="text-xs text-gray-500 dark:text-dark-300">({{ method.count.toLocaleString() }})</span>
+          </dt>
+          <dd class="ml-auto text-right text-sm font-medium text-gray-900 dark:text-white">
+            <CurrencyValues :amounts="method.amount" />
+          </dd>
+        </div>
+      </dl>
+    </template>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { CurrencyAmounts, PaymentMethodStats } from '@/types/payment'
+import type { PaymentMethodStats } from '@/types/payment'
+import ChartEmpty from '@/components/charts/ChartEmpty.vue'
+import { useChartTheme } from '@/components/charts/insights'
+import CurrencyValues from './CurrencyValues.vue'
 
 const { t } = useI18n()
-
-const props = defineProps<{
-  methods: PaymentMethodStats[]
-}>()
-
-const colorMap: Record<string, string> = {
-  alipay: 'bg-blue-500',
-  wxpay: 'bg-green-500',
-  alipay_direct: 'bg-blue-400',
-  wxpay_direct: 'bg-green-400',
-  stripe: 'bg-purple-500',
-}
-
-const barColorMap: Record<string, string> = {
-  alipay: 'bg-blue-500',
-  wxpay: 'bg-green-500',
-  alipay_direct: 'bg-blue-400',
-  wxpay_direct: 'bg-green-400',
-  stripe: 'bg-purple-500',
-}
-
-const maxAmounts = computed<CurrencyAmounts>(() => {
-  return props.methods.reduce<CurrencyAmounts>((maximums, method) => {
-    for (const [currency, amount] of Object.entries(method.amount)) {
-      maximums[currency] = Math.max(maximums[currency] || 0, amount)
-    }
-    return maximums
-  }, {})
-})
-
-function sortedAmounts(amounts: CurrencyAmounts): [string, number][] {
-  return Object.entries(amounts).sort(([left], [right]) => left.localeCompare(right))
-}
-
-function barWidth(currency: string, amount: number): number {
-  return Math.min((amount / (maxAmounts.value[currency] || 1)) * 100, 100)
-}
-
-function formatMoney(currency: string, amount: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
-}
+const theme = useChartTheme()
+defineProps<{ methods: PaymentMethodStats[] }>()
 </script>

@@ -89,7 +89,7 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 		path := c.Request.URL.Path
 
 		// Skip API routes
-		if shouldBypassEmbeddedFrontend(path) {
+		if (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) || shouldBypassEmbeddedFrontend(path) {
 			c.Next()
 			return
 		}
@@ -260,11 +260,7 @@ func injectSiteFavicon(html, settingsJSON []byte) []byte {
 	linkEnd := linkStart + linkEndOffset + 1
 	replacement := []byte(`<link rel="icon" href="` + htmlpkg.EscapeString(logoURL) + `" />`)
 
-	var buf bytes.Buffer
-	buf.Write(html[:linkStart])
-	buf.Write(replacement)
-	buf.Write(html[linkEnd:])
-	return buf.Bytes()
+	return bytes.Join([][]byte{html[:linkStart], replacement, html[linkEnd:]}, nil)
 }
 
 func safeImageURL(value string) string {
@@ -304,11 +300,7 @@ func injectSiteTitle(html, settingsJSON []byte) []byte {
 	}
 
 	newTitle := []byte("<title>" + htmlpkg.EscapeString(cfg.SiteName) + " - AI API Gateway</title>")
-	var buf bytes.Buffer
-	buf.Write(html[:titleStart])
-	buf.Write(newTitle)
-	buf.Write(html[titleEnd+len("</title>"):])
-	return buf.Bytes()
+	return bytes.Join([][]byte{html[:titleStart], newTitle, html[titleEnd+len("</title>"):]}, nil)
 }
 
 // replaceNoncePlaceholder replaces the nonce placeholder with actual nonce value
@@ -329,7 +321,7 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
 
-		if shouldBypassEmbeddedFrontend(path) {
+		if (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) || shouldBypassEmbeddedFrontend(path) {
 			c.Next()
 			return
 		}
@@ -361,6 +353,15 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 	}
 }
 
+// missingAssetCacheControl prevents browsers and CDNs from caching a 404 for a
+// missing file under assets/ during a blue-green or process-level version switch.
+const missingAssetCacheControl = "no-store"
+
+// isEmbeddedAssetPath reports whether a cleaned URL path is under assets/.
+func isEmbeddedAssetPath(cleanPath string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(cleanPath, "/"), "assets/")
+}
+
 func serveMissingAsset(c *gin.Context) {
 	c.Header("Cache-Control", missingAssetCacheControl)
 	c.String(http.StatusNotFound, "asset not found")
@@ -389,35 +390,8 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		trimmed == "/.well-known/oauth-protected-resource/api/v1/mcp" ||
 		trimmed == "/.well-known/oauth-authorization-server" ||
 		strings.HasPrefix(trimmed, "/v1/") ||
-		strings.HasPrefix(trimmed, "/v1beta/") ||
-		strings.HasPrefix(trimmed, "/backend-api/") ||
-		strings.HasPrefix(trimmed, "/antigravity/") ||
-		strings.HasPrefix(trimmed, "/setup/") ||
-		trimmed == "/health" ||
-		trimmed == "/models" ||
-		strings.HasPrefix(trimmed, "/models/") ||
-		trimmed == "/responses" ||
-		strings.HasPrefix(trimmed, "/responses/") ||
-		trimmed == "/chat/completions" ||
-		trimmed == "/embeddings" ||
-		trimmed == "/messages/count_tokens" ||
-		trimmed == "/alpha/search" ||
-		trimmed == "/web_search" ||
-		trimmed == "/x_search" ||
-		trimmed == "/tts" ||
-		trimmed == "/stt" ||
-		trimmed == "/realtime" ||
-		trimmed == "/custom-voices" ||
-		strings.HasPrefix(trimmed, "/custom-voices/") ||
-		trimmed == "/contents/generations/tasks" ||
-		strings.HasPrefix(trimmed, "/contents/generations/tasks/") ||
-		trimmed == "/v3/contents/generations/tasks" ||
-		strings.HasPrefix(trimmed, "/v3/contents/generations/tasks/") ||
-		strings.HasPrefix(trimmed, "/images/") ||
-		trimmed == "/videos" ||
-		strings.HasPrefix(trimmed, "/videos/")
+		strings.HasPrefix(trimmed, "/setup/") || trimmed == "/health"
 }
-
 func serveIndexHTML(c *gin.Context, fsys fs.FS) {
 	file, err := fsys.Open("index.html")
 	if err != nil {

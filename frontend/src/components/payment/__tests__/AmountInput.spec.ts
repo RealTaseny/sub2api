@@ -41,6 +41,35 @@ describe('recharge amount input', () => {
   })
 })
 
+describe('custom amount steppers', () => {
+  it('keeps cents, obeys bounds and supports the keyboard', async () => {
+    const wrapper = mount(AmountInput, { props: { modelValue: null, min: 10, max: 12.5 } })
+    const input = wrapper.get('input')
+    const up = wrapper.get('[data-amount-step="up"]')
+    const down = wrapper.get('[data-amount-step="down"]')
+    expect(down.attributes('disabled')).toBeDefined()
+    await up.trigger('click')
+    expect(input.element.value).toBe('10')
+    await input.setValue('10.29')
+    await up.trigger('click')
+    await input.trigger('keydown.up')
+    await input.trigger('keydown.up')
+    expect(up.attributes('disabled')).toBeDefined()
+    await input.trigger('keydown.down')
+    await down.trigger('click')
+    await down.trigger('click')
+    expect(input.element.value).toBe('10')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[10], [10.29], [11.29], [12.29], [12.5], [11.5], [10.5], [10]])
+  })
+
+  it('does not allow a zero payment when no minimum is configured', async () => {
+    const wrapper = mountInput(1)
+    await wrapper.get('[data-amount-step="down"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[0.01]])
+    expect(wrapper.get('[data-amount-step="down"]').attributes('disabled')).toBeDefined()
+  })
+})
+
 describe('recharge bonus hints on quick amounts', () => {
   const tiers = [
     { min_amount: 100, bonus_percent: 20 },

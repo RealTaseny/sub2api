@@ -31,8 +31,11 @@
         <div
           v-if="dropdownOpen"
           ref="dropdownRef"
-          class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
-          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
+          class="absolute z-50 max-h-[min(55dvh,440px)] max-w-[calc(100vw-42px)] overflow-y-auto whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
+          :class="[
+            inMenu ? 'bottom-full right-0 mb-2 w-64' : 'left-0 mt-2',
+            !inMenu && (rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64')
+          ]"
         >
           <!-- Header with refresh button -->
           <div
@@ -660,6 +663,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   version?: string
+  inMenu?: boolean
 }>()
 
 const authStore = useAuthStore()

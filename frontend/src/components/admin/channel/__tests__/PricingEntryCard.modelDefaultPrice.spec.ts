@@ -55,26 +55,26 @@ describe('PricingEntryCard default price auto-fill', () => {
   })
 
   it('auto-fills the default price when a model is added to an empty entry', async () => {
-    const wrapper = addModels(createEntry(), ['claude-opus-4-8'])
+    const wrapper = addModels(createEntry(), ['gpt-5.5'])
     await flushPromises()
 
     expect(getModelDefaultPricing).toHaveBeenCalledTimes(1)
-    expect(getModelDefaultPricing).toHaveBeenCalledWith('claude-opus-4-8')
+    expect(getModelDefaultPricing).toHaveBeenCalledWith('gpt-5.5')
     expect(emittedEntries(wrapper).at(-1)).toMatchObject({
-      models: ['claude-opus-4-8'],
+      models: ['gpt-5.5'],
       input_price: 3,
       output_price: 15,
     })
   })
 
   it('does not overwrite prices when appending a model to an entry that already has one', async () => {
-    const entry = createEntry(['claude-opus-4-7'])
-    const wrapper = addModels(entry, ['claude-opus-4-7', 'claude-opus-4-8'])
+    const entry = createEntry(['gpt-5.4'])
+    const wrapper = addModels(entry, ['gpt-5.4', 'gpt-5.5'])
     await flushPromises()
 
     expect(getModelDefaultPricing).not.toHaveBeenCalled()
     expect(emittedEntries(wrapper).at(-1)).toMatchObject({
-      models: ['claude-opus-4-7', 'claude-opus-4-8'],
+      models: ['gpt-5.4', 'gpt-5.5'],
     })
     for (const emitted of emittedEntries(wrapper)) {
       expect(emitted.input_price).toBeNull()
@@ -85,20 +85,20 @@ describe('PricingEntryCard default price auto-fill', () => {
   })
 
   it('does not auto-fill a shared price when several models are added to an empty entry at once', async () => {
-    const wrapper = addModels(createEntry(), ['claude-opus-4-7', 'claude-opus-4-8'])
+    const wrapper = addModels(createEntry(), ['gpt-5.4', 'gpt-5.5'])
     await flushPromises()
 
     expect(getModelDefaultPricing).not.toHaveBeenCalled()
     expect(emittedEntries(wrapper).at(-1)).toMatchObject({
-      models: ['claude-opus-4-7', 'claude-opus-4-8'],
+      models: ['gpt-5.4', 'gpt-5.5'],
       input_price: null,
       output_price: null,
     })
   })
 
   it('keeps manual prices untouched when a model is appended', async () => {
-    const entry = { ...createEntry(['claude-opus-4-7']), input_price: '1.5' }
-    const wrapper = addModels(entry, ['claude-opus-4-7', 'claude-opus-4-8'])
+    const entry = { ...createEntry(['gpt-5.4']), input_price: '1.5' }
+    const wrapper = addModels(entry, ['gpt-5.4', 'gpt-5.5'])
     await flushPromises()
 
     expect(getModelDefaultPricing).not.toHaveBeenCalled()

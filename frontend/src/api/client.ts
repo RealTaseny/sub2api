@@ -170,9 +170,8 @@ apiClient.interceptors.response.use(
       // 401: Try to refresh the token if we have a refresh token
       // This handles TOKEN_EXPIRED, INVALID_TOKEN, TOKEN_REVOKED, etc.
       // The upstream account can lose authorization while the admin session is valid.
-      const quotaAuthFailure = apiData.reason === 'OPENAI_QUOTA_UPSTREAM_ERROR' ||
-        apiData.reason === 'OPENAI_QUOTA_RESET_UPSTREAM_ERROR'
-      if (status === 401 && !quotaAuthFailure && !originalRequest._retry) {
+      const upstreamAuthFailure = typeof apiData.reason === 'string' && /^(SIWC|OPENAI)_/.test(apiData.reason)
+      if (status === 401 && !upstreamAuthFailure && !originalRequest._retry) {
         const refreshToken = localStorage.getItem('refresh_token')
         const isAuthEndpoint =
           url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/refresh')

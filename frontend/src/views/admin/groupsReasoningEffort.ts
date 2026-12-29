@@ -17,14 +17,6 @@ const openAIReasoningEffortSourceValues = [
   ...openAIReasoningEffortValues,
 ] as const;
 
-const anthropicReasoningEffortValues = [
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-
 const reasoningEffortMatchTypes: readonly ReasoningEffortMatchType[] = [
   "exact",
   "prefix",
@@ -38,16 +30,12 @@ export const reasoningEffortMappingDeny = "deny";
 const reasoningEffortValuesForPlatform = (
   platform: GroupPlatform,
 ): readonly string[] =>
-  platform === "anthropic"
-    ? anthropicReasoningEffortValues
-    : supportsReasoningEffortPolicyPlatform(platform)
-      ? openAIReasoningEffortValues
-      : [];
+  supportsReasoningEffortPolicyPlatform(platform) ? openAIReasoningEffortValues : [];
 
 export function supportsReasoningEffortPolicyPlatform(
   platform: GroupPlatform,
 ): boolean {
-  return platform === "anthropic" || platform === "openai" || platform === "composite";
+  return platform === "openai";
 }
 
 export function reasoningEffortOptionsForPlatform(platform: GroupPlatform) {

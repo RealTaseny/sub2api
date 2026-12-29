@@ -1,11 +1,6 @@
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  BUILTIN_PLATFORM_CATALOG,
-  resetPlatformCatalog,
-  setPlatformCatalog
-} from '@/constants/platformCatalog'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ChannelsView from '@/views/admin/ChannelsView.vue'
 
 const { listChannels, getGroups, syncPricingModels, showSuccess, showError } = vi.hoisted(() => ({
@@ -20,7 +15,6 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list: listChannels, syncPricingModels },
     groups: { getAll: getGroups },
-    settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
 
@@ -35,7 +29,7 @@ function mountView() {
   return mount(ChannelsView, {
     global: {
       stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
+        AppLayout: defineComponent({ template: '<main><slot name="actions" /><slot /></main>' }),
         TablePageLayout: defineComponent({
           template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
         }),
@@ -67,9 +61,6 @@ async function openDialog(wrapper: ReturnType<typeof mountView>) {
 }
 
 async function enablePlatform(wrapper: ReturnType<typeof mountView>, platform: string) {
-  const label = wrapper.findAll('label').find(label => label.text() === `admin.groups.platforms.${platform}`)
-  expect(label).toBeDefined()
-  await label!.get('input[type="checkbox"]').setValue(true)
   await wrapper.findAll('button.channel-tab').find(button => button.text() === `admin.groups.platforms.${platform}`)!.trigger('click')
 }
 
@@ -89,43 +80,12 @@ describe('ChannelsView pricing model sync', () => {
     syncPricingModels.mockReset()
   })
 
-  afterEach(() => {
-    resetPlatformCatalog()
-  })
-
-  it.each([
-    ['openai', true],
-    ['opencode_go', true],
-    ['typesafe', true],
-    ['command_code', false],
-    ['cline', false]
-  ] as const)('offers pricing model sync for %s only when its pricing catalog exists', async (platform, expected) => {
+  it('offers the OpenAI pricing catalog without requiring an extra provider selection', async () => {
     const wrapper = mountView()
     await openDialog(wrapper)
-    await enablePlatform(wrapper, platform)
-
-    expect(visibleSyncButtons(wrapper)).toHaveLength(expected ? 1 : 0)
-    expect(syncPricingModels).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('reacts to a new platform gaining a pricing catalog', async () => {
-    const platform = { id: 'acme_router', display_name: 'Acme Router', gateway: 'openai' as const, cn_provider: false }
-    setPlatformCatalog({
-      ...BUILTIN_PLATFORM_CATALOG,
-      platforms: [...BUILTIN_PLATFORM_CATALOG.platforms, platform]
-    })
-    const wrapper = mountView()
-    await openDialog(wrapper)
-    await enablePlatform(wrapper, platform.id)
-    expect(visibleSyncButtons(wrapper)).toHaveLength(0)
-
-    setPlatformCatalog({
-      ...BUILTIN_PLATFORM_CATALOG,
-      platforms: [...BUILTIN_PLATFORM_CATALOG.platforms, { ...platform, litellm_provider: 'acme' }]
-    })
-    await flushPromises()
+    await enablePlatform(wrapper, 'openai')
     expect(visibleSyncButtons(wrapper)).toHaveLength(1)
+    expect(syncPricingModels).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -137,7 +97,6 @@ describe('ChannelsView pricing model sync', () => {
     await enablePlatform(wrapper, 'openai')
     await visibleSyncButtons(wrapper)[0].trigger('click')
     await visibleSyncButtons(wrapper)[0].trigger('click')
-    await enablePlatform(wrapper, 'opencode_go')
 
     expect(visibleSyncButtons(wrapper)[0].attributes('disabled')).toBeDefined()
     await visibleSyncButtons(wrapper)[0].trigger('click')

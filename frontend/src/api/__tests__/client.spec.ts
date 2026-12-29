@@ -467,6 +467,23 @@ describe('API Client', () => {
       expect(window.location.pathname).toBe('/')
     })
 
+    it('keeps the administrator session when upstream SIWC authorization fails', async () => {
+      localStorage.setItem('auth_token', 'admin-session')
+      localStorage.setItem('refresh_token', 'admin-refresh')
+      const refresh = await import('@/api/tokenRefresh')
+      const attempt = vi.spyOn(refresh, 'refreshAuthTokens')
+      const url = '/admin/openai/accounts/42/refresh'
+      apiClient.defaults.adapter = vi.fn().mockRejectedValue({
+        response: { status: 401, data: { reason: 'SIWC_NOT_READY', message: 'Reauthorize this account' } },
+        config: { url, headers: { Authorization: 'Bearer admin-session' } }
+      })
+      await expect(apiClient.post(url)).rejects.toMatchObject({ status: 401, reason: 'SIWC_NOT_READY' })
+      expect(attempt).not.toHaveBeenCalled()
+      expect(localStorage.getItem('auth_token')).toBe('admin-session')
+      expect(localStorage.getItem('refresh_token')).toBe('admin-refresh')
+      expect(sessionStorage.getItem('auth_expired')).toBeNull()
+    })
+
     it.each([401, 403, null])('刷新被拒绝（%s）时仍清除失效会话', async (status) => {
       window.history.replaceState({}, '', '/login')
       localStorage.setItem('auth_token', 'expired-token')

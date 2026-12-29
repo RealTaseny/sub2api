@@ -1,141 +1,87 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4 sm:space-y-5">
     <section
       data-testid="profile-overview-hero"
-      class="card overflow-hidden border border-primary-100/80 bg-gradient-to-br from-primary-50 via-white to-amber-50/70 dark:border-primary-900/40 dark:from-primary-950/40 dark:via-dark-900 dark:to-dark-950"
+      class="card flex min-h-[184px] min-w-0 flex-col justify-center gap-4 p-[18px] sm:min-h-[136px] sm:p-7 xl:flex-row xl:items-center xl:gap-8"
     >
-      <div class="px-6 py-6 md:px-8">
-        <div class="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div
-            class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-primary-500 to-primary-600 text-2xl font-bold text-white shadow-lg shadow-primary-500/20"
-          >
-            <img
-              v-if="avatarUrl"
-              :src="avatarUrl"
-              :alt="displayName"
-              class="h-full w-full object-cover"
+      <div class="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-6">
+        <div
+          class="flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-600 text-xl font-semibold text-white sm:h-[72px] sm:w-[72px] sm:text-[32px]"
+        >
+          <img v-if="avatarUrl" :src="avatarUrl" :alt="displayName" class="h-full w-full object-cover" />
+          <span v-else>{{ avatarInitial }}</span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 :title="displayName" class="truncate text-lg font-semibold sm:text-[23px] sm:leading-8">
+              {{ displayName }}
+            </h2>
+            <span class="badge badge-gray">
+              {{ user?.role === 'admin' ? t('profile.administrator') : t('profile.user') }}
+            </span>
+            <span
+              class="badge"
+              :class="user?.status === 'active' ? 'badge-success' : 'badge-danger'"
             >
-            <span v-else>{{ avatarInitial }}</span>
+              <span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-current"></span>
+              {{ user?.status === 'active' ? t('common.active') : t('common.disabled') }}
+            </span>
           </div>
-
-          <div class="min-w-0 flex-1 space-y-5">
-            <div class="space-y-3">
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="truncate text-2xl font-semibold text-gray-900 dark:text-white">
-                  {{ displayName }}
-                </h2>
-                <span :class="['badge', user?.role === 'admin' ? 'badge-primary' : 'badge-gray']">
-                  {{ user?.role === 'admin' ? t('profile.administrator') : t('profile.user') }}
-                </span>
-                <span
-                  :class="['badge', user?.status === 'active' ? 'badge-success' : 'badge-danger']"
-                >
-                  {{
-                    user?.status === 'active'
-                      ? t('common.active')
-                      : t('common.disabled')
-                  }}
-                </span>
-              </div>
-
-              <div class="space-y-1">
-                <p class="truncate text-sm text-gray-600 dark:text-gray-300">
-                  {{ primaryEmailDisplay }}
-                </p>
-                <div
-                  v-if="sourceHints.length"
-                  class="flex flex-wrap gap-2 text-xs text-gray-500 dark:text-gray-400"
-                >
-                  <span
-                    v-for="hint in sourceHints"
-                    :key="hint.key"
-                    class="inline-flex items-center gap-1 rounded-full bg-white/80 px-3 py-1 ring-1 ring-primary-100 dark:bg-dark-900/70 dark:ring-primary-900/40"
-                  >
-                    <Icon name="link" size="sm" />
-                    {{ hint.text }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="grid gap-3 sm:grid-cols-3">
-              <div
-                data-testid="profile-overview-metric-balance"
-                class="rounded-2xl bg-white/85 px-4 py-3 shadow-sm ring-1 ring-white/70 dark:bg-dark-900/60 dark:ring-dark-700"
-              >
-                <p class="text-xs font-medium uppercase tracking-[0.16em] text-gray-400 dark:text-gray-500">
-                  {{ t('profile.accountBalance') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ formatCurrency(user?.balance || 0) }}
-                </p>
-              </div>
-              <div
-                data-testid="profile-overview-metric-concurrency"
-                class="rounded-2xl bg-white/85 px-4 py-3 shadow-sm ring-1 ring-white/70 dark:bg-dark-900/60 dark:ring-dark-700"
-              >
-                <p class="text-xs font-medium uppercase tracking-[0.16em] text-gray-400 dark:text-gray-500">
-                  {{ t('profile.concurrencyLimit') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ user?.concurrency || 0 }}
-                </p>
-              </div>
-              <div
-                data-testid="profile-overview-metric-member-since"
-                class="rounded-2xl bg-white/85 px-4 py-3 shadow-sm ring-1 ring-white/70 dark:bg-dark-900/60 dark:ring-dark-700"
-              >
-                <p class="text-xs font-medium uppercase tracking-[0.16em] text-gray-400 dark:text-gray-500">
-                  {{ t('profile.memberSince') }}
-                </p>
-                <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {{ memberSinceLabel }}
-                </p>
-              </div>
-            </div>
-          </div>
+          <p class="mt-1 truncate text-[13px] text-gray-500 dark:text-dark-400 sm:text-sm" :title="primaryEmailDisplay">
+            {{ primaryEmailDisplay }}
+          </p>
         </div>
       </div>
+      <dl class="grid grid-cols-3 gap-2 border-t border-gray-200 dark:border-dark-700 pt-4 sm:gap-6 xl:w-1/2 xl:border-0 xl:pt-0">
+        <div data-testid="profile-overview-metric-balance">
+          <dt class="text-xs text-gray-500 dark:text-dark-400 sm:text-[13px]">{{ t('profile.accountBalance') }}</dt>
+          <dd class="mt-1 break-words text-base font-semibold tabular-nums max-[378px]:text-[13px] sm:text-[22px]">
+            {{ formatCurrency(user?.balance || 0) }}
+          </dd>
+        </div>
+        <div data-testid="profile-overview-metric-concurrency">
+          <dt class="text-xs text-gray-500 dark:text-dark-400 sm:text-[13px]">{{ t('profile.concurrencyLimit') }}</dt>
+          <dd class="mt-1 text-base font-semibold tabular-nums max-[378px]:text-[13px] sm:text-[22px]">{{ user?.concurrency || 0 }}</dd>
+        </div>
+        <div data-testid="profile-overview-metric-member-since">
+          <dt class="text-xs text-gray-500 dark:text-dark-400 sm:text-[13px]">{{ t('profile.memberSince') }}</dt>
+          <dd class="mt-1 text-base font-semibold tabular-nums max-[378px]:text-[13px] sm:text-[22px]">{{ memberSinceLabel }}</dd>
+        </div>
+      </dl>
     </section>
 
-    <div class="space-y-6">
-      <div data-testid="profile-main-column" class="space-y-6">
-        <section
-          data-testid="profile-basics-panel"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
-        >
-          <div class="mb-5 flex items-start justify-between gap-4">
-            <div>
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-                {{ t('profile.basicsTitle') }}
-              </h3>
-              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ t('profile.basicsDescription') }}
-              </p>
-            </div>
+    <slot name="navigation" />
+
+    <div v-show="showDetails" class="grid items-start gap-5 xl:grid-cols-[minmax(0,42fr)_minmax(0,58fr)]">
+      <div data-testid="profile-main-column" class="min-w-0 space-y-5">
+        <section data-testid="profile-basics-panel" class="card space-y-5 p-[18px] sm:p-6 xl:min-h-[438px]">
+          <div>
+            <h3 class="text-[17px] font-semibold">{{ t('profile.basicsTitle') }}</h3>
+            <p class="mt-2 text-[13px] text-gray-500 dark:text-dark-400">{{ t('profile.basicsDescription') }}</p>
           </div>
-
-          <div class="grid gap-6 sm:grid-cols-1 md:grid-cols-2">
-            <div class="rounded-3xl border border-gray-100 bg-gray-50/80 p-5 dark:border-dark-700 dark:bg-dark-900/30">
-              <ProfileAvatarCard
-                :user="user"
-                embedded
-              />
-            </div>
-
-            <div class="rounded-3xl border border-gray-100 bg-gray-50/80 p-5 dark:border-dark-700 dark:bg-dark-900/30">
-              <ProfileEditForm
-                :initial-username="user?.username || ''"
-                embedded
-              />
-            </div>
+          <ProfileAvatarCard :user="user" embedded />
+          <div class="border-t pt-5">
+            <ProfileEditForm :initial-username="user?.username || ''" embedded />
           </div>
         </section>
 
-        <section
-          data-testid="profile-auth-bindings-panel"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
-        >
+        <section v-if="sourceHints.length" class="card space-y-3 p-[18px] sm:p-6">
+          <h3 class="text-[17px] font-semibold">{{ t('profile.linkedProfileSources') }}</h3>
+          <p class="text-[13px] text-gray-500 dark:text-dark-400">
+            {{ t('profile.linkedProfileSourcesDescription') }}
+          </p>
+          <p
+            v-for="hint in sourceHints"
+            :key="hint.key"
+            class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300"
+          >
+            <Icon name="link" size="sm" class="mt-0.5 shrink-0 text-primary-600 dark:text-primary-300" />
+            {{ hint.text }}
+          </p>
+        </section>
+      </div>
+      <div data-testid="profile-side-column" class="min-w-0">
+        <section data-testid="profile-auth-bindings-panel" class="card p-[18px] sm:p-6">
           <ProfileIdentityBindingsSection
             :user="user"
             :linuxdo-enabled="linuxdoEnabled"
@@ -150,37 +96,13 @@
           />
         </section>
       </div>
-
-      <div data-testid="profile-side-column" class="space-y-6">
-        <section
-          v-if="sourceHints.length"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
-        >
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ t('profile.linkedProfileSources') }}
-          </h3>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.linkedProfileSourcesDescription') }}
-          </p>
-
-          <div class="mt-5 grid gap-3">
-            <div
-              v-for="hint in sourceHints"
-              :key="hint.key"
-              class="flex items-start gap-3 rounded-2xl border border-gray-100 bg-gray-50/80 px-4 py-3 text-sm text-gray-600 dark:border-dark-700 dark:bg-dark-900/30 dark:text-gray-300"
-            >
-              <Icon name="link" size="sm" class="mt-0.5 text-gray-400 dark:text-gray-500" />
-              <span>{{ hint.text }}</span>
-            </div>
-          </div>
-        </section>
-      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatDateLocalInput } from '@/utils/format'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'
@@ -190,6 +112,7 @@ import type { User, UserAuthBindingStatus, UserAuthProvider, UserProfileSourceCo
 
 const props = withDefaults(defineProps<{
   user: User | null
+  showDetails?: boolean
   linuxdoEnabled?: boolean
   dingtalkEnabled?: boolean
   oidcEnabled?: boolean
@@ -198,6 +121,7 @@ const props = withDefaults(defineProps<{
   wechatOpenEnabled?: boolean
   wechatMpEnabled?: boolean
 }>(), {
+  showDetails: true,
   linuxdoEnabled: false,
   dingtalkEnabled: false,
   oidcEnabled: false,
@@ -256,10 +180,7 @@ const memberSinceLabel = computed(() => {
     return '-'
   }
 
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-  }).format(date)
+  return formatDateLocalInput(date)
 })
 
 const providerLabels = computed<Record<UserAuthProvider, string>>(() => ({

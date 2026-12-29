@@ -1,22 +1,34 @@
 <template>
   <div :class="props.embedded ? 'space-y-4' : 'card'">
-    <div
-      v-if="!props.embedded"
-      class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
-    >
+    <div v-if="!props.embedded" class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
       <h2 class="text-lg font-medium text-gray-900 dark:text-white">
         {{ t('profile.avatar.title') }}
       </h2>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
         {{ t('profile.avatar.description') }}
       </p>
     </div>
 
-    <div :class="props.embedded ? 'space-y-3' : 'flex flex-col gap-5 px-6 py-6 sm:flex-row sm:items-start'">
+    <div
+      ref="dropTarget"
+      data-avatar-drop
+      :aria-busy="avatarBusy"
+      class="relative grid min-w-0 grid-cols-[auto_1fr] items-center gap-3 sm:gap-4"
+    >
       <div
-        :class="props.embedded
-          ? 'flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 text-xl font-bold text-white shadow-lg shadow-primary-500/20'
-          : 'flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 text-3xl font-bold text-white shadow-lg shadow-primary-500/20'"
+        v-if="isOverDropZone && !avatarBusy"
+        class="pointer-events-none absolute -inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary-500 bg-primary-50/95 text-sm font-medium text-primary-700 dark:bg-dark-800/95 dark:text-primary-300"
+      >
+        <Icon name="upload" size="lg" />
+        {{ t('personal.uploadDrop') }}
+      </div>
+      <div
+        class="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-50 text-xl font-semibold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
+        :class="
+          props.embedded
+            ? 'h-[54px] w-[54px] sm:row-span-2 sm:h-[68px] sm:w-[68px]'
+            : 'm-5 h-24 w-24 sm:row-span-2'
+        "
       >
         <img
           v-if="avatarPreviewUrl"
@@ -24,55 +36,62 @@
           :src="avatarPreviewUrl"
           :alt="displayName"
           class="h-full w-full object-cover"
-        >
+        />
         <span v-else>{{ avatarInitial }}</span>
       </div>
 
-      <div :class="props.embedded ? 'space-y-3' : 'min-w-0 flex-1 space-y-4'">
-        <div class="space-y-1">
-          <p v-if="props.embedded" class="text-sm font-semibold text-gray-900 dark:text-white">
-            {{ t('profile.avatar.title') }}
-          </p>
-          <p v-else class="text-sm font-medium text-gray-900 dark:text-white">
-            {{ displayName }}
-          </p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.avatar.uploadHint') }}
-          </p>
-        </div>
+      <div class="min-w-0 space-y-1" :class="{ 'pr-5 pt-4': !props.embedded }">
+        <p v-if="props.embedded" class="text-sm font-semibold text-gray-900 dark:text-white">
+          {{ t('profile.avatar.title') }}
+        </p>
+        <p v-else class="text-sm font-medium text-gray-900 dark:text-white">
+          {{ displayName }}
+        </p>
+        <p class="text-[13px] text-gray-500 dark:text-dark-400">
+          {{ t('profile.avatar.uploadHint') }}
+        </p>
+      </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="btn btn-secondary btn-sm cursor-pointer">
-            <input
-              data-testid="profile-avatar-file-input"
-              type="file"
-              accept="image/*"
-              class="hidden"
-              @change="handleAvatarFileChange"
-            >
-            {{ t('profile.avatar.uploadAction') }}
-          </label>
+      <div
+        class="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1"
+        :class="{ 'px-5 pb-5 sm:pl-0': !props.embedded }"
+      >
+        <label
+          :title="t('personal.uploadHint')"
+          class="btn btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-primary-500"
+          :class="{ 'pointer-events-none opacity-60': avatarBusy }"
+        >
+          <Icon :name="avatarReading ? 'refresh' : 'upload'" size="sm" :class="{ 'animate-spin': avatarReading }" />
+          <input
+            data-testid="profile-avatar-file-input"
+            type="file"
+            accept="image/*"
+            :disabled="avatarBusy"
+            class="sr-only"
+            @change="handleAvatarFileChange"
+          />
+          {{ t('profile.avatar.uploadAction') }}
+        </label>
 
-          <button
-            data-testid="profile-avatar-save"
-            type="button"
-            class="btn btn-primary btn-sm"
-            :disabled="avatarSaving || !avatarDraft"
-            @click="handleAvatarSave"
-          >
-            {{ t('common.save') }}
-          </button>
+        <button
+          data-testid="profile-avatar-save"
+          type="button"
+          class="btn btn-primary btn-sm"
+          :disabled="avatarBusy || !avatarDraft"
+          @click="handleAvatarSave"
+        >
+          {{ t('common.save') }}
+        </button>
 
-          <button
-            data-testid="profile-avatar-delete"
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="avatarSaving"
-            @click="handleAvatarDelete"
-          >
-            {{ t('common.delete') }}
-          </button>
-        </div>
+        <button
+          data-testid="profile-avatar-delete"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="avatarBusy"
+          @click="handleAvatarDelete"
+        >
+          {{ t('common.delete') }}
+        </button>
       </div>
     </div>
   </div>
@@ -80,6 +99,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useDropZone } from '@vueuse/core'
+import Icon from '@/components/icons/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { userAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
@@ -103,6 +124,12 @@ const avatarScaleSteps = [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52, 0.44, 0.36]
 const avatarQualitySteps = [0.92, 0.84, 0.76, 0.68, 0.6, 0.52, 0.44, 0.36]
 const avatarDraft = ref('')
 const avatarSaving = ref(false)
+const avatarReading = ref(false)
+const avatarBusy = computed(() => avatarReading.value || avatarSaving.value)
+const dropTarget = ref<HTMLElement | null>(null)
+const { isOverDropZone } = useDropZone(dropTarget, (files) => {
+  if (files?.length) void previewAvatar(files[0])
+})
 
 const displayName = computed(() => props.user?.username?.trim() || props.user?.email?.trim() || t('profile.user'))
 const avatarInitial = computed(() => displayName.value.charAt(0).toUpperCase() || 'U')
@@ -204,16 +231,19 @@ async function prepareAvatarUpload(file: File): Promise<File> {
   return compressAvatarFile(file)
 }
 
-async function handleAvatarFileChange(event: Event) {
+function handleAvatarFileChange(event: Event) {
   const input = event.target as HTMLInputElement | null
   const file = input?.files?.[0]
   if (input) {
     input.value = ''
   }
-  if (!file) {
-    return
-  }
+  if (file) void previewAvatar(file)
+}
 
+// Both the file picker and drag-and-drop go through validation and compression before preview.
+async function previewAvatar(file: File) {
+  if (avatarBusy.value) return
+  avatarReading.value = true
   try {
     const preparedFile = await prepareAvatarUpload(file)
     const dataURL = await readFileAsDataURL(preparedFile)
@@ -224,10 +254,13 @@ async function handleAvatarFileChange(event: Event) {
     avatarDraft.value = normalized
   } catch (error: unknown) {
     appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    avatarReading.value = false
   }
 }
 
 async function handleAvatarSave() {
+  if (avatarBusy.value) return
   const normalized = normalizeUploadedAvatar(avatarDraft.value)
   if (!normalized) {
     return
@@ -247,7 +280,7 @@ async function handleAvatarSave() {
 }
 
 async function handleAvatarDelete() {
-  if (avatarSaving.value) {
+  if (avatarBusy.value) {
     return
   }
   if (!avatarDraft.value.trim() && !props.user?.avatar_url?.trim()) {

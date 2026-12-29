@@ -1,37 +1,34 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button type="button" @click="loadChannels" :disabled="loading" class="btn btn-secondary">
+        <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
+        {{ t('common.refresh') }}
+      </button>
+    </template>
+
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-80">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('availableChannels.searchPlaceholder')"
-                class="input pl-10"
-              />
-            </div>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative min-w-0 flex-1 sm:max-w-[358px]">
+            <Icon
+              name="search"
+              size="md"
+              class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
+            />
+            <input
+              v-model="searchQuery"
+              type="search"
+              :aria-label="t('availableChannels.searchPlaceholder')"
+              :placeholder="t('availableChannels.searchPlaceholder')"
+              class="input pl-10"
+            />
           </div>
-
-          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
-            <button
-              @click="loadChannels"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh', 'Refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-          </div>
+          <span v-if="!loading" class="text-[13px] text-gray-500 dark:text-dark-400" role="status">
+            {{ t('personal.channelCount', { count: filteredChannels.length }, filteredChannels.length) }}
+          </span>
         </div>
       </template>
-
       <template #table>
         <AvailableChannelsTable
           :columns="columnLabels"

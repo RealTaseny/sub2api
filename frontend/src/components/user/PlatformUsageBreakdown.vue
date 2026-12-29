@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { platformLabel } from '@/utils/platformColors'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -76,7 +77,7 @@ interface BreakdownRow {
 }
 
 const sortedBreakdown = computed<BreakdownRow[]>(() => {
-  const list = props.byPlatform ?? []
+  const list = props.byPlatform?.filter(item => item.platform === 'openai') ?? []
   const rows: BreakdownRow[] = [...list]
     .sort((a, b) => b.total_actual_cost - a.total_actual_cost)
     .map((p) => ({ ...p }))
@@ -98,19 +99,4 @@ const sortedBreakdown = computed<BreakdownRow[]>(() => {
 
 const hasBreakdown = computed(() => sortedBreakdown.value.length > 0)
 
-const PLATFORM_LABELS: Record<string, string> = {
-  anthropic: 'Claude',
-  openai: 'OpenAI',
-  gemini: 'Gemini',
-  antigravity: 'Antigravity',
-  grok: 'Grok',
-  kimi: 'Kimi',
-  zhipu: 'Zhipu GLM',
-  deepseek: 'DeepSeek',
-  minimax: 'MiniMax',
-}
-
-function platformLabel(platform: string): string {
-  return PLATFORM_LABELS[platform] ?? platform
-}
 </script>

@@ -60,6 +60,7 @@ describe('Ops request latency details', () => {
 
   it('opens the TTFT card with first-token sorting and successful requests', async () => {
     const wrapper = shallowMount(OpsDashboardHeader, {
+      global: { stubs: { OpsMetricCell: false } },
       props: { overview: {} as OpsDashboardOverview, platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },
     })
     await flushPromises()

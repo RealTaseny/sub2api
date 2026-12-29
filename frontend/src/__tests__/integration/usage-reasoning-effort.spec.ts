@@ -194,7 +194,7 @@ const adminMappedLog = {
   request_id: 'req-admin-mapped',
   user_id: 7,
   user: { email: 'liu.jialin@code-dance.com' },
-  account: { name: 'codex-wang' },
+  account: { name: 'primary' },
   upstream_reasoning_effort: 'xhigh',
 }
 

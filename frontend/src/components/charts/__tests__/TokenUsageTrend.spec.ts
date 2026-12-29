@@ -26,6 +26,35 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 describe('TokenUsageTrend', () => {
+  it('keeps the selected volume lines when moving to hit rate and back', async () => {
+    const wrapper = mount(TokenUsageTrend, {
+      props: {
+        trendData: [{
+          date: '2026-05-08',
+          requests: 1,
+          input_tokens: 500,
+          output_tokens: 100,
+          cache_creation_tokens: 0,
+          cache_read_tokens: 1500,
+          cost: 0.01,
+          actual_cost: 0.005
+        }]
+      }
+    })
+    const visible = () => JSON.parse(wrapper.get('.chart-data').text()).datasets
+      .filter((series: { hidden: boolean }) => !series.hidden)
+      .map((series: { label: string }) => series.label)
+    await wrapper.get('button[title="dashboard.input"]').trigger('click')
+    expect(visible()).toEqual(['Output', 'Cache Read', 'Cache Creation'])
+    const [volume, rate] = wrapper.findAll('button')
+    await rate.trigger('click')
+    expect(rate.attributes('aria-pressed')).toBe('true')
+    expect(visible()).toEqual(['Cache Hit Rate'])
+    await volume.trigger('click')
+    expect(visible()).toEqual(['Output', 'Cache Read', 'Cache Creation'])
+    wrapper.unmount()
+  })
+
   it('calculates cache hit rate against all prompt tokens', () => {
     const wrapper = mount(TokenUsageTrend, {
       props: {
@@ -87,7 +116,7 @@ describe('TokenUsageTrend', () => {
     expect(hitRateDataset.data[0]).toBe(0)
   })
 
-  it('includes cache_creation_tokens in denominator for Anthropic models', () => {
+  it('includes cache_creation_tokens in denominator when cache writes are reported', () => {
     const wrapper = mount(TokenUsageTrend, {
       props: {
         trendData: [

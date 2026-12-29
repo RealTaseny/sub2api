@@ -1,138 +1,109 @@
 <template>
   <AppLayout>
-    <div class="w-full min-w-0 space-y-6 pb-8">
-      <header
-        class="page-header mb-0 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700 sm:p-6"
+    <template #description>
+      {{ isV1Mode ? t('channelMonitorV2.admin.descriptionV1') : t('channelMonitorV2.admin.descriptionV2') }}
+    </template>
+    <div class="min-w-0 space-y-5">
+      <div
+        class="tabs overflow-x-auto"
+        role="tablist"
+        :aria-label="t('channelMonitorV2.admin.tabAria')"
       >
-        <h1 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
-            <Icon name="chart" size="sm" />
-          </span>
-          {{ t('admin.channelMonitor.title') }}
-        </h1>
-        <p class="page-description mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-          {{
-            isV1Mode
-              ? t('channelMonitorV2.admin.descriptionV1')
-              : t('channelMonitorV2.admin.descriptionV2')
-          }}
-        </p>
-        <div class="mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
-          <div
-            class="tabs inline-flex w-full max-w-xl flex-wrap sm:w-auto"
-            role="tablist"
-            :aria-label="t('channelMonitorV2.admin.tabAria')"
-          >
-            <button
-              type="button"
-              role="tab"
-              class="tab flex-1 sm:flex-none"
-              :class="adminMonitorTab === 'v2' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'v2'"
-              @click="adminMonitorTab = 'v2'"
-            >
-              {{ t('channelMonitorV2.admin.tabV2') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="tab flex-1 sm:flex-none"
-              :class="adminMonitorTab === 'legacy' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'legacy'"
-              @click="adminMonitorTab = 'legacy'"
-            >
-              {{ isV1Mode ? t('channelMonitorV2.admin.tabV1Active') : t('channelMonitorV2.admin.tabV1History') }}
-            </button>
-          </div>
-        </div>
-      </header>
+        <button
+          v-for="tab in monitorTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="tab"
+          :class="{ 'tab-active': adminMonitorTab === tab.id }"
+          :aria-selected="adminMonitorTab === tab.id"
+          @click="adminMonitorTab = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
 
       <MonitorSettingsPanel v-if="adminMonitorTab === 'v2'" />
 
       <TablePageLayout v-else>
-      <template #filters>
-        <MonitorFiltersBar
-          v-model:search="searchQuery"
-          v-model:provider="providerFilter"
-          v-model:enabled="enabledFilter"
-          :loading="loading"
-          @reload="reload"
-          @create="openCreateDialog"
-          @manage-templates="showTemplateManager = true"
-          @search-input="handleSearch"
-        />
-      </template>
+        <template #filters>
+          <MonitorFiltersBar
+            v-model:search="searchQuery"
+            v-model:enabled="enabledFilter"
+            :loading="loading"
+            @reload="reload"
+            @create="openCreateDialog"
+            @manage-templates="showTemplateManager = true"
+            @search-input="handleSearch"
+          />
+        </template>
 
-      <template #table>
-        <DataTable :columns="columns" :data="monitors" :loading="loading">
-          <template #cell-name="{ row, value }">
-            <div class="flex items-center gap-1.5">
-              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
-              <HelpTooltip v-if="row.api_key_decrypt_failed" :content="t('admin.channelMonitor.apiKeyDecryptFailed')">
-                <Icon name="exclamationTriangle" size="sm" class="text-red-500" />
-              </HelpTooltip>
-            </div>
-          </template>
+        <template #table>
+          <DataTable :columns="columns" :data="monitors" :loading="loading">
+            <template #cell-name="{ row, value }">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <HelpTooltip v-if="row.api_key_decrypt_failed" :content="t('admin.channelMonitor.apiKeyDecryptFailed')">
+                  <Icon name="exclamationTriangle" size="sm" class="text-red-500" />
+                </HelpTooltip>
+              </div>
+            </template>
 
-          <template #cell-provider="{ row }">
-            <span class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium" :class="providerBadgeClass(row.provider)">
-              {{ providerLabel(row.provider) }}
-            </span>
-            <!-- 三种检测模式并列展示，quota 系配额数据源与纯探活一眼可分 -->
-            <span class="ml-1 inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium" :class="checkModeBadgeClass(row.check_mode)">
-              {{ checkModeLabel(row.check_mode) }}
-            </span>
-          </template>
+            <template #cell-provider="{ row }">
+              <span class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium" :class="providerBadgeClass(row.provider)">
+                {{ providerLabel(row.provider) }}
+              </span>
+            </template>
 
-          <template #cell-primary_model="{ row }">
-            <MonitorPrimaryModelCell :row="row" />
-          </template>
+            <template #cell-primary_model="{ row }">
+              <MonitorPrimaryModelCell :row="row" />
+            </template>
 
-          <template #cell-availability_7d="{ row }">
-            <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatAvailability(row) }}</span>
-          </template>
+            <template #cell-availability_7d="{ row }">
+              <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatAvailability(row) }}</span>
+            </template>
 
-          <template #cell-latency="{ row }">
-            <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatLatency(row.primary_latency_ms) }}</span>
-          </template>
+            <template #cell-latency="{ row }">
+              <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatLatency(row.primary_latency_ms) }}</span>
+            </template>
 
-          <template #cell-enabled="{ row }">
-            <Toggle :modelValue="row.enabled" @update:modelValue="toggleEnabled(row)" />
-          </template>
+            <template #cell-enabled="{ row }">
+              <Toggle :aria-label="row.name" :modelValue="row.enabled" @update:modelValue="toggleEnabled(row)" />
+            </template>
 
-          <template #cell-actions="{ row }">
-            <MonitorActionsCell
-              :row="row"
-              :running="runningId === row.id"
-              :duplicating="duplicatingIds.has(row.id)"
-              @run="handleRunNow"
-              @duplicate="handleDuplicate"
-              @edit="openEditDialog"
-              @delete="handleDelete"
-            />
-          </template>
+            <template #cell-actions="{ row }">
+              <MonitorActionsCell
+                :row="row"
+                :running="runningId === row.id"
+                :duplicating="duplicatingIds.has(row.id)"
+                @run="handleRunNow"
+                @duplicate="handleDuplicate"
+                @edit="openEditDialog"
+                @delete="handleDelete"
+              />
+            </template>
 
-          <template #empty>
-            <EmptyState
-              :title="t('admin.channelMonitor.noMonitorsYet')"
-              :description="t('admin.channelMonitor.createFirstMonitor')"
-              :action-text="t('admin.channelMonitor.createButton')"
-              @action="openCreateDialog"
-            />
-          </template>
-        </DataTable>
-      </template>
+            <template #empty>
+              <EmptyState
+                :title="t('admin.channelMonitor.noMonitorsYet')"
+                :description="t('admin.channelMonitor.createFirstMonitor')"
+                :action-text="t('admin.channelMonitor.createButton')"
+                @action="openCreateDialog"
+              />
+            </template>
+          </DataTable>
+        </template>
 
-      <template #pagination>
-        <Pagination
-          v-if="pagination.total > 0"
-          :page="pagination.page"
-          :total="pagination.total"
-          :page-size="pagination.page_size"
-          @update:page="onPageChange"
-          @update:pageSize="onPageSizeChange"
-        />
-      </template>
+        <template #pagination>
+          <Pagination
+            v-if="pagination.total > 0"
+            :page="pagination.page"
+            :total="pagination.total"
+            :page-size="pagination.page_size"
+            @update:page="onPageChange"
+            @update:pageSize="onPageSizeChange"
+          />
+        </template>
       </TablePageLayout>
     </div>
 
@@ -178,7 +149,6 @@ import type {
   ChannelMonitor,
   CheckResult,
   ListParams,
-  Provider,
 } from '@/api/admin/channelMonitor'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -204,12 +174,14 @@ import { isChannelMonitorV1Mode } from '@/utils/featureFlags'
 const { t } = useI18n()
 const appStore = useAppStore()
 const isV1Mode = computed(() => isChannelMonitorV1Mode())
+const monitorTabs = computed(() => [
+  { id: 'v2' as const, label: t('channelMonitorV2.admin.tabV2') },
+  { id: 'legacy' as const, label: t(isV1Mode.value ? 'channelMonitorV2.admin.tabV1Active' : 'channelMonitorV2.admin.tabV1History') }
+])
 const adminMonitorTab = ref<'v2' | 'legacy'>(isChannelMonitorV1Mode() ? 'legacy' : 'v2')
 const {
   providerLabel,
   providerBadgeClass,
-  checkModeLabel,
-  checkModeBadgeClass,
   formatLatency,
   formatAvailability,
 } = useChannelMonitorFormat()
@@ -218,7 +190,6 @@ const monitors = ref<ChannelMonitor[]>([])
 const loading = ref(false)
 const runningId = ref<number | null>(null)
 const searchQuery = ref('')
-const providerFilter = ref<Provider | ''>('')
 const enabledFilter = ref<'' | 'true' | 'false'>('')
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
 
@@ -259,7 +230,6 @@ async function reload() {
       page: pagination.page,
       page_size: pagination.page_size,
     }
-    if (providerFilter.value) params.provider = providerFilter.value
     if (enabledFilter.value === 'true') params.enabled = true
     if (enabledFilter.value === 'false') params.enabled = false
     if (searchQuery.value.trim()) params.search = searchQuery.value.trim()
@@ -314,7 +284,16 @@ function closeDialog() {
   editing.value = null
 }
 
+function hasProbeDetails(row: ChannelMonitor) {
+  if (row.endpoint?.trim() && row.api_key_masked?.trim() && !row.api_key_decrypt_failed &&
+      row.primary_model?.trim() && row.primary_model !== 'quota') return true
+  appStore.showError(t('siwc.monitorRequired'))
+  openEditDialog(row)
+  return false
+}
+
 async function toggleEnabled(row: ChannelMonitor) {
+  if (!row.enabled && !hasProbeDetails(row)) return
   const next = !row.enabled
   try {
     await adminAPI.channelMonitor.update(row.id, { enabled: next })
@@ -325,6 +304,7 @@ async function toggleEnabled(row: ChannelMonitor) {
 }
 
 async function handleRunNow(row: ChannelMonitor) {
+  if (!hasProbeDetails(row)) return
   if (!isV1Mode.value) {
     appStore.showError(t('admin.channelMonitor.runFailed'))
     return

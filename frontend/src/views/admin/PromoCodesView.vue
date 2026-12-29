@@ -1,38 +1,41 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button @click="showCreateDialog = true" class="btn btn-primary">
+        <Icon name="plus" size="sm" />
+        {{ t('admin.promo.createCode') }}
+      </button>
+    </template>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
           <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
+          <div class="relative w-full sm:w-[310px]">
+            <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               v-model="searchQuery"
               type="text"
               :placeholder="t('admin.promo.searchCodes')"
-              class="input"
+              class="input pl-10"
               @input="handleSearch"
             />
           </div>
           <Select
             v-model="filters.status"
             :options="filterStatusOptions"
-            class="w-36"
+            class="min-w-0 flex-1 sm:w-[148px] sm:flex-none"
             @change="loadCodes"
           />
 
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+
+          <div class="ml-auto flex shrink-0 items-center justify-end">
             <button
               @click="loadCodes"
               :disabled="loading"
-              class="btn btn-secondary"
+              class="btn btn-secondary !px-3"
               :title="t('common.refresh')"
             >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="showCreateDialog = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.promo.createCode') }}
+              <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
@@ -110,34 +113,18 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-1">
-              <button
-                @click="copyRegisterLink(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
-                :title="t('admin.promo.copyRegisterLink')"
-              >
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" class="btn-icon btn-ghost" :title="t('admin.promo.copyRegisterLink')" :aria-label="t('admin.promo.copyRegisterLink')" @click="copyRegisterLink(row)">
                 <Icon name="link" size="sm" />
               </button>
-              <button
-                @click="handleViewUsages(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.promo.viewUsages')"
-              >
-                <Icon name="eye" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300 px-2" @click="handleViewUsages(row)">
+                {{ t('admin.promo.viewUsages') }}
               </button>
-              <button
-                @click="handleEdit(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300 px-2" @click="handleEdit(row)">
+                {{ t('common.edit') }}
               </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 dark:text-primary-300 px-2 hover:text-red-700 dark:hover:text-red-400" @click="handleDelete(row)">
+                {{ t('common.delete') }}
               </button>
             </div>
           </template>
@@ -179,6 +166,7 @@
         <div>
           <label class="input-label">{{ t('admin.promo.bonusAmount') }}</label>
           <input
+            :aria-label="t('admin.promo.bonusAmount')"
             v-model.number="createForm.bonus_amount"
             type="number"
             step="0.01"
@@ -193,6 +181,7 @@
             <span class="ml-1 text-xs font-normal text-gray-400">({{ t('admin.promo.zeroUnlimited') }})</span>
           </label>
           <input
+            :aria-label="t('admin.promo.maxUses')"
             v-model.number="createForm.max_uses"
             type="number"
             min="0"
@@ -205,6 +194,7 @@
             <span class="ml-1 text-xs font-normal text-gray-400">({{ t('common.optional') }})</span>
           </label>
           <input
+            :aria-label="t('admin.promo.expiresAt')"
             v-model="createForm.expires_at_str"
             type="datetime-local"
             class="input"
@@ -254,6 +244,7 @@
         <div>
           <label class="input-label">{{ t('admin.promo.bonusAmount') }}</label>
           <input
+            :aria-label="t('admin.promo.bonusAmount')"
             v-model.number="editForm.bonus_amount"
             type="number"
             step="0.01"
@@ -268,6 +259,7 @@
             <span class="ml-1 text-xs font-normal text-gray-400">({{ t('admin.promo.zeroUnlimited') }})</span>
           </label>
           <input
+            :aria-label="t('admin.promo.maxUses')"
             v-model.number="editForm.max_uses"
             type="number"
             min="0"
@@ -284,6 +276,7 @@
             <span class="ml-1 text-xs font-normal text-gray-400">({{ t('common.optional') }})</span>
           </label>
           <input
+            :aria-label="t('admin.promo.expiresAt')"
             v-model="editForm.expires_at_str"
             type="datetime-local"
             class="input"

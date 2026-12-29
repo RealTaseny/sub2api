@@ -16,6 +16,10 @@
         {{ t('admin.users.platformQuota.subtitle', { email: user.email }) }}
       </p>
       <div v-if="loading" class="py-10 text-center text-gray-500">{{ t('common.loading') }}</div>
+      <div v-else-if="!quotas.length" class="text-sm text-red-600" role="alert">
+        {{ t('admin.users.platformQuota.loadFailed') }}
+        <button type="button" class="btn btn-secondary" @click="load">{{ t('common.refresh') }}</button>
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-sm">
           <thead>
@@ -106,7 +110,7 @@
         <button type="button" class="btn btn-secondary" @click="$emit('close')">
           {{ t('admin.users.platformQuota.cancel') }}
         </button>
-        <button type="button" class="btn btn-primary" :disabled="submitting || loading" @click="onSave">
+        <button type="button" class="btn btn-primary" :disabled="submitting || loading || !quotas.length" @click="onSave">
           {{ submitting ? t('admin.users.platformQuota.saving') : t('admin.users.platformQuota.save') }}
         </button>
       </div>
@@ -176,7 +180,7 @@ function normalize(items: PlatformQuotaItem[]): QuotaRow[] {
   const byPlatform = new Map<string, PlatformQuotaItem>()
   for (const it of items) byPlatform.set(it.platform, it)
   const platforms = platformQuotaPlatforms()
-  const rows = platforms.map((p) => {
+  return platforms.map((p) => {
     const it = byPlatform.get(p)
     if (!it) return emptyRow(p)
     return {
@@ -189,23 +193,6 @@ function normalize(items: PlatformQuotaItem[]): QuotaRow[] {
       monthly_usage_usd: it.monthly_usage_usd ?? 0,
     }
   })
-  // 稳健性护栏：保留响应中前端未收录（后端新加）的平台行。整体替换语义下丢弃
-  // 这些行，管理员不做任何修改直接保存也会软删其配额（限额 fail-open）。
-  // platform 在前端收录前以服务端返回值透传（服务端返回即其白名单成员）。
-  for (const it of items) {
-    // PUT /admin/users/:id/platform-quotas 是整体替换语义：列表缺平台 = 保存即静默删行。
-    if (platforms.includes(it.platform)) continue
-    rows.push({
-      platform: it.platform as PlatformQuotaPlatform,
-      daily_limit_usd: it.daily_limit_usd ?? null,
-      weekly_limit_usd: it.weekly_limit_usd ?? null,
-      monthly_limit_usd: it.monthly_limit_usd ?? null,
-      daily_usage_usd: it.daily_usage_usd ?? 0,
-      weekly_usage_usd: it.weekly_usage_usd ?? 0,
-      monthly_usage_usd: it.monthly_usage_usd ?? 0,
-    })
-  }
-  return rows
 }
 
 function formatUsage(n: number): string {
@@ -213,25 +200,33 @@ function formatUsage(n: number): string {
   return n.toFixed(2)
 }
 
+let quotaRequest = 0
 async function load() {
   if (!props.user) return
+  const userID = props.user.id
+  const request = ++quotaRequest
   loading.value = true
+  quotas.value = []
+  savedConfigured.value = new Set()
   try {
-    const data = await adminAPI.users.getPlatformQuotas(props.user.id)
+    const data = await adminAPI.users.getPlatformQuotas(userID)
+    if (request !== quotaRequest) return
     quotas.value = normalize(data.platform_quotas || [])
     savedConfigured.value = configuredPlatforms(data.platform_quotas || [])
   } catch {
-    appStore.showError(t('admin.users.platformQuota.loadFailed'))
-    quotas.value = platformQuotaPlatforms().map(emptyRow)
-    savedConfigured.value = new Set()
+    if (request === quotaRequest) appStore.showError(t('admin.users.platformQuota.loadFailed'))
   } finally {
-    loading.value = false
+    if (request === quotaRequest) loading.value = false
   }
 }
 
 watch(
-  () => props.show,
-  (s) => { if (s && props.user) load() },
+  () => props.show ? props.user?.id : null,
+  id => {
+    if (id != null) void load()
+    else quotaRequest++
+  },
+  { immediate: true }
 )
 
 function onClearAll() {
@@ -247,7 +242,7 @@ function onClearAll() {
 }
 
 async function onSave() {
-  if (!props.user) return
+  if (!props.user || !quotas.value.length || loading.value || submitting.value) return
   // 拒绝非法数值，避免 normalizeLimit 将其静默转换为 null（无限额）。
   const invalid: string[] = []
   for (const row of quotas.value) {

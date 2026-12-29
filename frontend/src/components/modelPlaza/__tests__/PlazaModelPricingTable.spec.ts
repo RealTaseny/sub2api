@@ -23,8 +23,8 @@ vi.mock('vue-i18n', async () => {
 
 function tokenModel(overrides: Partial<PlazaModel> = {}): PlazaModel {
   return {
-    name: 'claude-sonnet',
-    platform: 'anthropic',
+    name: 'gpt-5.5',
+    platform: 'openai',
     pricing: {
       billing_mode: 'token',
       input_price: 3e-6,
@@ -52,10 +52,6 @@ function mountTable(
   rateMultiplier: number,
   userRateMultiplier?: number | null,
   extraProps?: {
-    imageRateIndependent?: boolean
-    imageRateMultiplier?: number | null
-    videoRateIndependent?: boolean
-    videoRateMultiplier?: number | null
     peakWindow?: string
     peakRateMultiplier?: number | null
   }
@@ -107,49 +103,6 @@ describe('PlazaModelPricingTable', () => {
     }
   })
 
-  it.each([
-    { enabled: true, multiplier: 1, userRate: 0.05, expected: 1 },
-    { enabled: true, multiplier: 0.5, userRate: null, expected: 0.5 },
-    { enabled: true, multiplier: 0, userRate: 0.05, expected: 0 },
-    { enabled: true, multiplier: -1, userRate: null, expected: 0 },
-    { enabled: false, multiplier: 1, userRate: 0.05, expected: 0.05 },
-    { enabled: false, multiplier: 1, userRate: null, expected: 0.15 }
-  ])('uses the video billing multiplier $expected when independent=$enabled', (tc) => {
-    const model = tokenModel({ name: 'video-test', official_pricing: null })
-    model.pricing!.billing_mode = 'video'
-    model.pricing!.per_request_price = 2
-    const wrapper = mountTable([model], 0.15, tc.userRate, {
-      imageRateIndependent: true,
-      imageRateMultiplier: 9,
-      videoRateIndependent: tc.enabled,
-      videoRateMultiplier: tc.multiplier
-    })
-    try {
-      expect(wrapper.text()).toContain(`$${(2 * tc.expected).toFixed(2)}`)
-      const rateCell = wrapper.findAll('tbody tr td').at(-1)!
-      if (tc.enabled) expect(rateCell.text()).toBe(`${tc.expected}x`)
-      else expect(rateCell.text()).toContain(`${tc.expected}x`)
-    } finally {
-      wrapper.unmount()
-    }
-  })
-
-  it('applies video independent rates to resolution tiers', () => {
-    const model = tokenModel({ name: 'video-tier-test', official_pricing: null })
-    model.pricing!.billing_mode = 'video'
-    model.pricing!.intervals = [{
-      min_tokens: 0, max_tokens: null, tier_label: '720p',
-      input_price: null, output_price: null, cache_write_price: null,
-      cache_read_price: null, per_request_price: 2
-    }]
-    const wrapper = mountTable([model], 0.15, 0.05, {
-      videoRateIndependent: true, videoRateMultiplier: 0.5
-    })
-    expect(wrapper.text()).toContain('720p')
-    expect(wrapper.text()).toContain('$1.00')
-    wrapper.unmount()
-  })
-
   it('倍率为 1 时展示渠道单价原值($/1M),价格保底 2 位小数', () => {
     const wrapper = mountTable([tokenModel()], 1)
     const text = wrapper.text()
@@ -173,8 +126,8 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('modelPlaza.table.reasoningMultiplierBadge')
   })
 
-  it('does not show automatic reasoning charges for an unconfigured Fable model', () => {
-    const wrapper = mountTable([tokenModel({ name: 'claude-fable-5-1' })], 1)
+  it('does not show automatic reasoning charges for an unconfigured model', () => {
+    const wrapper = mountTable([tokenModel({ name: 'gpt-5.4' })], 1)
     expect(wrapper.find('[data-reasoning-effort]').exists()).toBe(false)
   })
 
@@ -247,12 +200,12 @@ describe('PlazaModelPricingTable', () => {
     expect(names).toEqual(['gpt-5.6-sol', 'gpt-5.5'])
   })
 
-  it('按图片/按次计费的模型沉到末尾,不与 token 模型按官方价混排', () => {
+  it('按次计费的模型沉到末尾,不与 token 模型按官方价混排', () => {
     // 官方输出价 $10,介于下面两个 token 模型之间,但因计费模式不同应排最后
-    const image = tokenModel({
-      name: 'gpt-image-2',
+    const perRequest = tokenModel({
+      name: 'custom-priced-model',
       pricing: {
-        billing_mode: 'image',
+        billing_mode: 'per_request',
         input_price: null,
         output_price: null,
         cache_write_price: null,
@@ -291,12 +244,12 @@ describe('PlazaModelPricingTable', () => {
       }
     })
 
-    const wrapper = mountTable([pricier, image, cheaper], 1)
+    const wrapper = mountTable([pricier, perRequest, cheaper], 1)
     const names = wrapper.findAll('tbody tr').map((tr) => tr.find('td').text())
     expect(names[0]).toBe('gpt-5.6-terra')
     expect(names[1]).toBe('gpt-5.6-luna')
     // 首列含「按图片计费」徽章文本,只断言模型名
-    expect(names[2]).toContain('gpt-image-2')
+    expect(names[2]).toContain('custom-priced-model')
   })
 
   it('两级表头:实付区与官方区各拆输入/输出/缓存列', () => {
@@ -449,140 +402,6 @@ describe('PlazaModelPricingTable', () => {
     expect(cells[3].text()).toContain('$4.00')
   })
 
-  it('生图独立倍率开启时,按图价格 × 独立倍率,不乘分组倍率;倍率列展示独立倍率', () => {
-    const model = tokenModel({
-      name: 'gpt-image-2',
-      pricing: {
-        billing_mode: 'image',
-        input_price: null,
-        output_price: null,
-        cache_write_price: null,
-        cache_read_price: null,
-        image_input_price: null,
-        image_output_price: null,
-        per_request_price: null,
-        intervals: [
-          {
-            min_tokens: 0,
-            max_tokens: null,
-            tier_label: '1K',
-            input_price: null,
-            output_price: null,
-            cache_write_price: null,
-            cache_read_price: null,
-            per_request_price: 0.02
-          }
-        ]
-      },
-      official_pricing: null
-    })
-    const wrapper = mountTable([model], 0.1, null, {
-      imageRateIndependent: true,
-      imageRateMultiplier: 1
-    })
-    const text = wrapper.text()
-    // 0.02 × 1(独立倍率),而非 0.02 × 0.1
-    expect(text).toContain('$0.02')
-    expect(text).not.toContain('$0.002')
-    // 倍率列展示独立倍率 1x,而非分组倍率 0.1x
-    const rateCell = wrapper.findAll('tbody tr td').at(-1)!
-    expect(rateCell.text()).toBe('1x')
-  })
-
-  it('生图独立倍率关闭时,按图价格仍乘分组/专属生效倍率', () => {
-    const model = tokenModel({
-      name: 'gpt-image-2',
-      pricing: {
-        billing_mode: 'image',
-        input_price: null,
-        output_price: null,
-        cache_write_price: null,
-        cache_read_price: null,
-        image_input_price: null,
-        image_output_price: null,
-        per_request_price: 0.2,
-        intervals: []
-      },
-      official_pricing: null
-    })
-    const wrapper = mountTable([model], 0.1, null, { imageRateIndependent: false })
-    const text = wrapper.text()
-    expect(text).toContain('$0.02')
-    const rateCell = wrapper.findAll('tbody tr td').at(-1)!
-    expect(rateCell.text()).toBe('0.1x')
-  })
-
-  it('按图模型主行展示阶梯芯片,不把 image_output_price(每 token)当按次价', () => {
-    const model = tokenModel({
-      name: 'gpt-image-2',
-      pricing: {
-        billing_mode: 'image',
-        input_price: null,
-        output_price: null,
-        cache_write_price: null,
-        cache_read_price: null,
-        image_input_price: null,
-        // 每 token 图片输出价:不应被当作按次单价展示
-        image_output_price: 3e-5,
-        per_request_price: null,
-        intervals: [
-          {
-            min_tokens: 0,
-            max_tokens: null,
-            tier_label: '1K',
-            input_price: null,
-            output_price: null,
-            cache_write_price: null,
-            cache_read_price: null,
-            per_request_price: 0.01
-          },
-          {
-            min_tokens: 0,
-            max_tokens: null,
-            tier_label: '2K',
-            input_price: null,
-            output_price: null,
-            cache_write_price: null,
-            cache_read_price: null,
-            per_request_price: 0.02
-          }
-        ]
-      },
-      official_pricing: null
-    })
-    const wrapper = mountTable([model], 0.1)
-    const text = wrapper.text()
-    expect(text).toContain('modelPlaza.table.perImage')
-    // 芯片:1K $0.001 / 2K $0.002,单位后缀内嵌(按图 → / 张)
-    expect(text).toContain('1K')
-    expect(text).toContain('$0.001')
-    expect(text).toContain('2K')
-    expect(text).toContain('$0.002')
-    expect(text).toContain('modelPlaza.table.perUnitImage')
-    // 旧 bug:image_output_price × 0.1 = 0.000003 被当按次价
-    expect(text).not.toContain('$0.000003')
-  })
-
-  it('Composite 分组中相同模型名按具体平台分别展示徽章', () => {
-    const anthropic = tokenModel({ name: 'shared-model', platform: 'anthropic' })
-    const openai = tokenModel({ name: 'shared-model', platform: 'openai' })
-    const wrapper = mount(PlazaModelPricingTable, {
-      props: {
-        models: [anthropic, openai],
-        platform: 'composite',
-        rateMultiplier: 1
-      }
-    })
-
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(2)
-    expect(rows.map((row) => row.find('td').text())).toEqual([
-      'shared-modelAnthropic',
-      'shared-modelOpenAI'
-    ])
-    expect(wrapper.text()).toContain('Anthropic')
-    expect(wrapper.text()).toContain('OpenAI')
-  })
 })
 
 describe('PlazaModelPricingTable 长上下文阶梯', () => {
@@ -716,8 +535,8 @@ describe('PlazaModelPricingTable 长上下文阶梯', () => {
 describe('PlazaModelPricingTable 分时计价', () => {
   function timePricedModel() {
     return tokenModel({
-      name: 'deepseek-chat',
-      platform: 'deepseek',
+      name: 'gpt-5.5',
+      platform: 'openai',
       time_pricing: {
         timezone: 'Asia/Shanghai',
         periods: [
@@ -735,13 +554,13 @@ describe('PlazaModelPricingTable 分时计价', () => {
 
     // 标准行:输入 3 × 0.8
     const baseCells = trs[0].findAll('td')
-    expect(baseCells[0].text()).toBe('deepseek-chat')
+    expect(baseCells[0].text()).toBe('gpt-5.5')
     expect(baseCells[1].text()).toContain('$2.40')
     expect(baseCells[7].text()).toContain('0.8x')
 
     // 夜间时段行:输入 3 × 0.8 × 0.5,倍率 0.4x,标注时段不含时区
     const nightCells = trs[1].findAll('td')
-    expect(nightCells[0].text()).toContain('deepseek-chat')
+    expect(nightCells[0].text()).toContain('gpt-5.5')
     expect(nightCells[0].text()).toContain('00:30–08:30')
     expect(nightCells[0].text()).not.toContain('Asia/Shanghai')
     // 时区只放在 tooltip 里(i18n mock 不做插值,这里只断言挂了说明)

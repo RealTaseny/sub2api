@@ -79,39 +79,11 @@ export default {
   "unknownPermission": "Unknown permission ({id})",
   "permissions": {
     "accounts_didentity_dread": {
-      "label": "Read account email, plan, and creation time (no tokens)",
-      "category": "Accounts"
-    },
-    "accounts_dusage_dread": {
-      "label": "Read and refresh authorized account quota and snapshots",
+      "label": "Read account email and creation time (no tokens)",
       "category": "Accounts"
     },
     "accounts_dstats_dread": {
       "label": "Read account usage and cost statistics",
-      "category": "Accounts"
-    },
-    "openai_dquota_dread": {
-      "label": "Read OpenAI upstream quota and remaining resets",
-      "category": "OpenAI"
-    },
-    "openai_dquota_dreset": {
-      "label": "Use an OpenAI reset to restore quota",
-      "category": "OpenAI"
-    },
-    "claude_dresets_dread": {
-      "label": "Read remaining Claude resets (never uses one)",
-      "category": "Claude"
-    },
-    "openai_dreferrals_dread": {
-      "label": "Read OpenAI referral eligibility and remaining invitations",
-      "category": "OpenAI"
-    },
-    "openai_dreferrals_dinvite": {
-      "label": "Send OpenAI invitation emails",
-      "category": "OpenAI"
-    },
-    "accounts_doptions_dwrite": {
-      "label": "Write OpenAI OAuth identity and connection options",
       "category": "Accounts"
     },
     "accounts_drate_dwrite": {
@@ -126,24 +98,16 @@ export default {
       "label": "Read selected group capacity (entire group, regardless of account type)",
       "category": "Groups"
     },
-    "openai_dtokens_drefresh": {
-      "label": "Refresh caller-provided OpenAI tokens (returns tokens; selected proxy allowed)",
-      "category": "OAuth"
-    },
     "accounts_dread": {
       "label": "Read accounts (redacted)",
       "category": "Accounts"
     },
-    "accounts_dcreate": {
-      "label": "Create accounts",
+    "accounts_dusage_dread": {
+      "label": "Read usage snapshots for permitted accounts",
       "category": "Accounts"
     },
     "accounts_dupdate": {
       "label": "Edit account names and notes",
-      "category": "Accounts"
-    },
-    "accounts_dcredentials": {
-      "label": "Write credentials (no read access)",
       "category": "Accounts"
     },
     "accounts_dmodels_dwrite": {
@@ -151,7 +115,7 @@ export default {
       "category": "Accounts"
     },
     "accounts_dnetwork": {
-      "label": "Change endpoints, proxies, and connection options",
+      "label": "Change account proxies",
       "category": "Accounts"
     },
     "accounts_dstatus": {

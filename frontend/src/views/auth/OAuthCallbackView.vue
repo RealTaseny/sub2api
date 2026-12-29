@@ -1,28 +1,28 @@
 <template>
-  <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
-    <div class="mx-auto max-w-2xl">
-      <div v-if="isProcessing" class="card p-6 text-center">
-        <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"></div>
-        <h1 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
+  <AuthLayout>
+    <div>
+      <div v-if="isProcessing" role="status">
+        <h1 class="auth-title">
           {{ t('auth.oauth.callbackTitle') }}
         </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        <p class="auth-caption">
           {{ t('auth.oauth.callbackHint') }}
         </p>
+        <div class="auth-progress mt-8"></div>
       </div>
 
-      <div v-else-if="needsRegistrationCompletion" class="card p-6">
-        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+      <div v-else-if="needsRegistrationCompletion">
+        <h1 class="auth-title">
           {{ t('auth.oidc.callbackTitle', { providerName }) }}
         </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        <p class="auth-caption">
           {{ registrationHint }}
         </p>
 
-        <div class="mt-6 space-y-4">
+        <div class="mt-8 space-y-5">
           <div>
-            <label class="input-label">{{ t('auth.emailLabel') }}</label>
-            <input
+            <label for="oauth-email" class="input-label">{{ t('auth.emailLabel') }}</label>
+            <input id="oauth-email"
               class="input w-full"
               type="email"
               :value="registrationEmail"
@@ -31,8 +31,8 @@
             />
           </div>
           <div>
-            <label class="input-label">{{ t('auth.passwordLabel') }}</label>
-            <input
+            <label for="oauth-password" class="input-label">{{ t('auth.passwordLabel') }}</label>
+            <input id="oauth-password"
               v-model="password"
               type="password"
               class="input w-full"
@@ -43,8 +43,8 @@
             />
           </div>
           <div>
-            <label class="input-label">{{ t('auth.confirmPassword') }}</label>
-            <input
+            <label for="oauth-confirm-password" class="input-label">{{ t('auth.confirmPassword') }}</label>
+            <input id="oauth-confirm-password"
               v-model="confirmPassword"
               type="password"
               class="input w-full"
@@ -55,8 +55,8 @@
             />
           </div>
           <div v-if="invitationRequired">
-            <label class="input-label">{{ t('auth.invitationCodeLabel') }}</label>
-            <input
+            <label for="oauth-invite" class="input-label">{{ t('auth.invitationCodeLabel') }}</label>
+            <input id="oauth-invite"
               v-model="invitationCode"
               type="text"
               class="input w-full"
@@ -69,7 +69,7 @@
             {{ registrationError }}
           </p>
           <button
-            class="btn btn-primary w-full"
+            class="btn btn-primary auth-submit"
             type="button"
             :disabled="isSubmitting || !canSubmitRegistration"
             @click="handleSubmitRegistration"
@@ -79,43 +79,46 @@
         </div>
       </div>
 
-      <div v-else-if="invalidCallback" class="card p-6 text-center">
-        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+      <div v-else-if="invalidCallback">
+        <div class="mb-6 flex h-[50px] w-[50px] items-center justify-center rounded-[14px] bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
+          <Icon name="exclamationCircle" size="lg" />
+        </div>
+        <h1 class="auth-title">
           {{ t('auth.oauth.invalidCallbackTitle') }}
         </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ t('auth.oauth.invalidCallbackHint') }}
+        <p class="auth-caption">
+          {{ callbackMessage || t('auth.oauth.invalidCallbackHint') }}
         </p>
-        <button class="btn btn-primary mt-6" type="button" @click="router.replace('/login')">
-          {{ t('auth.backToLogin') }}
+        <button class="btn btn-primary auth-submit mt-7" type="button" @click="router.replace('/login')">
+          {{ t('auth.backToLogin') }} <Icon name="arrowRight" size="sm" />
         </button>
       </div>
 
-      <div v-else class="card p-6">
-        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+      <div v-else>
+        <h1 class="auth-title">
           {{ t('auth.oauth.callbackTitle') }}
         </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        <p class="auth-caption">
           {{ t('auth.oauth.callbackHint') }}
         </p>
 
-        <div class="mt-6 space-y-4">
+        <div class="mt-8 space-y-5">
           <div>
-            <label class="input-label">{{ t('auth.oauth.code') }}</label>
-            <div class="flex gap-2">
-              <input class="input flex-1 font-mono text-sm" :value="code" readonly />
-              <button class="btn btn-secondary" type="button" :disabled="!code" @click="copy(code)">
+            <label for="oauth-code" class="input-label">{{ t('auth.oauth.code') }}</label>
+            <div class="flex gap-3">
+              <input id="oauth-code" class="input min-w-0 flex-1 font-mono text-sm" :value="code" readonly />
+              <button class="btn btn-secondary min-w-[78px]" type="button" :disabled="!code" @click="copy(code)">
                 {{ t('common.copy') }}
               </button>
             </div>
           </div>
 
           <div>
-            <label class="input-label">{{ t('auth.oauth.state') }}</label>
-            <div class="flex gap-2">
-              <input class="input flex-1 font-mono text-sm" :value="state" readonly />
+            <label for="oauth-state" class="input-label">{{ t('auth.oauth.state') }}</label>
+            <div class="flex gap-3">
+              <input id="oauth-state" class="input min-w-0 flex-1 font-mono text-sm" :value="state" readonly />
               <button
-                class="btn btn-secondary"
+                class="btn btn-secondary min-w-[78px]"
                 type="button"
                 :disabled="!state"
                 @click="copy(state)"
@@ -126,11 +129,11 @@
           </div>
 
           <div>
-            <label class="input-label">{{ t('auth.oauth.fullUrl') }}</label>
-            <div class="flex gap-2">
-              <input class="input flex-1 font-mono text-xs" :value="fullUrl" readonly />
+            <label for="oauth-full-url" class="input-label">{{ t('auth.oauth.fullUrl') }}</label>
+            <div class="flex gap-3">
+              <input id="oauth-full-url" class="input min-w-0 flex-1 font-mono text-xs" :value="fullUrl" readonly />
               <button
-                class="btn btn-secondary"
+                class="btn btn-secondary min-w-[78px]"
                 type="button"
                 :disabled="!fullUrl"
                 @click="copy(fullUrl)"
@@ -142,13 +145,16 @@
         </div>
       </div>
     </div>
-  </div>
+  </AuthLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { authorizationErrorKey } from './pendingAuthorization'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore, useAuthStore } from '@/stores'
 import { apiClient } from '@/api/client'
@@ -182,6 +188,7 @@ const registrationError = ref('')
 const pendingProvider = ref<'github' | 'google'>('github')
 const redirectTo = ref('/dashboard')
 const invalidCallback = ref(false)
+const callbackMessage = ref('')
 const EMAIL_OAUTH_PENDING_PROVIDER_KEY = 'email_oauth_pending_provider'
 
 type EmailOAuthPendingCompletion = Partial<OAuthTokenResponse> & {
@@ -310,11 +317,11 @@ async function resumePendingEmailOAuth() {
       return
     }
 
-    appStore.showError(completion.error || t('auth.loginFailed'))
+    callbackMessage.value = completion.error || t('auth.oauth.invalidCallbackHint')
+    invalidCallback.value = true
   } catch (e: unknown) {
-    const err = e as { message?: string; response?: { data?: { message?: string } } }
-    const message = err.response?.data?.message || err.message || t('auth.loginFailed')
-    appStore.showError(message)
+    const key = authorizationErrorKey(e)
+    callbackMessage.value = key ? t(key) : t('auth.oauth.invalidCallbackHint')
     invalidCallback.value = true
   } finally {
     if (!needsRegistrationCompletion.value) {

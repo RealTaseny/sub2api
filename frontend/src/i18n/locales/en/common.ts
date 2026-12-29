@@ -115,7 +115,6 @@ export default {
       }
     }
   },
-
   adminCompliance: {
     title: 'Deployment and Operation Compliance Acknowledgment',
     blockingNotice: 'Deployment and operation compliance acknowledgment is required before continuing to use the console.',
@@ -132,7 +131,6 @@ export default {
     accepted: 'Compliance acknowledgment recorded',
     acceptFailed: 'Failed to submit acknowledgment'
   },
-
   legal: {
     loadFailed: 'Failed to load document',
     retryLater: 'Refresh the page and try again later.',
@@ -160,13 +158,10 @@ export default {
       registerRequiredWarning: 'Please read and accept the latest terms before registering.'
     }
   },
-
-  // Navigation
   nav: {
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
-    batchImage: 'Batch Images',
     usage: 'Usage',
     redeem: 'Redeem',
     affiliate: 'Affiliate Rebates',
@@ -213,10 +208,8 @@ export default {
     securityAudit: 'Security Audit',
     contentModeration: 'Content Moderation',
     promptAudit: 'Prompt Audit',
-    auditLogs: 'Audit Logs',
+    auditLogs: 'Audit Logs'
   },
-
-  // Auth
   auth: {
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
@@ -447,15 +440,11 @@ export default {
     requestNewResetLink: 'Request New Reset Link',
     invalidOrExpiredToken: 'The password reset link is invalid or has expired. Please request a new one.'
   },
-
-  // Step-up (sudo) 2FA prompt
   stepUp: {
     title: 'Two-Factor Verification Required',
     hint: 'Enter the 6-digit code from your authenticator app to continue this sensitive operation.',
     verifyFailed: 'Verification failed, please try again',
     notEnabled: 'This operation requires two-factor authentication. Please enable TOTP in your profile first.',
     adminApiKeyForbidden: 'Admin API keys cannot perform this operation. Use a two-factor verified admin session.'
-  },
-
-  // Dashboard
+  }
 }

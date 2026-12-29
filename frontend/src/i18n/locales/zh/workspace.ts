@@ -1,0 +1,20 @@
+export default {
+  admin: '管理后台',
+  workspace: '工作台',
+  access: '接入管理',
+  business: '运营管理',
+  system: '系统',
+  billing: '费用与订阅',
+  search: '快速查找',
+  placeholder: '搜索页面或操作',
+  favorites: '常用页面',
+  results: '搜索结果',
+  commands: '快捷操作',
+  noResults: '没有匹配的页面或操作',
+  move: '选择',
+  go: '打开',
+  skip: '跳到主要内容',
+  closeMenu: '关闭导航',
+  navigation: '主导航',
+  guide: '重新播放引导'
+}

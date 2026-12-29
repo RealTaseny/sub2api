@@ -5,31 +5,6 @@
     width="wide"
     @close="$emit('close')"
   >
-    <!-- provider tabs -->
-    <div class="mb-4 border-b border-gray-200 dark:border-dark-700">
-      <div role="tablist" class="flex flex-wrap gap-1">
-        <button
-          v-for="tab in providerTabs"
-          :key="tab.value"
-          type="button"
-          role="tab"
-          :aria-selected="activeProvider === tab.value"
-          class="px-4 py-2 text-sm font-medium transition-colors"
-          :class="tabClass(tab.value)"
-          @click="activeProvider = tab.value"
-        >
-          {{ tab.label }}
-          <span
-            v-if="countByProvider[tab.value] > 0"
-            class="ml-1.5 rounded-full bg-gray-100 px-2 py-0.5 text-xs dark:bg-dark-700"
-          >
-            {{ countByProvider[tab.value] }}
-          </span>
-        </button>
-      </div>
-    </div>
-
-    <!-- active provider list -->
     <div v-if="!editing" class="space-y-2">
       <div class="flex justify-end">
         <button class="btn btn-primary btn-sm" @click="openCreateForm">
@@ -43,14 +18,14 @@
       </div>
 
       <div
-        v-else-if="templatesForActiveProvider.length === 0"
+        v-else-if="openAITemplates.length === 0"
         class="py-8 text-center text-sm text-gray-400"
       >
         {{ t('admin.channelMonitor.template.emptyState') }}
       </div>
 
       <div
-        v-for="tpl in templatesForActiveProvider"
+        v-for="tpl in openAITemplates"
         v-else
         :key="tpl.id"
         class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800"
@@ -66,7 +41,6 @@
                 {{ modeLabel(tpl.body_override_mode) }}
               </span>
               <span
-                v-if="tpl.provider === PROVIDER_OPENAI"
                 class="inline-flex items-center rounded-md px-1.5 py-0.5 text-xs"
                 :class="apiModeBadgeClass(tpl.api_mode)"
               >
@@ -125,26 +99,7 @@
         />
       </div>
 
-      <div v-if="editing === 'new'">
-        <label class="input-label">
-          {{ t('admin.channelMonitor.form.provider') }}
-          <span class="text-red-500">*</span>
-        </label>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <button
-            v-for="opt in providerTabs"
-            :key="opt.value"
-            type="button"
-            class="rounded-lg border-2 px-3 py-2 text-sm font-medium transition-colors"
-            :class="providerPickerClass(opt.value, form.provider === opt.value)"
-            @click="form.provider = opt.value"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-      </div>
-
-      <div v-if="form.provider === PROVIDER_OPENAI" class="rounded-lg border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-500/20 dark:bg-blue-500/10">
+      <div class="rounded-lg border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-500/20 dark:bg-blue-500/10">
         <label class="input-label">{{ t('admin.channelMonitor.form.apiMode') }}</label>
         <div class="grid gap-3 sm:grid-cols-2">
           <button
@@ -174,7 +129,6 @@
       </div>
 
       <MonitorAdvancedRequestConfig
-        :provider="form.provider"
         :api-mode="form.api_mode"
         :extra-headers="form.extra_headers"
         :body-override-mode="form.body_override_mode"
@@ -243,20 +197,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import MonitorAdvancedRequestConfig from '@/components/admin/monitor/MonitorAdvancedRequestConfig.vue'
 import MonitorTemplateApplyPickerDialog from '@/components/admin/monitor/MonitorTemplateApplyPickerDialog.vue'
-import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import {
-  PROVIDER_ANTHROPIC,
   PROVIDER_OPENAI,
-  PROVIDER_GEMINI,
-  PROVIDER_GROK,
-  PROVIDER_ANTIGRAVITY,
-  PROVIDER_KIMI,
-  PROVIDER_ZHIPU,
-  PROVIDER_DEEPSEEK,
-  PROVIDER_MINIMAX,
-  PROVIDER_OPENCODE_GO,
-  PROVIDER_OLLAMA_CLOUD,
-  PROVIDERS,
   API_MODE_CHAT_COMPLETIONS,
   API_MODE_RESPONSES,
 } from '@/constants/channelMonitor'
@@ -270,37 +212,14 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const { providerPickerClass } = useChannelMonitorFormat()
-
-const providerTabs = computed<{ value: Provider; label: string }[]>(() => [
-  { value: PROVIDER_ANTHROPIC, label: t('monitorCommon.providers.anthropic') },
-  { value: PROVIDER_OPENAI, label: t('monitorCommon.providers.openai') },
-  { value: PROVIDER_GEMINI, label: t('monitorCommon.providers.gemini') },
-  { value: PROVIDER_GROK, label: t('monitorCommon.providers.grok') },
-  { value: PROVIDER_ANTIGRAVITY, label: t('monitorCommon.providers.antigravity') },
-  { value: PROVIDER_KIMI, label: t('monitorCommon.providers.kimi') },
-  { value: PROVIDER_ZHIPU, label: t('monitorCommon.providers.zhipu') },
-  { value: PROVIDER_DEEPSEEK, label: t('monitorCommon.providers.deepseek') },
-  { value: PROVIDER_MINIMAX, label: t('monitorCommon.providers.minimax') },
-  { value: PROVIDER_OPENCODE_GO, label: t('monitorCommon.providers.opencode_go') },
-  { value: PROVIDER_OLLAMA_CLOUD, label: t('monitorCommon.providers.ollama_cloud') },
-])
-
-const activeProvider = ref<Provider>(PROVIDER_ANTHROPIC)
 const templates = ref<ChannelMonitorTemplate[]>([])
 const loading = ref(false)
 let listRequestId = 0
 onBeforeUnmount(() => { listRequestId++ })
 
-const templatesForActiveProvider = computed(() =>
-  templates.value.filter((t) => t.provider === activeProvider.value),
+const openAITemplates = computed(() =>
+  templates.value.filter((t) => t.provider === PROVIDER_OPENAI),
 )
-
-const countByProvider = computed<Record<Provider, number>>(() => {
-  const out = Object.fromEntries(PROVIDERS.map((p) => [p, 0])) as Record<Provider, number>
-  for (const t of templates.value) out[t.provider]++
-  return out
-})
 
 // --- form state ---
 interface TemplateForm {
@@ -316,7 +235,7 @@ interface TemplateForm {
 
 const editing = ref<null | 'new' | number>(null) // null = list view; 'new' = create; <id> = edit
 const submitting = ref(false)
-const form = reactive<TemplateForm>(emptyForm(PROVIDER_ANTHROPIC))
+const form = reactive<TemplateForm>(emptyForm(PROVIDER_OPENAI))
 
 function emptyForm(provider: Provider): TemplateForm {
   return {
@@ -343,7 +262,7 @@ function loadForm(tpl: ChannelMonitorTemplate) {
 }
 
 function openCreateForm() {
-  Object.assign(form, emptyForm(activeProvider.value))
+  Object.assign(form, emptyForm(PROVIDER_OPENAI))
   editing.value = 'new'
 }
 
@@ -399,7 +318,7 @@ async function handleSubmit() {
       await adminAPI.channelMonitorTemplate.create({
         name: form.name.trim(),
         provider: form.provider,
-        api_mode: form.provider === PROVIDER_OPENAI ? form.api_mode : API_MODE_CHAT_COMPLETIONS,
+        api_mode: form.api_mode,
         description: form.description.trim(),
         extra_headers: form.extra_headers,
         body_override_mode: form.body_override_mode,
@@ -409,7 +328,7 @@ async function handleSubmit() {
     } else if (typeof editing.value === 'number') {
       await adminAPI.channelMonitorTemplate.update(editing.value, {
         name: form.name.trim(),
-        api_mode: form.provider === PROVIDER_OPENAI ? form.api_mode : API_MODE_CHAT_COMPLETIONS,
+        api_mode: form.api_mode,
         description: form.description.trim(),
         extra_headers: form.extra_headers,
         body_override_mode: form.body_override_mode,
@@ -479,12 +398,6 @@ async function doDelete() {
 }
 
 // --- misc ---
-function tabClass(value: Provider): string {
-  return activeProvider.value === value
-    ? 'border-b-2 border-primary-500 text-primary-600 dark:text-primary-400'
-    : 'border-b-2 border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-}
-
 function modeBadgeClass(mode: BodyOverrideMode): string {
   switch (mode) {
     case 'merge':
@@ -512,12 +425,6 @@ const apiModeOptions = computed<{ value: APIMode; label: string; hint: string }[
     hint: t('admin.channelMonitor.form.apiModeResponsesHint'),
   },
 ])
-
-watch(() => form.provider, (provider) => {
-  if (provider !== PROVIDER_OPENAI) {
-    form.api_mode = API_MODE_CHAT_COMPLETIONS
-  }
-})
 
 function normalizeAPIMode(mode: APIMode | undefined | null): APIMode {
   return mode === API_MODE_RESPONSES ? API_MODE_RESPONSES : API_MODE_CHAT_COMPLETIONS

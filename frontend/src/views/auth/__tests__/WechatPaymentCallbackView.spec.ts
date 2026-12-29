@@ -19,6 +19,10 @@ const { replaceMock, routeState, locationState, showErrorMock } = vi.hoisted(() 
   showErrorMock: vi.fn(),
 }))
 
+vi.mock('@/components/public/PublicHeader.vue', () => ({
+  default: { template: '<div />' },
+}))
+
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
   useRouter: () => ({

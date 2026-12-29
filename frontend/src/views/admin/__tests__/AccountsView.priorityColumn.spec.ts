@@ -13,7 +13,6 @@ vi.mock('@/api/admin', () => ({
       list: listAccounts,
       listWithEtag: vi.fn(),
       getBatchTodayStats: vi.fn().mockResolvedValue({ stats: {} }),
-      getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: true, interval_minutes: 30 }),
       delete: vi.fn(),
       batchClearError: vi.fn(),
       batchRefresh: vi.fn(),
@@ -73,19 +72,15 @@ function mountView() {
         AccountTestModal: true,
         AccountStatsModal: true,
         ScheduledTestsPanel: true,
-        SyncFromCrsModal: true,
         TempUnschedStatusModal: true,
         ErrorPassthroughRulesModal: true,
-        TLSFingerprintProfilesModal: true,
         CreateAccountModal: true,
         EditAccountModal: true,
         BulkEditAccountModal: true,
-        PlatformTypeBadge: true,
         AccountCapacityCell: true,
         AccountStatusIndicator: true,
         AccountTodayStatsCell: true,
         AccountGroupsCell: true,
-        AccountUsageCell: true,
         HelpTooltip: true,
         Icon: true,
         Teleport: true
@@ -106,7 +101,8 @@ describe('admin AccountsView priority column preferences', () => {
     })
   })
 
-  it('shows priority as a sortable column for fresh preferences', async () => {
+  it('shows priority as a sortable column when enabled', async () => {
+    localStorage.setItem('siwc-account-hidden-columns', '[]')
     const wrapper = mountView()
     await flushPromises()
 
@@ -124,29 +120,23 @@ describe('admin AccountsView priority column preferences', () => {
   })
 
   it('preserves an existing preference that explicitly hides priority', async () => {
-    localStorage.setItem('account-hidden-columns', JSON.stringify(['priority', 'today_stats']))
-    localStorage.setItem('account-hidden-columns-version', 'scheduler-score-hidden-by-default')
+    localStorage.setItem('siwc-account-hidden-columns', JSON.stringify(['priority', 'today_stats']))
 
     const wrapper = mountView()
     await flushPromises()
 
     expect(wrapper.find('[data-column="priority"]').exists()).toBe(false)
-    expect(JSON.parse(localStorage.getItem('account-hidden-columns') || '[]')).toEqual([
+    expect(JSON.parse(localStorage.getItem('siwc-account-hidden-columns') || '[]')).toEqual([
       'priority',
       'today_stats'
     ])
   })
 
-  it('keeps priority visible while migrating older saved preferences', async () => {
-    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats']))
-
+  it('shows authorization and fingerprint status in the default columns', async () => {
     const wrapper = mountView()
     await flushPromises()
-
-    expect(wrapper.get('[data-column="priority"]').text()).toBe('sortable')
-    expect(JSON.parse(localStorage.getItem('account-hidden-columns') || '[]')).toEqual(
-      expect.arrayContaining(['today_stats', 'scheduler_score'])
-    )
-    expect(JSON.parse(localStorage.getItem('account-hidden-columns') || '[]')).not.toContain('priority')
+    expect(wrapper.find('[data-column="priority"]').exists()).toBe(false)
+    expect(wrapper.find('[data-column="platform_type"]').exists()).toBe(true)
+    expect(wrapper.find('[data-column="fingerprint"]').exists()).toBe(true)
   })
 })

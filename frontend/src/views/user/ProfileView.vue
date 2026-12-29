@@ -1,11 +1,9 @@
 <template>
-  <AppLayout>
-    <div
-      data-testid="profile-shell"
-      class="mx-auto max-w-[950px] space-y-6"
-    >
+  <AppLayout show-mobile-description>
+    <div data-testid="profile-shell" class="min-w-0 space-y-5">
       <ProfileInfoCard
         :user="user"
+        :show-details="section === 'basics'"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
         :oidc-enabled="oidcOAuthEnabled"
@@ -13,12 +11,25 @@
         :wechat-enabled="wechatOAuthEnabled"
         :wechat-open-enabled="wechatOAuthOpenEnabled"
         :wechat-mp-enabled="wechatOAuthMPEnabled"
-      />
-
-      <div
-        v-if="contactInfo"
-        class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
       >
+        <template #navigation>
+          <div class="tabs max-sm:gap-x-4 max-[378px]:grid max-[378px]:grid-cols-3 max-[378px]:gap-x-1" role="group" :aria-label="t('profile.title')">
+            <button
+              v-for="tab in sections"
+              :key="tab.id"
+              type="button"
+              class="tab max-[378px]:text-xs"
+              :class="{ 'tab-active': section === tab.id }"
+              :aria-pressed="section === tab.id"
+              @click="section = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+        </template>
+      </ProfileInfoCard>
+
+      <div v-if="contactInfo && section === 'basics'" class="card p-5">
         <div class="flex items-center gap-4">
           <div class="rounded-xl bg-primary-100 p-3 text-primary-600">
             <Icon name="chat" size="lg" />
@@ -32,19 +43,26 @@
         </div>
       </div>
 
-      <ProfilePasswordForm />
+      <section
+        v-show="section === 'security'"
+        class="grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"
+      >
+        <ProfilePasswordForm />
+        <div class="min-w-0 space-y-5">
+          <ProfileTotpCard />
+          <ProfilePasskeyCard :enabled="passkeyEnabled" />
+        </div>
+      </section>
 
       <ProfileBalanceNotifyCard
         v-if="user && balanceLowNotifyEnabled"
+        v-show="section === 'alerts'"
         :enabled="user.balance_notify_enabled ?? true"
         :threshold="user.balance_notify_threshold"
         :extra-emails="user.balance_notify_extra_emails ?? []"
         :system-default-threshold="systemDefaultThreshold"
         :user-email="user.email"
       />
-
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
     </div>
   </AppLayout>
 </template>
@@ -70,6 +88,14 @@ const user = computed(() => authStore.user)
 
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
+const section = ref('basics')
+const sections = computed(() => [
+  { id: 'basics', label: t('profile.basicsTitle') },
+  { id: 'security', label: t('profile.securityTitle') },
+  ...(balanceLowNotifyEnabled.value && user.value
+    ? [{ id: 'alerts', label: t('personal.notifications') }]
+    : [])
+])
 const systemDefaultThreshold = ref(0)
 const linuxdoOAuthEnabled = ref(false)
 const dingtalkOAuthEnabled = ref(false)

@@ -21,7 +21,7 @@ import {
 } from "../groupsReasoningEffort";
 
 describe("groupsReasoningEffort", () => {
-  it("provides fixed OpenAI choices to OpenAI and Composite groups", () => {
+  it("provides fixed OpenAI choices to OpenAI groups", () => {
     const expected = [
       "minimal",
       "low",
@@ -30,7 +30,7 @@ describe("groupsReasoningEffort", () => {
       "xhigh",
       "max",
     ];
-    for (const platform of ["openai", "composite"] as const) {
+    for (const platform of ["openai"] as const) {
       expect(
         reasoningEffortOptionsForPlatform(platform).map(
           (option) => option.value,
@@ -48,19 +48,7 @@ describe("groupsReasoningEffort", () => {
       ).toEqual([...expected, reasoningEffortMappingDeny]);
       expect(supportsReasoningEffortPolicyPlatform(platform)).toBe(true);
     }
-    expect(
-      reasoningEffortOptionsForPlatform("anthropic").map(
-        (option) => option.value,
-      ),
-    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(
-      reasoningEffortTargetOptionsForPlatform("anthropic").map(
-        (option) => option.value,
-      ),
-    ).toEqual(["low", "medium", "high", "xhigh", "max", reasoningEffortMappingDeny]);
-    expect(supportsReasoningEffortPolicyPlatform("anthropic")).toBe(true);
-
-    for (const platform of ["gemini", "antigravity", "grok"] as const) {
+    for (const platform of ["retired"] as const) {
       expect(reasoningEffortOptionsForPlatform(platform)).toEqual([]);
       expect(reasoningEffortSourceOptionsForPlatform(platform)).toEqual([]);
       expect(reasoningEffortTargetOptionsForPlatform(platform)).toEqual([]);
@@ -92,7 +80,7 @@ describe("groupsReasoningEffort", () => {
       { from: "none", to: "low" },
     ]);
     expect(validateReasoningEffortMappings(rows, "openai")).toEqual({});
-    expect(normalizeReasoningEffortSourceForPlatform("composite", " NONE ")).toBe("none");
+    expect(normalizeReasoningEffortSourceForPlatform("openai", " NONE ")).toBe("none");
 
     const invalidTarget = createReasoningEffortMappingRow({
       from: "low",
@@ -195,16 +183,7 @@ describe("groupsReasoningEffort", () => {
 
   it("clears values unsupported by OpenAI or used on another platform", () => {
     expect(normalizeReasoningEffortForPlatform("openai", " MAX ")).toBe("max");
-    expect(normalizeReasoningEffortForPlatform("composite", " MAX ")).toBe(
-      "max",
-    );
-    expect(normalizeReasoningEffortForPlatform("anthropic", "xhigh")).toBe(
-      "xhigh",
-    );
-    expect(normalizeReasoningEffortForPlatform("anthropic", "minimal")).toBe(
-      "",
-    );
-    expect(normalizeReasoningEffortForPlatform("grok", "max")).toBe("");
+    expect(normalizeReasoningEffortForPlatform("retired", "max")).toBe("");
     expect(normalizeReasoningEffortForPlatform("openai", "none")).toBe("");
   });
 

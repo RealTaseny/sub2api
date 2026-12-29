@@ -1,25 +1,38 @@
 <template>
   <AppLayout>
+    <template v-if="props.type === 'transfers'" #actions>
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="affiliate-withdraw-open"
+        @click="withdrawDialog = true"
+      >
+        <Icon name="plus" size="sm" />
+        {{ t('admin.affiliates.withdraw.button') }}
+      </button>
+    </template>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="relative w-full md:w-80">
-            <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input v-model="filters.search" type="text" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
-          </div>
-          <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
-          <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
-          <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <button
-            v-if="props.type === 'transfers'"
-            type="button"
-            class="btn btn-primary ml-auto"
-            data-test="affiliate-withdraw-open"
-            @click="withdrawDialog = true"
+        <nav class="tabs mb-5 overflow-x-auto" :aria-label="t('nav.affiliateManagement')">
+          <RouterLink
+            v-for="section in sections"
+            :key="section.type"
+            class="tab"
+            :class="{ 'tab-active': props.type === section.type }"
+            :to="'/admin/affiliates/' + section.type"
           >
-            {{ t('admin.affiliates.withdraw.button') }}
+            {{ section.label }}
+          </RouterLink>
+        </nav>
+        <div class="grid min-w-0 grid-cols-2 items-center gap-2.5 md:flex md:flex-wrap">
+          <div class="relative col-span-2 min-w-0 md:w-[310px]">
+            <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input v-model="filters.search" type="search" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
+          </div>
+          <input v-model="filters.start_at" type="date" class="input min-w-0 md:w-44" :aria-label="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
+          <input v-model="filters.end_at" type="date" class="input min-w-0 md:w-44" :aria-label="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
+          <button class="btn btn-secondary col-span-2 ml-auto !px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
+            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
           </button>
         </div>
       </template>
@@ -194,6 +207,11 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const sections = computed(() => [
+  { type: 'invites', label: t('nav.affiliateInviteRecords') },
+  { type: 'rebates', label: t('nav.affiliateRebateRecords') },
+  { type: 'transfers', label: t('nav.affiliateTransferRecords') }
+])
 const appStore = useAppStore()
 const loading = ref(false)
 const records = ref<AffiliateRecord[]>([])
@@ -382,15 +400,17 @@ const UserCell = defineComponent({
   emits: ['open'],
   setup(cellProps, { emit }) {
     return () => h('div', { class: 'space-y-0.5' }, [
-      h('div', { class: 'font-mono text-sm text-gray-900 dark:text-white' }, `#${cellProps.id}`),
       h(cellProps.clickable ? 'button' : 'div', {
         class: cellProps.clickable
-          ? 'max-w-56 truncate text-left text-sm font-medium text-primary-600 hover:text-primary-700 hover:underline dark:text-primary-400 dark:hover:text-primary-300'
+          ? 'max-w-56 truncate text-left text-sm font-medium text-primary-700 hover:text-primary-700 hover:underline dark:text-primary-400 dark:hover:text-primary-300'
           : 'max-w-56 truncate text-sm text-gray-700 dark:text-gray-300',
         type: cellProps.clickable ? 'button' : undefined,
         onClick: cellProps.clickable ? () => emit('open', cellProps.id) : undefined,
       }, cellProps.email || '-'),
-      h('div', { class: 'max-w-56 truncate text-sm text-gray-500 dark:text-dark-400' }, cellProps.username || '-'),
+      h('div', { class: 'flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400' }, [
+        h('span', { class: 'font-mono' }, `#${cellProps.id}`),
+        h('span', { class: 'max-w-40 truncate' }, cellProps.username)
+      ]),
     ])
   },
 })
@@ -403,7 +423,7 @@ const AmountText = defineComponent({
   setup(amountProps) {
     return () => h('span', {
       class: amountProps.strong
-        ? 'text-sm font-semibold text-emerald-600 dark:text-emerald-400'
+        ? 'text-sm font-semibold text-primary-700 dark:text-primary-300'
         : 'text-sm text-gray-900 dark:text-white',
     }, `$${formatAmount(amountProps.value)}`)
   },

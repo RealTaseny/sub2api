@@ -1,68 +1,39 @@
 <template>
-  <div class="card p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
-      {{ t('payment.admin.topUsers') }}
-    </h3>
-    <div
-      v-if="!hasUsers(props.users)"
-      class="flex h-32 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t('payment.admin.noData') }}
+  <section class="card min-h-[264px] min-w-0 p-[15px] sm:p-[21px]">
+    <div class="mb-[9px] flex items-center justify-between gap-3">
+      <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('payment.admin.topUsers') }}</h2>
+      <span v-if="rankings.length === 1" class="badge badge-gray">{{ rankings[0][0] }}</span>
     </div>
-    <div v-else class="space-y-2">
-      <div v-for="[currency, currencyUsers] in sortedUsers(props.users)" :key="currency" class="space-y-2">
-        <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">{{ currency }}</p>
-        <div
-          v-for="(user, idx) in currencyUsers"
+    <ChartEmpty v-if="!rankings.length" class="min-h-[182px]" :title="t('payment.admin.noData')" />
+    <div v-for="[currency, list] in rankings" :key="currency">
+      <h3 v-if="rankings.length > 1" class="my-2 text-xs font-medium text-gray-500 dark:text-dark-300">{{ currency }}</h3>
+      <ol>
+        <li
+          v-for="(user, index) in list"
           :key="user.user_id"
-          class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-dark-700"
+          class="flex min-h-[46px] items-center gap-3 border-t border-gray-100 text-sm font-medium text-gray-900 dark:border-dark-700 dark:text-white"
         >
-          <div class="flex items-center gap-3">
-            <span
-              :class="[
-                'flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold',
-                rankClass(idx),
-              ]"
-            >
-              {{ idx + 1 }}
-            </span>
-            <span class="text-sm text-gray-700 dark:text-gray-300">{{ user.email }}</span>
-          </div>
-          <span class="text-sm font-medium text-gray-900 dark:text-white">
-            {{ formatMoney(currency, user.amount) }}
+          <span class="font-mono text-[13px] text-gray-500 dark:text-dark-300">
+            {{ String(index + 1).padStart(2, '0') }}
           </span>
-        </div>
-      </div>
+          <span class="min-w-0 flex-1 truncate" :title="user.email">{{ user.email }}</span>
+          <CurrencyValues :amounts="{ [currency]: user.amount }" />
+        </li>
+      </ol>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TopUserPaymentStats } from '@/types/payment'
+import ChartEmpty from '@/components/charts/ChartEmpty.vue'
+import CurrencyValues from './CurrencyValues.vue'
 
 const { t } = useI18n()
-
-const props = defineProps<{
-  users: Record<string, TopUserPaymentStats[]>
-}>()
-
-function rankClass(idx: number): string {
-  if (idx === 0) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
-  if (idx === 1) return 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
-  if (idx === 2) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-  return 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'
-}
-
-function hasUsers(usersByCurrency: Record<string, TopUserPaymentStats[]>): boolean {
-  return Object.values(usersByCurrency).some(users => users.length > 0)
-}
-
-function sortedUsers(usersByCurrency: Record<string, TopUserPaymentStats[]>): [string, TopUserPaymentStats[]][] {
-  return Object.entries(usersByCurrency).sort(([left], [right]) => left.localeCompare(right))
-}
-
-function formatMoney(currency: string, amount: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
-}
+const props = defineProps<{ users: Record<string, TopUserPaymentStats[]> }>()
+const rankings = computed(() => Object.entries(props.users)
+  .filter(([, list]) => list.length)
+  .sort(([a], [b]) => a.localeCompare(b)))
 </script>

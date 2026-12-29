@@ -66,7 +66,7 @@ export interface AccountStatsPricingRule {
   name: string
   group_ids: number[]
   account_ids: number[]
-  pricing: ChannelModelPricing[]
+  pricing: Omit<ChannelModelPricing, 'image_input_price'>[]
 }
 
 export interface Channel {

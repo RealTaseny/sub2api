@@ -13,7 +13,6 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list, create, update },
     groups: { getAll: getGroups },
-    settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
 vi.mock('@/api/admin/channels', () => ({
@@ -29,7 +28,7 @@ function mountView() {
   return mount(ChannelsView, {
     global: {
       stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
+        AppLayout: defineComponent({ template: '<main><slot name="actions" /><slot /></main>' }),
         TablePageLayout: defineComponent({
           template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
         }),
@@ -38,7 +37,7 @@ function mountView() {
         }),
         DataTable: defineComponent({
           props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
+          template: '<section><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></section>'
         }),
         Pagination: true, ConfirmDialog: true, EmptyState: true,
         Select: true, Icon: true, PlatformIcon: true
@@ -80,7 +79,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     localStorage.clear()
     stored = []
     list.mockImplementation(async () => ({ items: stored, total: stored.length }))
-    getGroups.mockResolvedValue([{ id: 22, name: 'OpenAI group', platform: 'openai', rate_multiplier: 1 }])
+    getGroups.mockResolvedValue([{ id: 22, name: 'OpenAI group', platform: 'openai', status: 'active', rate_multiplier: 1 }])
     create.mockImplementation(async (request: CreateChannelRequest) => {
       stored = [{ ...makeChannel(), ...request } as Channel]
       return stored[0]
@@ -96,8 +95,6 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await flushPromises()
     await clickButton(wrapper, 'admin.channels.createChannel')
     await wrapper.get('input[required]').setValue('Ultra Fast channel')
-    await wrapper.findAll('label').find(label => label.text() === 'admin.groups.platforms.openai')!
-      .get('input[type="checkbox"]').setValue(true)
     await clickButton(wrapper, 'admin.groups.platforms.openai')
     await wrapper.findAll('label').find(label => label.text().includes('OpenAI group'))!
       .get('input[type="checkbox"]').setValue(true)
@@ -155,7 +152,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     const wrapper = await createPricingForm()
     const entry = wrapper.findComponent(PricingEntryCard).props('entry')
     for (const [platform, enabled, visible] of [
-      ['openai', true, true], ['anthropic', true, false], ['openai', false, false]
+      ['openai', true, true], ['openai', false, false]
     ] as const) {
       const card = mount(PricingEntryCard, { props: { entry, platform, enableTierMultipliers: enabled } })
       expect(card.text().includes('admin.channels.form.ultrafastMultiplier')).toBe(visible)

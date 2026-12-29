@@ -68,10 +68,10 @@ describe('RiskControlExcludedAccountsSelector', () => {
     wrapper.unmount()
   })
 
-  it('searches across selected anthropic and openai groups and adds OAuth or API Key accounts', async () => {
+  it('searches the selected groups and adds SIWC accounts', async () => {
     const candidates: ContentModerationExcludedAccount[] = [
-      { id: 12, name: 'Claude-OAuth-Pro', platform: 'anthropic', type: 'oauth' },
-      { id: 35, name: 'OpenAI-Key-Enterprise', platform: 'openai', type: 'apikey' },
+      { id: 12, name: 'Primary-SIWC', platform: 'openai', type: 'oauth' },
+      { id: 35, name: 'Enterprise-SIWC', platform: 'openai', type: 'oauth' },
     ]
     searchAccounts.mockResolvedValue(candidates)
 
@@ -104,16 +104,16 @@ describe('RiskControlExcludedAccountsSelector', () => {
     })
 
     const option12 = wrapper.get('[data-test="excluded-account-option-12"]')
-    expect(option12.text()).toContain('Claude-OAuth-Pro')
-    expect(option12.text()).toContain('OAuth')
+    expect(option12.text()).toContain('Primary-SIWC')
+    expect(option12.text()).toContain('SIWC')
     await option12.trigger('click')
     await flushPromises()
 
     expect(currentModel).toEqual([candidates[0]])
-    expect(wrapper.get('[data-test="excluded-account-chip-12"]').text()).toContain('Claude-OAuth-Pro')
+    expect(wrapper.get('[data-test="excluded-account-chip-12"]').text()).toContain('Primary-SIWC')
 
     const option35 = wrapper.get('[data-test="excluded-account-option-35"]')
-    expect(option35.text()).toContain('API Key')
+    expect(option35.text()).toContain('SIWC')
     await option35.trigger('click')
     await flushPromises()
 

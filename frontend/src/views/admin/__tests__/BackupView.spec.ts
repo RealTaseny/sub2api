@@ -5,7 +5,6 @@ import BackupView from '../BackupView.vue'
 
 const {
   getS3Config,
-  getImageStorageConfig,
   getSchedule,
   updateSchedule,
   deleteBackup,
@@ -13,7 +12,6 @@ const {
   getDownloadURL,
 } = vi.hoisted(() => ({
   getS3Config: vi.fn(),
-  getImageStorageConfig: vi.fn(),
   getSchedule: vi.fn(),
   updateSchedule: vi.fn(),
   deleteBackup: vi.fn(),
@@ -27,9 +25,6 @@ vi.mock('@/api', () => ({
       getS3Config,
       updateS3Config: vi.fn(),
       testS3Connection: vi.fn(),
-      getImageStorageConfig,
-      updateImageStorageConfig: vi.fn(),
-      testImageStorageConnection: vi.fn(),
       getSchedule,
       updateSchedule,
       createBackup: vi.fn(),
@@ -93,7 +88,6 @@ function mountBackupView() {
 describe('admin BackupView', () => {
   beforeEach(() => {
     getS3Config.mockResolvedValue({})
-    getImageStorageConfig.mockResolvedValue({ config: {}, secret_configured: false })
     getSchedule.mockResolvedValue({ enabled: false, cron_expr: '', retain_days: 14, retain_count: 10 })
     updateSchedule.mockReset().mockResolvedValue({})
     deleteBackup.mockReset().mockResolvedValue(undefined)

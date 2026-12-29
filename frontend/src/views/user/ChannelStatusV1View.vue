@@ -1,15 +1,31 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button
+        type="button"
+        class="btn btn-secondary"
+        :disabled="loading"
+        :title="t('common.refresh')"
+        @click="refresh()"
+      >
+        <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
+        <span class="hidden sm:inline">{{ t('common.refresh') }}</span>
+      </button>
+      <AutoRefreshButton
+        :enabled="autoRefresh.enabled.value"
+        :interval-seconds="autoRefresh.intervalSeconds.value"
+        :countdown="autoRefresh.countdown.value"
+        :intervals="autoRefresh.intervals"
+        @update:enabled="autoRefresh.setEnabled"
+        @update:interval="autoRefresh.setInterval"
+      />
+    </template>
     <MonitorHero
-      :overall-status="overallStatus"
-      :interval-seconds="DEFAULT_INTERVAL_SECONDS"
+      :overall-status="items.length ? overallStatus : null"
       :window="currentWindow"
       :loading="loading"
-      :auto-refresh="autoRefresh"
       @update:window="handleWindowChange"
-      @refresh="refresh()"
     />
-
     <MonitorCardGrid
       :items="items"
       :window="currentWindow"
@@ -40,6 +56,8 @@ import {
   type UserMonitorDetail,
 } from '@/api/channelMonitor'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
+import AutoRefreshButton from '@/components/common/AutoRefreshButton.vue'
 import MonitorHero, {
   type MonitorWindow,
   type OverallStatus,

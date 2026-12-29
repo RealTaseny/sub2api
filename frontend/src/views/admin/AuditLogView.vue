@@ -1,21 +1,27 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button type="button" class="btn btn-secondary text-red-700 dark:text-red-300" @click="openClearDialog">
+        <Icon name="trash" size="sm" />
+        {{ t('admin.audit.clearAll') }}
+      </button>
+    </template>
     <TablePageLayout>
       <!-- Filters -->
       <template #filters>
-        <div class="card p-4 sm:p-6">
-          <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="card p-4 sm:p-5">
+          <div class="space-y-4">
             <!-- Left: filter fields -->
-            <div class="flex flex-1 flex-wrap items-end gap-4">
-              <div class="w-full sm:w-auto sm:min-w-[240px]">
-                <label class="input-label">{{ t('admin.audit.filters.q') }}</label>
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div class="min-w-0">
+                <label for="audit-q" class="input-label">{{ t('admin.audit.filters.q') }}</label>
                 <div class="relative">
                   <Icon
                     name="search"
-                    size="md"
+                    size="sm"
                     class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                   />
-                  <input
+                  <input id="audit-q"
                     v-model.trim="filters.q"
                     type="text"
                     class="input pl-10"
@@ -25,39 +31,39 @@
                 </div>
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[200px]">
-                <label class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
-                <input v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
+              <div class="min-w-0">
+                <label for="audit-actor_email" class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
+                <input id="audit-actor_email" v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[180px]">
-                <label class="input-label">{{ t('admin.audit.filters.action') }}</label>
-                <input v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
+              <div class="min-w-0">
+                <label for="audit-action" class="input-label">{{ t('admin.audit.filters.action') }}</label>
+                <input id="audit-action" v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[160px]">
-                <label class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
-                <input v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
+              <div class="min-w-0">
+                <label for="audit-client_ip" class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
+                <input id="audit-client_ip" v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label class="input-label">{{ t('admin.audit.filters.method') }}</label>
-                <Select v-model="filters.method" :options="methodOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-method" class="input-label">{{ t('admin.audit.filters.method') }}</label>
+                <Select id="audit-method" v-model="filters.method" :options="methodOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label class="input-label">{{ t('admin.audit.filters.authMethod') }}</label>
-                <Select v-model="filters.auth_method" :options="authMethodOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-auth_method" class="input-label">{{ t('admin.audit.filters.authMethod') }}</label>
+                <Select id="audit-auth_method" v-model="filters.auth_method" :options="authMethodOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label class="input-label">{{ t('admin.audit.filters.result') }}</label>
-                <Select v-model="filters.success" :options="resultOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-success" class="input-label">{{ t('admin.audit.filters.result') }}</label>
+                <Select id="audit-success" v-model="filters.success" :options="resultOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
-                <Select
+              <div class="min-w-0">
+                <label for="audit-timeRange" class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
+                <Select id="audit-timeRange"
                   :model-value="timeRange"
                   :options="timeRangeOptions"
                   @update:model-value="handleTimeRangeChange"
@@ -65,17 +71,13 @@
               </div>
             </div>
 
-            <!-- Right: actions -->
-            <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-              <button type="button" class="btn btn-primary" :disabled="loading" @click="search">
-                {{ t('common.search') }}
-              </button>
+            <div class="flex items-center justify-end gap-2">
               <button type="button" class="btn btn-secondary" :disabled="loading" @click="resetFilters">
                 {{ t('common.reset') }}
               </button>
-              <button type="button" class="btn btn-danger" @click="openClearDialog">
-                <Icon name="trash" size="sm" class="mr-1.5" />
-                {{ t('admin.audit.clearAll') }}
+              <button type="button" class="btn btn-primary" :disabled="loading" @click="search">
+                <Icon name="search" size="sm" />
+                {{ t('common.search') }}
               </button>
             </div>
           </div>
@@ -129,7 +131,7 @@
           <template #cell-actions="{ row }">
             <button
               type="button"
-              class="inline-flex items-center gap-1 font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+              class="inline-flex items-center gap-1 font-medium text-primary-700 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
               @click="openDetail(row.id)"
             >
               <Icon name="eye" size="sm" />
@@ -279,11 +281,11 @@
       <div class="space-y-4 py-2">
         <div>
           <label class="input-label">{{ t('admin.ops.customTimeRange.startTime') }}</label>
-          <input v-model="customStartTimeInput" type="datetime-local" class="input" />
+          <input :aria-label="t('admin.ops.customTimeRange.startTime')" v-model="customStartTimeInput" type="datetime-local" class="input" />
         </div>
         <div>
           <label class="input-label">{{ t('admin.ops.customTimeRange.endTime') }}</label>
-          <input v-model="customEndTimeInput" type="datetime-local" class="input" />
+          <input :aria-label="t('admin.ops.customTimeRange.endTime')" v-model="customEndTimeInput" type="datetime-local" class="input" />
         </div>
       </div>
       <template #footer>

@@ -24,16 +24,17 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/admin/channels/monitor' }),
   useRouter: () => ({})
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('@/composables/useBatchImageAccess', () => ({
-  useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() })
+vi.mock('vue-i18n', async () => ({
+  ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
+  useI18n: () => ({ t: (key: string) => key })
 }))
+
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
 
 enableAutoUnmount(afterEach)
 
 function renderLinks() {
-  const wrapper = mount(AppSidebar, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  const wrapper = mount(AppSidebar, { global: { stubs: { RouterLink: RouterLinkStub, AppHeader: true } } })
   return () => wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))
 }
 

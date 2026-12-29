@@ -25,7 +25,6 @@ export function mapErrorCategory(phase?: string | null, errType?: string | null)
         case 'invalid_request_error':
           return 'invalid_request'
         case 'cyber_policy':
-        case 'claude_safeguard':
           return 'cyber'
       }
   }

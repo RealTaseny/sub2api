@@ -18,7 +18,7 @@ import MonitorTemplateManagerDialog from '../MonitorTemplateManagerDialog.vue'
 const { list, showError } = vi.hoisted(() => ({ list: vi.fn(), showError: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: { channelMonitorTemplate: { list } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
-const response = (name: string) => ({ items: [{ id: 1, name, provider: 'anthropic', body_override_mode: 'off' }] })
+const response = (name: string) => ({ items: [{ id: 1, name, provider: 'openai', body_override_mode: 'off' }] })
 function mountDialog() {
   return shallowMount(MonitorTemplateManagerDialog, {
     props: { show: true },

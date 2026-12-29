@@ -1,31 +1,27 @@
 <template>
   <AuthLayout>
-    <div class="space-y-6">
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
+    <div class="space-y-8">
+      <header>
+        <h1 v-if="callbackFailed" class="auth-title">{{ t('entry.authIncomplete', { provider: providerName }) }}</h1>
+        <h1 v-else class="auth-title">
           {{ t('auth.oidc.callbackTitle', { providerName }) }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        </h1>
+        <p v-if="!callbackFailed" class="auth-caption">
           {{
             isProcessing
               ? t('auth.oidc.callbackProcessing', { providerName })
               : t('auth.oidc.callbackHint')
           }}
         </p>
-      </div>
+      </header>
 
+      <div v-if="isProcessing" class="auth-progress" role="status" :aria-label="t('auth.processing')"></div>
+      <div v-else-if="callbackFailed" role="alert" class="flex items-start gap-2.5 rounded-[9px] bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+        <Icon name="exclamationCircle" size="sm" class="mt-0.5 shrink-0" />
+        {{ errorMessage }}
+      </div>
       <transition name="fade">
-        <div
-          v-if="
-            needsInvitation ||
-            needsChooser ||
-            needsAdoptionConfirmation ||
-            needsCreateAccount ||
-            needsBindLogin ||
-            needsTotpChallenge
-          "
-          class="space-y-4"
-        >
+        <div v-if="needsAction" class="space-y-4">
           <div
             v-if="adoptionRequired && (suggestedDisplayName || suggestedAvatarUrl)"
             class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-800/60"
@@ -78,11 +74,14 @@
           </div>
 
           <template v-if="needsInvitation">
-            <p class="text-sm text-gray-700 dark:text-gray-300">
+            <p class="flex items-start gap-2.5 rounded-[9px] bg-primary-50 p-3.5 text-sm leading-6 text-primary-700 dark:bg-primary-950 dark:text-primary-300">
+              <Icon name="infoCircle" class="mt-0.5 shrink-0" />
               {{ t('auth.oidc.invitationRequired', { providerName }) }}
             </p>
             <div>
+              <label for="invitation-code" class="input-label">{{ t('auth.invitationCodeLabel') }}</label>
               <input
+                id="invitation-code"
                 v-model="invitationCode"
                 type="text"
                 class="input w-full"
@@ -92,7 +91,7 @@
               />
             </div>
             <button
-              class="btn btn-primary w-full"
+              class="btn btn-primary auth-submit"
               :disabled="isSubmitting || !invitationCode.trim()"
               @click="handleSubmitInvitation"
             >
@@ -123,6 +122,8 @@
                 <input
                   v-if="!hasCurrentAuthToken"
                   v-model="existingAccountEmail"
+                  :aria-label="t('auth.emailLabel')"
+                  autocomplete="email"
                   data-testid="existing-account-email"
                   type="email"
                   class="input w-full"
@@ -143,48 +144,19 @@
             </div>
           </template>
 
-          <template v-else-if="needsChooser">
-            <div
-              class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-800/60"
-            >
-              <div class="space-y-4">
-                <div class="space-y-1">
-                  <p class="text-sm font-medium text-gray-900 dark:text-white">
-                    {{ t('auth.oauthFlow.chooseHowToContinue') }}
-                  </p>
-                  <p class="text-xs text-gray-500 dark:text-dark-400">
-                    {{ t('auth.oauthFlow.chooseAccountActionHint') }}
-                  </p>
-                </div>
-
-                <button
-                  data-testid="wechat-choice-bind-existing"
-                  type="button"
-                  class="btn btn-primary w-full"
-                  :disabled="isSubmitting"
-                  @click="switchToBindLoginMode()"
-                >
-                  {{ t('auth.oauthFlow.bindExistingAccount') }}
-                </button>
-
-                <button
-                  data-testid="wechat-choice-create-account"
-                  type="button"
-                  class="btn btn-secondary w-full"
-                  :disabled="isSubmitting"
-                  @click="switchToCreateAccountMode()"
-                >
-                  {{ t('auth.oauthFlow.createNewAccount') }}
-                </button>
-              </div>
-            </div>
-          </template>
+          <OAuthAccountChoices
+            v-else-if="needsChooser"
+            prefix="wechat"
+            :disabled="isSubmitting"
+            @bind="switchToBindLoginMode()"
+            @create="switchToCreateAccountMode()"
+          />
 
           <template v-else-if="needsAdoptionConfirmation">
             <p class="text-sm text-gray-700 dark:text-gray-300">
               {{ t('auth.oauthFlow.reviewProfileBeforeContinue', { providerName }) }}
             </p>
-            <button class="btn btn-primary w-full" :disabled="isSubmitting" @click="handleContinueLogin">
+            <button class="btn btn-primary auth-submit" :disabled="isSubmitting" @click="handleContinueLogin">
               {{ isSubmitting ? t('common.processing') : t('auth.continue') }}
             </button>
           </template>
@@ -232,7 +204,7 @@
                 <button
                   data-testid="existing-account-submit"
                   type="button"
-                  class="btn btn-primary w-full"
+                  class="btn btn-primary auth-submit"
                   :disabled="isSubmitting"
                   @click="handleBindCurrentAccount"
                 >
@@ -243,6 +215,8 @@
             <div v-else class="space-y-3">
               <input
                 v-model="bindLoginEmail"
+                :aria-label="t('auth.emailLabel')"
+                autocomplete="email"
                 data-testid="wechat-bind-login-email"
                 type="email"
                 class="input w-full"
@@ -252,6 +226,8 @@
               />
               <input
                 v-model="bindLoginPassword"
+                :aria-label="t('auth.passwordLabel')"
+                autocomplete="current-password"
                 data-testid="wechat-bind-login-password"
                 type="password"
                 class="input w-full"
@@ -261,7 +237,7 @@
               />
               <button
                 data-testid="wechat-bind-login-submit"
-                class="btn btn-primary w-full"
+                class="btn btn-primary auth-submit"
                 :disabled="isSubmitting || !bindLoginEmail.trim() || !bindLoginPassword"
                 @click="handleBindLogin"
               >
@@ -290,6 +266,8 @@
             <div class="space-y-3">
               <input
                 v-model="totpCode"
+                :aria-label="t('auth.verificationCode')"
+                autocomplete="one-time-code"
                 data-testid="wechat-bind-login-totp"
                 type="text"
                 inputmode="numeric"
@@ -301,7 +279,7 @@
               />
               <button
                 data-testid="wechat-bind-login-totp-submit"
-                class="btn btn-primary w-full"
+                class="btn btn-primary auth-submit"
                 :disabled="isSubmitting || totpCode.trim().length !== 6"
                 @click="handleSubmitTotpChallenge"
               >
@@ -312,14 +290,22 @@
         </div>
       </transition>
     </div>
+    <template v-if="!isProcessing && !isSubmitting" #footer>
+      <router-link to="/login" class="inline-flex items-center gap-2 text-gray-500 hover:underline dark:text-dark-300">
+        <Icon name="arrowLeft" size="sm" /> {{ t('auth.backToLogin') }}
+      </router-link>
+    </template>
   </AuthLayout>
 </template>
 
 <script setup lang="ts">
+import Icon from '@/components/icons/Icon.vue'
+import { authorizationError } from './pendingAuthorization'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
+import OAuthAccountChoices from '@/components/auth/OAuthAccountChoices.vue'
 import PendingOAuthCreateAccountForm, {
   type PendingOAuthCreateAccountPayload
 } from '@/components/auth/PendingOAuthCreateAccountForm.vue'
@@ -387,6 +373,11 @@ const showBackToChooser = computed(
 )
 const needsCreateAccount = computed(() => pendingAccountAction.value === 'create_account')
 const needsBindLogin = computed(() => pendingAccountAction.value === 'bind_login')
+const needsAction = computed(() =>
+  needsInvitation.value || needsAdoptionConfirmation.value || needsChooser.value ||
+  needsCreateAccount.value || needsBindLogin.value || needsTotpChallenge.value
+)
+const callbackFailed = computed(() => !isProcessing.value && !needsAction.value && !!errorMessage.value)
 const hasCurrentAuthToken = computed(() => Boolean(getAuthToken()))
 
 watch(invitationError, value => {
@@ -408,9 +399,7 @@ watch(totpError, value => {
 })
 
 watch(errorMessage, value => {
-  if (value) {
-    appStore.showError(value)
-  }
+  if (value && needsAction.value) appStore.showError(value)
 })
 
 type PendingWeChatCompletion = PendingOAuthExchangeResponse & {
@@ -622,7 +611,7 @@ async function handleBindCurrentAccount() {
     await prepareOAuthBindAccessTokenCookie()
     window.location.href = startURL
   } catch (e: unknown) {
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    errorMessage.value = authorizationError(e, t)
   }
 }
 
@@ -774,11 +763,6 @@ function switchToCreateAccountMode() {
   accountActionError.value = ''
 }
 
-function getRequestErrorMessage(error: unknown, fallback: string): string {
-  const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
-  return err.response?.data?.detail || err.response?.data?.message || err.message || fallback
-}
-
 function isCreateAccountRecoveryError(error: unknown): boolean {
   const data = (error as {
     response?: {
@@ -898,7 +882,7 @@ async function handleContinueLogin() {
     const completion = await exchangePendingOAuthCompletion(currentAdoptionDecision()) as PendingWeChatCompletion
     await finalizePendingAccountResponse(completion)
   } catch (e: unknown) {
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    errorMessage.value = authorizationError(e, t)
     needsAdoptionConfirmation.value = false
   } finally {
     isSubmitting.value = false
@@ -932,7 +916,7 @@ async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
       switchToBindLoginMode(payload.email.trim())
       return
     }
-    accountActionError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    accountActionError.value = authorizationError(e, t)
   } finally {
     isSubmitting.value = false
   }
@@ -953,7 +937,7 @@ async function handleBindLogin() {
     })
     await finalizePendingAccountResponse(data)
   } catch (e: unknown) {
-    accountActionError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    accountActionError.value = authorizationError(e, t)
   } finally {
     isSubmitting.value = false
   }
@@ -976,7 +960,7 @@ async function handleSubmitTotpChallenge() {
     appStore.showSuccess(t('auth.loginSuccess'))
     await router.replace(redirectTo.value)
   } catch (e: unknown) {
-    totpError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    totpError.value = authorizationError(e, t)
   } finally {
     isSubmitting.value = false
   }
@@ -1089,7 +1073,7 @@ onMounted(async () => {
     await finalizeCompletion(completion, completionRedirect)
   } catch (e: unknown) {
     clearPendingAuthSession()
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    errorMessage.value = authorizationError(e, t)
     isProcessing.value = false
   }
 })
@@ -1098,12 +1082,11 @@ onMounted(async () => {
 <style scoped>
 .fade-enter-active,
 .fade-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity 140ms ease;
 }
 
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
 }
 </style>

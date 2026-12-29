@@ -44,6 +44,7 @@
       <div>
         <label class="input-label">{{ t('admin.users.columns.concurrency') }}</label>
         <input
+          :aria-label="t('admin.users.columns.concurrency')"
           v-model.number="form.concurrency"
           type="number"
           min="0"
@@ -57,6 +58,7 @@
       <div>
         <label class="input-label">{{ t('admin.users.form.rpmLimit') }}</label>
         <input
+          :aria-label="t('admin.users.form.rpmLimit')"
           v-model.number="form.rpm_limit"
           type="number"
           min="0"

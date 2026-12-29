@@ -1,241 +1,172 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
-import { adminAPI } from '@/api/admin'
-import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
+import { siwcAPI, type SIWCCallback, type SIWCMetadata, type SIWCSession } from '@/api/admin/siwc'
+import { extractI18nErrorMessage } from '@/utils/apiError'
+import type { Account } from '@/types'
 
-export interface OpenAITokenInfo {
-  access_token?: string
-  refresh_token?: string
-  client_id?: string
-  id_token?: string
-  token_type?: string
-  expires_in?: number
-  expires_at?: number
-  scope?: string
-  email?: string
-  name?: string
-  plan_type?: string
-  subscription_expires_at?: string
-  privacy_mode?: string
-  // OpenAI specific IDs (extracted from ID Token)
-  chatgpt_account_id?: string
-  chatgpt_user_id?: string
-  organization_id?: string
-  [key: string]: unknown
+export function parseSIWCCallback(value: string, session: SIWCSession): SIWCCallback | null {
+  try {
+    const url = new URL(value.trim())
+    const expected = new URL(session.redirect_uri)
+    if (
+      url.origin !== expected.origin ||
+      url.pathname !== expected.pathname ||
+      url.username ||
+      url.password ||
+      url.hash
+    )
+      return null
+    const params = url.searchParams
+    const authorization = new URL(session.auth_url).searchParams
+    const code = params.get('code')?.trim()
+    const state = params.get('state')?.trim()
+    if (!code || !state || params.has('error') || state !== authorization.get('state')) return null
+    if (['code', 'state', 'client_id', 'iss'].some((key) => params.getAll(key).length > 1)) return null
+    const client_id = params.get('client_id')?.trim()
+    const requestedID = authorization.get('client_id')
+    // An existing row may need first-time enrollment (legacy or forgotten registration).
+    if (requestedID === 'dynamic_agent_client' && !client_id) return null
+    if (client_id && requestedID && requestedID !== 'dynamic_agent_client' && client_id !== requestedID)
+      return null
+    if (client_id && (client_id === 'dynamic_agent_client' || /\s/.test(client_id))) return null
+    const iss = params.get('iss')
+    if (iss != null && iss !== 'https://auth.openai.com') return null
+    return { code, state, ...(client_id ? { client_id } : {}), ...(iss ? { iss } : {}) }
+  } catch {
+    return null
+  }
 }
 
-export type OpenAIOAuthPlatform = 'openai'
-
-export function useOpenAIOAuth() {
-  const appStore = useAppStore()
+export function useOpenAIOAuth(onSaved: (account: Account) => void) {
   const { t } = useI18n()
-  const endpointPrefix = '/admin/openai'
-
-  // State
-  const authUrl = ref('')
-  const sessionId = ref('')
-  const oauthState = ref('')
+  const session = shallowRef<SIWCSession | null>(null)
   const loading = ref(false)
   const error = ref('')
+  const pollingInterrupted = ref(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let controller: AbortController | undefined
+  let accountID: number | undefined
+  let details: SIWCMetadata = {}
 
-  // Reset state
-  const resetState = () => {
-    authUrl.value = ''
-    sessionId.value = ''
-    oauthState.value = ''
+  function reset() {
+    controller?.abort()
+    controller = undefined
+    clearTimeout(timer)
+    session.value = null
+    error.value = ''
+    pollingInterrupted.value = false
     loading.value = false
+    accountID = undefined
+    details = {}
+  }
+  onScopeDispose(reset)
+
+  async function complete(callback?: SIWCCallback) {
+    const active = session.value
+    if (!active || loading.value) return
+    // A manual paste and a successful loopback request can arrive together.
+    // Stop polling before consuming this single-use session.
+    clearTimeout(timer)
+    controller?.abort()
+    pollingInterrupted.value = false
+    loading.value = true
     error.value = ''
+    try {
+      const account =
+        accountID == null
+          ? await siwcAPI.create(details, active.session_id, callback)
+          : await siwcAPI.reauthorize(accountID, active.session_id, callback)
+      if (session.value === active) onSaved(account)
+    } catch (err) {
+      if (session.value === active)
+        error.value = extractI18nErrorMessage(err, t, 'siwc.errors', t('siwc.failed'))
+    } finally {
+      if (session.value === active) {
+        session.value = null
+        loading.value = false
+      }
+    }
   }
 
-  // Generate auth URL for OpenAI OAuth
-  const generateAuthUrl = async (
-    proxyId?: number | null,
-    redirectUri?: string
-  ): Promise<boolean> => {
-    loading.value = true
-    authUrl.value = ''
-    sessionId.value = ''
-    oauthState.value = ''
-    error.value = ''
-
-    try {
-      const payload: Record<string, unknown> = {}
-      if (proxyId) {
-        payload.proxy_id = proxyId
-      }
-      if (redirectUri) {
-        payload.redirect_uri = redirectUri
-      }
-
-      const response = await adminAPI.accounts.generateAuthUrl(
-        `${endpointPrefix}/generate-auth-url`,
-        payload
-      )
-      authUrl.value = response.auth_url
-      sessionId.value = response.session_id
+  function poll(active: SIWCSession, signal: AbortSignal) {
+    timer = setTimeout(async () => {
       try {
-        const parsed = new URL(response.auth_url)
-        oauthState.value = parsed.searchParams.get('state') || ''
+        const status = await siwcAPI.status(active.session_id, signal)
+        if (signal.aborted) return
+        if (status === 'authorized') {
+          await complete()
+        } else if (status === 'pending') {
+          poll(active, signal)
+        } else {
+          session.value = null
+          error.value = t(status === 'expired' ? 'siwc.expired' : 'siwc.failed')
+        }
       } catch {
-        oauthState.value = ''
+        if (signal.aborted) return
+        // The listener can finish while the admin browser is offline. Let the
+        // administrator check the same session again before starting a new one.
+        pollingInterrupted.value = true
       }
-      return true
-    } catch (err: any) {
-      error.value = extractApiErrorMessage(err, t('admin.accounts.oauth.openai.failedToGenerateUrl'))
-      appStore.showError(error.value)
-      return false
-    } finally {
-      loading.value = false
-    }
+    }, 1500)
   }
 
-  // Exchange auth code for tokens
-  const exchangeAuthCode = async (
-    code: string,
-    currentSessionId: string,
-    state: string,
-    proxyId?: number | null
-  ): Promise<OpenAITokenInfo | null> => {
-    if (!code.trim() || !currentSessionId || !state.trim()) {
-      error.value = 'Missing auth code, session ID, or state'
-      return null
-    }
+  function resumePolling() {
+    if (!pollingInterrupted.value || !session.value || !controller || controller.signal.aborted) return
+    pollingInterrupted.value = false
+    poll(session.value, controller.signal)
+  }
 
+  async function start(metadata: SIWCMetadata, id?: number, consent = false) {
+    if (loading.value) return
+    reset()
     loading.value = true
-    error.value = ''
-
+    controller = new AbortController()
+    const { signal } = controller
+    details = metadata
+    accountID = id
     try {
-      const payload: { session_id: string; code: string; state: string; proxy_id?: number } = {
-        session_id: currentSessionId,
-        code: code.trim(),
-        state: state.trim()
-      }
-      if (proxyId) {
-        payload.proxy_id = proxyId
-      }
-
-      const tokenInfo = await adminAPI.accounts.exchangeCode(`${endpointPrefix}/exchange-code`, payload)
-      return tokenInfo as OpenAITokenInfo
-    } catch (err: any) {
-      error.value = extractI18nErrorMessage(
-        err,
-        t,
-        'admin.accounts.oauth.openai.errors',
-        t('admin.accounts.oauth.openai.failedToExchangeCode')
+      const active = await siwcAPI.start(
+        id == null ? { proxy_id: metadata.proxy_id, consent } : { account_id: id, consent },
+        signal
       )
-      appStore.showError(error.value)
-      return null
+      if (signal.aborted) return
+      const url = new URL(active.auth_url)
+      const redirect = new URL(active.redirect_uri)
+      const registeredRedirect = url.searchParams.get('redirect_uri')
+      if (
+        url.origin !== 'https://auth.openai.com' ||
+        url.username ||
+        url.password ||
+        !url.searchParams.get('state') ||
+        !active.session_id ||
+        redirect.protocol !== 'http:' ||
+        redirect.hostname !== '127.0.0.1' ||
+        redirect.pathname !== '/auth/callback' ||
+        redirect.username ||
+        redirect.password ||
+        redirect.search ||
+        redirect.hash ||
+        (registeredRedirect && registeredRedirect !== active.redirect_uri)
+      )
+        throw new Error(t('siwc.failed'))
+      session.value = active
+      if (active.local_callback_enabled) poll(active, signal)
+    } catch (err) {
+      if (!signal.aborted) error.value = extractI18nErrorMessage(err, t, 'siwc.errors', t('siwc.failed'))
     } finally {
-      loading.value = false
+      if (!signal.aborted) loading.value = false
     }
   }
 
-  // Validate refresh token and get full token info
-  // clientId: 指定 OAuth client_id（用于第三方渠道获取的 RT，如 app_LlGpXReQgckcGGUo2JrYvtJK）
-  const validateRefreshToken = async (
-    refreshToken: string,
-    proxyId?: number | null,
-    clientId?: string
-  ): Promise<OpenAITokenInfo | null> => {
-    if (!refreshToken.trim()) {
-      error.value = 'Missing refresh token'
-      return null
+  async function paste(value: string) {
+    if (!session.value || loading.value) return
+    const callback = parseSIWCCallback(value, session.value)
+    if (!callback || (accountID == null && !callback.client_id)) {
+      error.value = t('siwc.invalidCallback')
+      return
     }
-
-    loading.value = true
-    error.value = ''
-
-    try {
-      // Use dedicated refresh-token endpoint
-      const tokenInfo = await adminAPI.accounts.refreshOpenAIToken(
-        refreshToken.trim(),
-        proxyId,
-        `${endpointPrefix}/refresh-token`,
-        clientId
-      )
-      return tokenInfo as OpenAITokenInfo
-    } catch (err: any) {
-      error.value = extractI18nErrorMessage(
-        err,
-        t,
-        'admin.accounts.oauth.openai.errors',
-        t('admin.accounts.oauth.openai.failedToValidateRT')
-      )
-      appStore.showError(error.value)
-      return null
-    } finally {
-      loading.value = false
-    }
+    await complete(callback)
   }
 
-  // Build credentials for OpenAI OAuth account (aligned with backend BuildAccountCredentials)
-  const buildCredentials = (tokenInfo: OpenAITokenInfo): Record<string, unknown> => {
-    const creds: Record<string, unknown> = {
-      access_token: tokenInfo.access_token,
-      expires_at: tokenInfo.expires_at
-    }
-
-    // 仅在返回了新的 refresh_token 时才写入，防止用空值覆盖已有令牌
-    if (tokenInfo.refresh_token) {
-      creds.refresh_token = tokenInfo.refresh_token
-    }
-    if (tokenInfo.id_token) {
-      creds.id_token = tokenInfo.id_token
-    }
-    if (tokenInfo.email) {
-      creds.email = tokenInfo.email
-    }
-    if (tokenInfo.chatgpt_account_id) {
-      creds.chatgpt_account_id = tokenInfo.chatgpt_account_id
-    }
-    if (tokenInfo.chatgpt_user_id) {
-      creds.chatgpt_user_id = tokenInfo.chatgpt_user_id
-    }
-    if (tokenInfo.organization_id) {
-      creds.organization_id = tokenInfo.organization_id
-    }
-    if (tokenInfo.plan_type) {
-      creds.plan_type = tokenInfo.plan_type
-    }
-    if (tokenInfo.subscription_expires_at) {
-      creds.subscription_expires_at = tokenInfo.subscription_expires_at
-    }
-    if (tokenInfo.client_id) {
-      creds.client_id = tokenInfo.client_id
-    }
-
-    return creds
-  }
-
-  // Build extra info from token response
-  const buildExtraInfo = (tokenInfo: OpenAITokenInfo): Record<string, string> | undefined => {
-    const extra: Record<string, string> = {}
-    if (tokenInfo.email) {
-      extra.email = tokenInfo.email
-    }
-    if (tokenInfo.name) {
-      extra.name = tokenInfo.name
-    }
-    if (tokenInfo.privacy_mode) {
-      extra.privacy_mode = tokenInfo.privacy_mode
-    }
-    return Object.keys(extra).length > 0 ? extra : undefined
-  }
-
-  return {
-    // State
-    authUrl,
-    sessionId,
-    oauthState,
-    loading,
-    error,
-    // Methods
-    resetState,
-    generateAuthUrl,
-    exchangeAuthCode,
-    validateRefreshToken,
-    buildCredentials,
-    buildExtraInfo
-  }
+  return { session, loading, error, pollingInterrupted, start, reset, paste, resumePolling }
 }

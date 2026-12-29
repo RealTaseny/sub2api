@@ -1,14 +1,28 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button @click="showExportDataDialog = true" class="btn btn-secondary">
+        <Icon name="download" size="sm" />
+        {{ selectedCount > 0 ? t('admin.proxies.dataExportSelected') : t('admin.proxies.dataExport') }}
+      </button>
+      <button @click="showImportData = true" class="btn btn-secondary">
+        <Icon name="upload" size="sm" />
+        {{ t('admin.proxies.dataImport') }}
+      </button>
+      <button @click="showCreateModal = true" class="btn btn-primary">
+        <Icon name="plus" size="sm" />
+        {{ t('admin.proxies.createProxy') }}
+      </button>
+    </template>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
           <!-- Left: Search + Filters -->
-          <div class="relative w-full sm:w-64">
+          <div class="relative w-full sm:w-[264px]">
             <Icon
               name="search"
-              size="md"
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+              size="sm"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-dark-400"
             />
             <input
               v-model="searchQuery"
@@ -19,7 +33,7 @@
             />
           </div>
 
-          <div class="w-full sm:w-40">
+          <div class="min-w-0 w-[calc(50%-5px)] sm:w-[143px]">
             <Select
               v-model="filters.protocol"
               :options="protocolOptions"
@@ -27,7 +41,7 @@
               @change="handleFilterChange"
             />
           </div>
-          <div class="w-full sm:w-36">
+          <div class="min-w-0 w-[calc(50%-5px)] sm:w-[140px]">
             <Select
               v-model="filters.status"
               :options="statusOptions"
@@ -36,15 +50,14 @@
             />
           </div>
 
-          <!-- Right: All action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
             <button
               @click="loadProxies"
               :disabled="loading"
-              class="btn btn-secondary"
+              class="btn btn-secondary !px-3"
               :title="t('common.refresh')"
             >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+              <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             </button>
             <button
               @click="handleBatchTest"
@@ -52,7 +65,7 @@
               class="btn btn-secondary"
               :title="t('admin.proxies.testConnection')"
             >
-              <Icon name="play" size="md" class="mr-2" />
+              <Icon name="play" size="sm" />
               {{ t('admin.proxies.testConnection') }}
             </button>
             <button
@@ -61,27 +74,17 @@
               class="btn btn-secondary"
               :title="t('admin.proxies.batchQualityCheck')"
             >
-              <Icon name="shield" size="md" class="mr-2" :class="batchQualityChecking ? 'animate-pulse' : ''" />
+              <Icon name="shield" size="sm" :class="batchQualityChecking ? 'animate-pulse' : ''" />
               {{ t('admin.proxies.batchQualityCheck') }}
             </button>
             <button
+              v-if="selectedCount"
               @click="openBatchDelete"
-              :disabled="selectedCount === 0"
               class="btn btn-danger"
               :title="t('admin.proxies.batchDeleteAction')"
             >
-              <Icon name="trash" size="md" class="mr-2" />
+              <Icon name="trash" size="sm" />
               {{ t('admin.proxies.batchDeleteAction') }}
-            </button>
-            <button @click="showImportData = true" class="btn btn-secondary">
-              {{ t('admin.proxies.dataImport') }}
-            </button>
-            <button @click="showExportDataDialog = true" class="btn btn-secondary">
-              {{ selectedCount > 0 ? t('admin.proxies.dataExportSelected') : t('admin.proxies.dataExport') }}
-            </button>
-            <button @click="showCreateModal = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.proxies.createProxy') }}
             </button>
           </div>
         </div>
@@ -101,7 +104,8 @@
           <template #header-select>
             <input
               type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-700 focus:ring-primary-500"
+              :aria-label="t('common.selectAll')"
               :checked="allVisibleSelected"
               @click.stop
               @change="toggleSelectAllVisible($event)"
@@ -111,7 +115,8 @@
           <template #cell-select="{ row }">
             <input
               type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-700 focus:ring-primary-500"
+              :aria-label="row.name"
               :checked="selectedProxyIds.has(row.id)"
               @click.stop
               @change="toggleSelectRow(row.id, $event)"
@@ -278,78 +283,33 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
-              <button
-                @click="handleTestConnection(row)"
-                :disabled="testingProxyIds.has(row.id)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400"
-              >
-                <svg
-                  v-if="testingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="checkCircle" size="sm" />
-                <span class="text-xs">{{ t('admin.proxies.testConnection') }}</span>
+            <RowActionsMenu :label="row.name">
+              <button type="button" @click="handleTestConnection(row)" :disabled="testingProxyIds.has(row.id)">
+                <Icon
+                  :name="testingProxyIds.has(row.id) ? 'refresh' : 'checkCircle'"
+                  :class="{ 'motion-safe:animate-spin': testingProxyIds.has(row.id) }"
+                  size="sm"
+                />
+                {{ t('admin.proxies.testConnection') }}
               </button>
-              <button
-                @click="handleQualityCheck(row)"
-                :disabled="qualityCheckingProxyIds.has(row.id)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-              >
-                <svg
-                  v-if="qualityCheckingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="shield" size="sm" />
-                <span class="text-xs">{{ t('admin.proxies.qualityCheck') }}</span>
+              <button type="button" @click="handleQualityCheck(row)" :disabled="qualityCheckingProxyIds.has(row.id)">
+                <Icon
+                  :name="qualityCheckingProxyIds.has(row.id) ? 'refresh' : 'shield'"
+                  :class="{ 'motion-safe:animate-spin': qualityCheckingProxyIds.has(row.id) }"
+                  size="sm"
+                />
+                {{ t('admin.proxies.qualityCheck') }}
               </button>
-              <button
-                @click="handleEdit(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-              >
+              <hr class="my-1" />
+              <button type="button" @click="handleEdit(row)">
                 <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit') }}</span>
+                {{ t('common.edit') }}
               </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
+              <button type="button" class="text-red-700 dark:text-red-400" @click="handleDelete(row)">
                 <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete') }}</span>
+                {{ t('common.delete') }}
               </button>
-            </div>
+            </RowActionsMenu>
           </template>
 
           <template #empty>
@@ -384,35 +344,27 @@
       @close="closeCreateModal"
     >
       <!-- Tab Switch -->
-      <div
-        class="mb-6 flex items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-600"
-      >
-        <div class="flex min-w-0 shrink-0">
+      <div class="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div class="tabs !w-auto">
           <button
             type="button"
             @click="createMode = 'standard'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'standard'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
+            class="tab"
+            :class="{ 'tab-active': createMode === 'standard' }"
+            :aria-pressed="createMode === 'standard'"
           >
-            <Icon name="plus" size="sm" class="mr-1.5 inline" />
+            <Icon name="plus" size="sm" class="hidden sm:inline" />
             {{ t('admin.proxies.standardAdd') }}
           </button>
           <button
             type="button"
             @click="createMode = 'batch'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'batch'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
+            class="tab"
+            :class="{ 'tab-active': createMode === 'batch' }"
+            :aria-pressed="createMode === 'batch'"
           >
             <svg
-              class="mr-1.5 inline h-4 w-4"
+              class="hidden h-4 w-4 sm:inline"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -465,6 +417,7 @@
           <div>
             <label class="input-label">{{ t('admin.proxies.port') }}</label>
             <input
+              :aria-label="t('admin.proxies.port')"
               v-model.number="createForm.port"
               type="number"
               required
@@ -496,6 +449,7 @@
             <button
               type="button"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              :aria-label="t(createPasswordVisible ? 'entry.hidePassword' : 'entry.showPassword')"
               @click="createPasswordVisible = !createPasswordVisible"
             >
               <Icon :name="createPasswordVisible ? 'eyeOff' : 'eye'" size="md" />
@@ -518,12 +472,13 @@
           </div>
           <input
             v-model.number="createExpiresDays"
+            :aria-label="t('admin.proxies.expiryDaysPlaceholder')"
             type="number"
             min="0"
             class="input mb-2"
             :placeholder="t('admin.proxies.expiryDaysPlaceholder')"
           />
-          <input v-model="createForm.expires_at" type="date" max="9999-12-31" class="input" />
+          <input :aria-label="t('admin.proxies.expiresAt')" v-model="createForm.expires_at" type="date" max="9999-12-31" class="input" />
         </div>
         <div>
           <label class="input-label">{{ t('admin.proxies.fallbackMode') }}</label>
@@ -699,6 +654,7 @@
           <div>
             <label class="input-label">{{ t('admin.proxies.port') }}</label>
             <input
+              :aria-label="t('admin.proxies.port')"
               v-model.number="editForm.port"
               type="number"
               required
@@ -725,6 +681,7 @@
             <button
               type="button"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              :aria-label="t(editPasswordVisible ? 'entry.hidePassword' : 'entry.showPassword')"
               @click="editPasswordVisible = !editPasswordVisible"
             >
               <Icon :name="editPasswordVisible ? 'eyeOff' : 'eye'" size="md" />
@@ -751,12 +708,13 @@
           </div>
           <input
             v-model.number="editExpiresDays"
+            :aria-label="t('admin.proxies.expiryDaysPlaceholder')"
             type="number"
             min="0"
             class="input mb-2"
             :placeholder="t('admin.proxies.expiryDaysPlaceholder')"
           />
-          <input v-model="editForm.expires_at" type="date" max="9999-12-31" class="input" />
+          <input :aria-label="t('admin.proxies.expiresAt')" v-model="editForm.expires_at" type="date" max="9999-12-31" class="input" />
         </div>
         <div>
           <label class="input-label">{{ t('admin.proxies.fallbackMode') }}</label>
@@ -980,6 +938,7 @@ import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
+import RowActionsMenu from '@/components/admin/RowActionsMenu.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -1789,20 +1748,6 @@ const qualityTargetLabel = (target: string) => {
       return t('admin.proxies.qualityTargetBase')
     case 'openai':
       return 'OpenAI'
-    case 'anthropic':
-      return 'Anthropic'
-    case 'gemini':
-      return 'Gemini'
-    case 'grok':
-      return 'Grok'
-    case 'kimi':
-      return 'Kimi'
-    case 'zhipu':
-      return 'Zhipu GLM'
-    case 'deepseek':
-      return 'DeepSeek'
-    case 'minimax':
-      return 'MiniMax'
     default:
       return target
   }

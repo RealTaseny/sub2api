@@ -1,5 +1,5 @@
 export default {
-    availableChannels: {
+  availableChannels: {
       title: 'Available Channels',
       description: 'Aggregated view: each channel with its linked groups and supported models (wildcards expanded)',
       searchPlaceholder: 'Search channels or models...',
@@ -25,10 +25,6 @@ export default {
         billingMode: 'Billing Mode',
         billingModeToken: 'Per Token',
         billingModePerRequest: 'Per Request',
-        billingModeImage: 'Per Image',
-        billingModeVideo: 'Per Video',
-        videoPrice: 'Video Price',
-        unitPerSecond: '/ second',
         inputPrice: 'Input',
         outputPrice: 'Output',
         cacheWritePrice: 'Cache Write',
@@ -45,9 +41,7 @@ export default {
         unitPerRequest: '/ request'
       }
     },
-
-    // Channel Management
-    channels: {
+  channels: {
       title: 'Channel Management',
       description: 'Manage channels and custom model pricing',
       searchChannels: 'Search channels...',
@@ -78,6 +72,7 @@ export default {
         negativeMin: 'Interval #{index}: minimum token count ({value}) cannot be negative',
         maxPositive: 'Interval #{index}: maximum token count ({value}) must be greater than 0',
         maxGreaterThanMin: 'Interval #{index}: maximum token count ({max}) must be greater than minimum token count ({min})',
+        missingRequestPrice: 'Enter a price per request for interval #{index}.',
         negativePrice: 'Interval #{index}: {field} cannot be negative',
         multiplierPositive: 'Interval #{index}: {field} must be greater than 0',
         unboundedLast: 'Interval #{index}: an unbounded interval (empty maximum token count) must be last',
@@ -89,6 +84,10 @@ export default {
           cacheWrite1hPrice: '1h cache write price',
           cacheWrite12hPrice: '12h cache write price',
           cacheReadPrice: 'cache read price',
+          inputMultiplier: 'Input multiplier',
+          outputMultiplier: 'Output multiplier',
+          cacheWriteMultiplier: 'Cache write multiplier',
+          cacheReadMultiplier: 'Cache read multiplier',
           perRequestPrice: 'per-request price'
         }
       },
@@ -111,9 +110,7 @@ export default {
       },
       billingMode: {
         token: 'Token',
-        perRequest: 'Per Request',
-        image: 'Image (Per Request)',
-        video: 'Video (Per Second)'
+        perRequest: 'Per Request'
       },
       form: {
         name: 'Name',
@@ -159,7 +156,7 @@ export default {
         reasoningEffortMultiplierPositive: 'The {effort} reasoning effort multiplier must be a finite number greater than 0',
         reasoningEffortLevelInvalid: 'Unsupported reasoning effort: {effort}',
         multiplierPlaceholder: 'Not set',
-        multiplierPositive: 'Fast/Flex multipliers must be finite numbers greater than 0',
+        multiplierPositive: 'Fast, Flex and Ultra Fast multipliers must be positive finite numbers.',
         inputMultiplier: 'Input Mult.',
         outputMultiplier: 'Output Mult.',
         cacheWriteMultiplier: 'Cache Write Mult.',
@@ -179,16 +176,13 @@ export default {
         maxTokens: 'Max',
         inclusive: '(inclusive)',
         addInterval: 'Add Interval',
-        requestTiers: 'Request Tiers',
-        imageTiers: 'Image Tiers (Per Request)',
-        videoTiers: 'Video Resolution Tiers (Per Second)',
+        requestTiers: 'Per-request prices by context length',
         addTier: 'Add Tier',
-        noTiersYet: 'No tiers yet. Click add to configure per-request pricing.',
+        noTiersYet: 'Add a context range to set a price per request.',
         noPricingRules: 'No pricing rules yet. Click "Add" to create one.',
         perRequestPrice: 'Price per Request',
-        perRequestPriceRequired: 'Per-request price or billing tiers required for per-request/image billing mode',
-        tierLabel: 'Tier',
-        resolution: 'Resolution',
+        perRequestPriceRequired: 'Configure a base price or at least one context range.',
+        tierLabel: 'Label (optional)',
         modelMapping: 'Model Mapping',
         modelMappingHint: 'Map request model names to actual model names. Runs before account-level mapping.',
         noMappingRules: 'No mapping rules. Click "Add" to create one.',
@@ -207,22 +201,7 @@ export default {
         restrictModelsHint: 'When enabled, only models in the pricing list are allowed. Others will be rejected.',
         exposeResponseModel: 'Show Actual Model to Users',
         exposeResponseModelHint: 'When enabled, users can see both the requested model and the actual response model in their usage records (the intermediate mapping chain stays hidden).',
-        defaultPerRequestPrice: 'Default per-request price (fallback when no tier matches)',
-        defaultImagePrice: 'Default image price (fallback when no tier matches)',
-        defaultVideoPrice: 'Default video price per second (fallback when no tier matches)',
-        platformConfig: 'Platform Configuration',
-        webSearchEmulation: 'Web Search Emulation',
-        webSearchEmulationHint: '⚠️ When enabled, accounts of the matching platforms in this channel will intercept web_search requests. Use with caution.',
-        webSearchEmulationGlobalDisabled: 'Please enable the global switch first in Settings → Gateway → Web Search Emulation',
-        codexImageGenerationBridge: 'Codex Image Generation Bridge',
-        codexImageGenerationBridgeHint: 'When enabled, only non-Responses Lite Codex /responses text requests in OpenAI groups receive the hosted image_generation tool. The bridge does not inject tools for Responses Lite; local image_gen handling follows the client and account policy. Leave this off unless routed accounts support image generation.',
-        codexVideoReadBridge: 'Codex video_read Bridge',
-        codexVideoReadBridgeHint: 'Controls /v1/files in-memory MP4 staging and server-side video_read bridging for non-streaming /v1/responses requests in OpenAI groups (applies to direct OpenAI OAuth by default; API key accounts require explicit per-account opt-in; account-level overrides take precedence). "Follow global" leaves no channel override.',
-        codexVideoReadBridgeInherit: 'Follow global',
-        codexVideoReadBridgeEnabled: 'Enable',
-        codexVideoReadBridgeDisabled: 'Disable',
-        bedrockCCCompat: 'Bedrock CC Compatibility',
-        bedrockCCCompatHint: '⚠️ When enabled, requests to Bedrock accounts in this channel will be transformed for Claude Code compatibility (thinking type conversion, tool_use ID sanitization).',
+        defaultPerRequestPrice: 'Base price per request',
         basicSettings: 'Basic Settings',
         addPlatform: 'Add Platform',
         noPlatforms: 'Click "Add Platform" to start configuring the channel',
@@ -240,22 +219,19 @@ export default {
         searchAccountPlaceholder: 'Search accounts...',
         ruleAccountsHint: 'Leave empty to match all accounts',
         ruleModelPricing: 'Model Pricing',
-         noGroupsInChannel: 'No groups selected in platform tabs above',
-         unnamed: 'Unnamed',
-         syncLatestModels: 'Sync Latest Models',
-         syncingModels: 'Syncing...',
-         syncModelsSuccess: 'Synced {count} new model(s)',
-         syncModelsAlreadyUpToDate: 'Models already up to date',
-         syncModelsError: 'Failed to sync models'
-       }
-     },
-
-    riskControl: {
+        noGroupsInChannel: 'No groups selected in platform tabs above',
+        unnamed: 'Unnamed',
+        syncLatestModels: 'Sync Latest Models',
+        syncingModels: 'Syncing...',
+        syncModelsSuccess: 'Synced {count} new model(s)',
+        syncModelsAlreadyUpToDate: 'Models already up to date',
+        syncModelsError: 'Failed to sync models'
+      }
+    },
+  riskControl: {
       engine: 'Audit engine',
       activeEngine: 'Active engine: {engine}',
       engineUnavailable: 'No usable Key for the active engine. API auditing is unavailable; failed checks fail open under the existing policy.',
-      typeSafeNotice: 'TypeSafe AI audits text only. Images are neither sent nor audited. Thresholds are uncalibrated; switching engines does not disable shared blocking, notifications or automatic bans.',
-      typeSafeThresholds: 'Default thresholds match OpenAI, but the scores are not interchangeable. Adjust each category using actual audit results.',
       auditSource: 'Audit source',
       skippedImages: 'Unaudited images: {count}',
       legacyAuditSource: 'OpenAI (audit model version not recorded)',
@@ -385,7 +361,7 @@ export default {
       autoBan: 'Auto Ban User',
       autoBanHint: 'Disable the user, invalidate auth cache, and send a ban notice after the hit threshold is reached.',
       cyberPolicyExcludeBan: 'Exclude Upstream Safety / Safeguard Rejections from Ban Count',
-      cyberPolicyExcludeBanHint: 'When enabled, upstream rejections (cyber_policy, Claude Safeguard, and upstream safety rejections) no longer count toward auto-ban violations: no ban judgment on the hit itself, and history rows are excluded from the rolling count (image safety rejections remain log-only and are never counted). Logs and notice emails are unaffected.',
+      cyberPolicyExcludeBanHint: "Do not count upstream policy and safety rejections toward automatic bans.",
       violationNotCounted: 'Not counted',
       banThreshold: 'Ban Threshold',
       violationWindowHours: 'Count Window (hours)',
@@ -549,19 +525,15 @@ export default {
         block: 'Blocked',
         keywordBlock: 'Keyword Blocked',
         cyberPolicy: 'Cyber policy',
-        claudeSafeguard: 'Claude Safeguard',
         imageSafety: 'Image safety rejection',
         openaiSafety: 'Upstream safety rejection',
-        error: 'Error',
-      },
+        error: 'Error'
+      }
     },
-
-    // Channel Monitor
-    channelMonitor: {
+  channelMonitor: {
       title: 'Channel Monitor',
       description: 'Monitor channel availability, latency and status',
       searchPlaceholder: 'Search monitor name...',
-      allProviders: 'All Providers',
       allStatus: 'All Status',
       enabledFilter: 'Enabled',
       onlyEnabled: 'Enabled only',
@@ -585,7 +557,6 @@ export default {
       deleteConfirm: 'Are you sure you want to delete monitor "{name}"? This action cannot be undone.',
       nameRequired: 'Please enter a monitor name',
       primaryModelRequired: 'Please enter a primary model',
-      linkedAccountRequired: 'Please select a linked account',
       columns: {
         name: 'Name',
         provider: 'Provider',
@@ -598,25 +569,11 @@ export default {
       form: {
         name: 'Name',
         namePlaceholder: 'Enter monitor name',
-        provider: 'Platform',
-        checkMode: 'Check Mode',
-        checkModeProbe: 'Probe',
-        checkModeProbeHint: 'Sends a lightweight LLM request to measure availability and latency',
-        checkModeQuota: 'Quota',
-        checkModeQuotaHint: 'Only queries the linked account usage windows / balance without probe requests',
-        checkModeQuotaProbe: 'Probe + Quota',
-        checkModeQuotaProbeHint: 'Probes the channel and attaches the quota snapshot to the primary model result',
-        linkedAccount: 'Linked Account',
-        linkedAccountPlaceholder: 'Select an account',
-        linkedAccountHint: 'Quota data comes from the selected account (reuses the account-side usage/balance queries)',
-        linkedAccountEmpty: 'No accounts on this platform yet. Add one in Account Management first',
-        linkedAccountMissing: 'The linked account no longer exists or is not accessible. Please re-select an account',
-        openAIQuotaProbeHint: 'Note: on the OpenAI platform the usage query may trigger a Codex probe request that consumes the account\'s own quota (at most once every 10 minutes)',
         apiMode: 'OpenAI protocol',
         apiModeChatCompletions: 'OpenAI Compatible',
         apiModeChatCompletionsHint: 'Use /v1/chat/completions with messages; works for most compatible providers.',
         apiModeResponses: 'Responses API',
-        apiModeResponsesHint: 'Use /v1/responses with default instructions + input; best for self-check/Codex paths.',
+        apiModeResponsesHint: "Use /v1/responses with instructions and input.",
         endpoint: 'Endpoint',
         endpointPlaceholder: 'https://api.example.com',
         useCurrentDomain: 'Use current service',
@@ -645,9 +602,9 @@ export default {
       createFirstMonitor: 'Create your first monitor to track channel availability',
       advanced: {
         section: 'Advanced (optional)',
-        sectionHint: 'Customize request headers and body to bypass upstream client-detection (e.g. "only Claude Code clients allowed").',
+        sectionHint: "Customize the headers and body sent with the probe request.",
         headers: 'Custom request headers',
-        headersPlaceholder: 'User-Agent: claude-cli/1.0.83 (external, cli)\nx-app: cli\nanthropic-beta: claude-code-20250219',
+        headersPlaceholder: "X-Request-Source: channel-monitor",
         headerNamePlaceholder: 'Header name',
         headerValuePlaceholder: 'Value',
         headerAddRow: 'Add header',
@@ -699,15 +656,13 @@ export default {
         headersSummary: '{n} custom header(s)',
         form: {
           name: 'Template name',
-          namePlaceholder: 'e.g. Claude Code mimicry',
+          namePlaceholder: "Example: Responses probe",
           description: 'Description',
           descriptionPlaceholder: 'Optional: what this template is for, capture date, etc.'
         }
       }
     },
-
-    // Subscriptions
-    subscriptions: {
+  subscriptions: {
       batchAssign: {
         enable: 'Assign to multiple users',
         hint: 'Search and add up to 100 users to assign the same group and validity period.',
@@ -859,7 +814,5 @@ export default {
         },
         tip: 'Tip: Only groups with billing type "Subscription" and status "Active" appear in the group dropdown. If no options are available, create one in Group Management first.'
       }
-    },
-
-    // Accounts
+    }
 }

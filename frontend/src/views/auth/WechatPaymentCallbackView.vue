@@ -1,47 +1,23 @@
 <template>
-  <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
-    <div class="mx-auto max-w-2xl">
-      <div class="card p-6">
-        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ callbackTitleText }}
-        </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ errorMessage || callbackProcessingText }}
-        </p>
-
-        <div
-          v-if="!errorMessage"
-          class="mt-6 flex items-center justify-center py-10"
-        >
-          <div
-            class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"
-          ></div>
-        </div>
-
-        <div
-          v-else
-          class="mt-6 rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/80"
-        >
-          <p class="text-sm text-gray-700 dark:text-gray-300">
-            {{ errorMessage }}
-          </p>
-          <button
-            class="btn btn-primary mt-4"
-            type="button"
-            @click="goBackToPayment"
-          >
-            {{ backToPaymentText }}
-          </button>
-        </div>
-      </div>
+  <AuthLayout>
+    <div class="mb-6 flex h-[50px] w-[50px] items-center justify-center rounded-[14px] bg-primary-50 text-primary-600 dark:bg-primary-950 dark:text-primary-300">
+      <Icon name="creditCard" size="lg" />
     </div>
-  </div>
+    <h1 class="auth-title">{{ callbackTitleText }}</h1>
+    <p class="auth-caption" role="status">{{ errorMessage || callbackProcessingText }}</p>
+    <div v-if="!errorMessage" class="auth-progress mt-8"></div>
+    <button v-else class="btn btn-primary auth-submit mt-7" type="button" @click="goBackToPayment">
+      {{ backToPaymentText }} <Icon name="arrowRight" size="sm" />
+    </button>
+  </AuthLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 
 const { t } = useI18n()

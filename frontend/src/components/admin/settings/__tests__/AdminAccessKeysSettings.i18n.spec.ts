@@ -110,8 +110,8 @@ describe('管理员密钥英文体验', () => {
       const key = permission.id.replaceAll('_', '_u').replaceAll('.', '_d') as keyof typeof enKeys.permissions
       expect(wrapper.get(`input[value="${permission.id}"]`).element.closest('label')!.textContent).toContain(enKeys.permissions[key].label)
     }
-    const creation = wrapper.find('input[value="accounts.create"]')
-    await creation.setValue(true)
+    const usage = wrapper.get('input[value="accounts.usage.read"]')
+    await usage.setValue(true)
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
     await wrapper.get('[data-test="full-access"]').setValue(true)
     expect(wrapper.text()).toContain('ENABLE FULL ACCESS')

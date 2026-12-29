@@ -13,17 +13,17 @@ vi.mock('vue-i18n', async () => {
 
 describe('SupportedModelChip', () => {
   it.each(['availableChannels.pricing', 'admin.availableChannels.pricing'])(
-    'shows video prices per second using %s translations',
+    'shows per-request pricing using %s translations',
     async (pricingKeyPrefix) => {
       const wrapper = mount(SupportedModelChip, {
         attachTo: document.body,
         props: {
           pricingKeyPrefix,
           model: {
-            name: 'video-test',
-            platform: '',
+            name: 'priced-model',
+            platform: 'openai',
             pricing: {
-              billing_mode: 'video',
+              billing_mode: 'per_request',
               input_price: null,
               output_price: null,
               cache_write_price: null,
@@ -32,8 +32,8 @@ describe('SupportedModelChip', () => {
               image_output_price: null,
               per_request_price: 0.05,
               intervals: [
-                { tier_label: '480p', min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, per_request_price: 0 },
-                { tier_label: '720p', min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, per_request_price: 0.12 }
+                { tier_label: 'Tier A', min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, per_request_price: 0 },
+                { tier_label: 'Tier B', min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, per_request_price: 0.12 }
               ]
             }
           }
@@ -43,24 +43,24 @@ describe('SupportedModelChip', () => {
         await wrapper.find('[tabindex="0"]').trigger('mouseenter')
         await nextTick()
         const tooltip = document.body.querySelector('[role="tooltip"]')
-        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.billingModeVideo`)
-        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.videoPrice`)
-        expect(tooltip?.textContent).toContain(`$0.05 ${pricingKeyPrefix}.unitPerSecond`)
-        expect(tooltip?.textContent).toContain('480p')
-        expect(tooltip?.textContent).toContain(`$0 ${pricingKeyPrefix}.unitPerSecond`)
-        expect(tooltip?.textContent).toContain('720p')
-        expect(tooltip?.textContent).toContain(`$0.12 ${pricingKeyPrefix}.unitPerSecond`)
+        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.billingModePerRequest`)
+        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.perRequestPrice`)
+        expect(tooltip?.textContent).toContain(`$0.05 ${pricingKeyPrefix}.unitPerRequest`)
+        expect(tooltip?.textContent).toContain('Tier A')
+        expect(tooltip?.textContent).toContain(`$0`)
+        expect(tooltip?.textContent).toContain('Tier B')
+        expect(tooltip?.textContent).toContain(`$0.12`)
         const model = wrapper.props('model')
         await wrapper.setProps({
           model: { ...model, pricing: { ...model.pricing!, per_request_price: null } }
         })
-        expect(tooltip?.textContent).not.toContain(`${pricingKeyPrefix}.videoPrice`)
-        expect(tooltip?.textContent).toContain(`$0.12 ${pricingKeyPrefix}.unitPerSecond`)
+        expect(tooltip?.textContent).not.toContain(`${pricingKeyPrefix}.perRequestPrice`)
+        expect(tooltip?.textContent).toContain(`$0.12`)
         await wrapper.setProps({
           model: { ...model, pricing: { ...model.pricing!, per_request_price: 0 } }
         })
-        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.videoPrice`)
-        expect(wrapper.findComponent({ name: 'PricingRow' }).text()).toContain(`$0 ${pricingKeyPrefix}.unitPerSecond`)
+        expect(tooltip?.textContent).toContain(`${pricingKeyPrefix}.perRequestPrice`)
+        expect(wrapper.findComponent({ name: 'PricingRow' }).text()).toContain(`$0`)
       } finally {
         wrapper.unmount()
       }
@@ -73,7 +73,7 @@ describe('SupportedModelChip', () => {
       props: {
         model: {
           name: 'gpt-test',
-          platform: '',
+          platform: 'openai',
           pricing: {
             billing_mode: 'token',
             input_price: 10e-6,

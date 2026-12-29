@@ -230,6 +230,19 @@ describe('useTableLoader', () => {
     })
   })
 
+  it('ignores an earlier page that finishes after the active request', async () => {
+    let finish!: (data: unknown) => void
+    const first = new Promise(resolve => { finish = resolve })
+    const fetchFn = createMockFetchFn([{ id: 2 }], 1, 1).mockReturnValueOnce(first)
+    const { load, items, pagination } = useTableLoader({ fetchFn })
+    const previous = load()
+    await load()
+    finish({ items: [{ id: 1 }], total: 300, pages: 15 })
+    await previous
+    expect(items.value).toEqual([{ id: 2 }])
+    expect(pagination.total).toBe(1)
+  })
+
   // --- 错误处理 ---
 
   describe('错误处理', () => {

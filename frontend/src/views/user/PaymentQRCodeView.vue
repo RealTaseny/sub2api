@@ -1,34 +1,57 @@
 <template>
   <AppLayout>
-    <div class="mx-auto flex max-w-md flex-col items-center space-y-6 py-8">
-      <h2 class="text-xl font-semibold text-gray-900 dark:text-white">
+    <section class="card mx-auto max-w-[478px] text-center">
+      <h2 class="flex items-center justify-center gap-2.5 border-b px-5 py-6 text-[19px] font-semibold">
+        <Icon name="creditCard" size="lg" class="shrink-0 text-primary-600 dark:text-primary-300" />
         {{ qrUrl ? scanTitle : t('payment.qr.payInNewWindow') }}
       </h2>
-      <div v-if="qrUrl" class="rounded-2xl bg-white p-6 shadow-lg dark:bg-dark-800">
-        <canvas ref="qrCanvas" class="mx-auto"></canvas>
+      <div class="flex flex-col items-center gap-4 p-5 sm:p-6">
+        <canvas
+          v-if="qrUrl"
+          ref="qrCanvas"
+          class="max-w-full rounded-lg bg-white"
+          :aria-label="scanTitle"
+        ></canvas>
+        <p v-if="qrUrl && !expired && scanHint" class="text-[13px] text-gray-500 dark:text-dark-400">
+          {{ scanHint }}
+        </p>
+        <div v-if="expired" class="w-full space-y-4" role="status">
+          <p class="text-lg font-medium text-red-600 dark:text-red-300">{{ t('payment.qr.expired') }}</p>
+          <button class="btn btn-primary" @click="router.push('/purchase')">
+            {{ t('payment.result.backToRecharge') }}
+          </button>
+        </div>
+        <div v-else class="w-full space-y-3" :class="{ 'border-t pt-4': qrUrl }">
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <Icon name="clock" size="sm" class="text-primary-600 dark:text-primary-300" />
+            <span class="text-[13px] text-gray-500 dark:text-dark-400">
+              {{ qrUrl ? t('payment.qr.expiresIn') : t('payment.qr.payInNewWindowHint') }}
+            </span>
+            <span class="text-[21px] font-semibold tabular-nums" role="timer">{{ countdownDisplay }}</span>
+          </div>
+          <p class="text-[13px] text-gray-500 dark:text-dark-400" role="status">
+            {{ t('payment.qr.waitingPayment') }}
+          </p>
+        </div>
+        <a
+          v-if="payUrl && !qrUrl && !expired"
+          :href="payUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary w-full"
+        >
+          {{ t('payment.qr.openPayWindow') }}
+        </a>
+        <button
+          v-if="!expired && orderId"
+          class="btn btn-secondary w-full"
+          :disabled="cancelling"
+          @click="handleCancel"
+        >
+          {{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}
+        </button>
       </div>
-      <!-- Scan prompt for QR code -->
-      <p v-if="qrUrl && !expired && scanHint" class="text-center text-sm text-gray-500 dark:text-gray-400">
-        {{ scanHint }}
-      </p>
-      <div v-if="expired" class="text-center">
-        <p class="text-lg font-medium text-red-500">{{ t('payment.qr.expired') }}</p>
-        <button class="btn btn-primary mt-4" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
-      </div>
-      <div v-else class="text-center">
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ qrUrl ? t('payment.qr.expiresIn') : t('payment.qr.payInNewWindowHint') }}</p>
-        <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">{{ countdownDisplay }}</p>
-        <p class="mt-2 text-sm text-gray-400 dark:text-gray-500">{{ t('payment.qr.waitingPayment') }}</p>
-      </div>
-      <a v-if="payUrl && !qrUrl && !expired" :href="payUrl" target="_blank" rel="noopener noreferrer"
-        class="btn btn-primary w-full py-3">
-        {{ t('payment.qr.openPayWindow') }}
-      </a>
-      <!-- Cancel button -->
-      <button v-if="!expired && orderId" class="btn btn-secondary w-full" :disabled="cancelling" @click="handleCancel">
-        {{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}
-      </button>
-    </div>
+    </section>
   </AppLayout>
 </template>
 
@@ -37,6 +60,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { usePaymentStore } from '@/stores/payment'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'

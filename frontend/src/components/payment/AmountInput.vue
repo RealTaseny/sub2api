@@ -1,70 +1,85 @@
 <template>
-  <div class="space-y-4">
-    <!-- Quick Amount Buttons -->
-    <div>
-      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('payment.quickAmounts') }}
-      </label>
-      <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
+  <div class="space-y-6">
+    <fieldset v-if="filteredAmounts.length" class="min-w-0">
+      <legend class="mb-4 text-[17px] font-semibold">{{ t('payment.quickAmounts') }}</legend>
+      <div class="grid grid-cols-3 gap-2 sm:gap-3">
         <button
           v-for="amt in filteredAmounts"
           :key="amt"
           type="button"
+          :aria-pressed="modelValue === amt"
           :class="[
-            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
+            'flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] border px-1 py-2 text-[17px] font-semibold tabular-nums transition duration-150 motion-safe:active:scale-[.97]',
             modelValue === amt
-              ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
-              : quoteFor(amt).percent > 0
-                ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
-                : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+              ? 'border-primary-600 bg-primary-50 text-primary-700 dark:border-primary-300 dark:bg-primary-900/30 dark:text-primary-300'
+              : 'hover:border-primary-400 hover:bg-primary-50/40 dark:hover:border-primary-400 dark:hover:bg-dark-700'
           ]"
           :data-testid="`quick-amount-${amt}`"
           @click="selectAmount(amt)"
         >
-          <!-- 促销价签（单行）：仅命中档位的金额显示；红底白字、内圈点线、右侧圆孔、整体旋转 -->
           <span
             v-if="quoteFor(amt).percent > 0"
-            class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
+            class="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-dark-700 dark:text-gray-200"
             data-testid="quick-amount-bonus-badge"
           >
-            <span
-              class="relative flex items-center gap-1 whitespace-nowrap rounded bg-red-600 py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-white shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-white/70 dark:bg-red-500 dark:ring-dark-800"
-            >
-              <span>{{ badgeText(amt) }}</span>
-              <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
-            </span>
+            {{ badgeText(amt) }}
           </span>
-          <span class="block">{{ amt }}</span>
-          <!-- 配置了优惠阶梯时，所有按钮都显示第二行，保持高度一致：赠金显示到账 USD，折扣显示折后实付 -->
+          <span class="inline-flex items-center gap-1.5">
+            <Icon v-if="modelValue === amt" name="checkCircle" size="sm" />
+            {{ amt }}
+          </span>
           <span
             v-if="showSecondLine"
-            :class="[
-              'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
-            ]"
+            class="block max-w-full break-words text-[11px] font-medium leading-tight text-gray-600 dark:text-dark-300"
             data-testid="quick-amount-credited"
-          >{{ secondLine(amt) }}</span>
+          >
+            {{ secondLine(amt) }}
+          </span>
         </button>
       </div>
-    </div>
-
-    <!-- Custom Amount Input -->
-    <div>
-      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('payment.customAmount') }}
-      </label>
-      <div class="relative">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500">
-          $
-        </span>
-        <input
-          type="text"
-          inputmode="decimal"
-          :value="customText"
-          :placeholder="placeholderText"
-          class="input w-full py-3 pl-8 pr-4"
-          @input="handleInput"
-        />
+    </fieldset>
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">
+      <label for="custom-recharge" class="shrink-0 text-sm font-medium">{{ t('payment.customAmount') }}</label>
+      <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <button
+          type="button"
+          data-amount-step="down"
+          class="amount-step"
+          :aria-label="t('personal.stepDown')"
+          aria-controls="custom-recharge"
+          :disabled="!canDecrease"
+          @click="stepAmount(-1)"
+        >
+          <span class="h-[1.5px] w-3 rounded bg-current" aria-hidden="true"></span>
+        </button>
+        <div class="relative flex min-w-0 flex-1 items-center">
+          <span class="pointer-events-none absolute left-3 text-[13px] text-gray-500 dark:text-dark-400">
+            {{ currencySymbol(currency) }}
+          </span>
+          <input
+            id="custom-recharge"
+            type="text"
+            inputmode="decimal"
+            :value="customText"
+            :placeholder="placeholderText"
+            class="input w-full tabular-nums"
+            :class="currencySymbol(currency).length > 1 ? 'pl-12' : 'pl-8'"
+            @input="handleInput"
+            @keydown.up.prevent="stepAmount(1)"
+            @keydown.down.prevent="stepAmount(-1)"
+          />
+        </div>
+        <button
+          type="button"
+          data-amount-step="up"
+          class="amount-step"
+          :aria-label="t('personal.stepUp')"
+          aria-controls="custom-recharge"
+          :disabled="!canIncrease"
+          @click="stepAmount(1)"
+        >
+          <Icon name="plus" size="md" :stroke-width="1.8" />
+        </button>
       </div>
     </div>
   </div>
@@ -75,7 +90,8 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
-import { formatPaymentAmount } from './currency'
+import { currencySymbol, formatPaymentAmount } from './currency'
+import Icon from '@/components/icons/Icon.vue'
 
 const props = withDefaults(defineProps<{
   amounts?: number[]
@@ -160,6 +176,19 @@ function selectAmount(amt: number) {
   emit('update:modelValue', amt)
 }
 
+const enteredAmount = computed(() => Number.parseFloat(customText.value) || 0)
+const canDecrease = computed(() => enteredAmount.value > Math.max(props.min, 0.01))
+const canIncrease = computed(() => props.max <= 0 || enteredAmount.value < props.max)
+
+function stepAmount(direction: 1 | -1) {
+  if (direction === 1 ? !canIncrease.value : !canDecrease.value) return
+  const next = Math.round(enteredAmount.value * 100) + direction * 100
+  const lower = Math.max(props.min, 0.01)
+  const upper = props.max > 0 ? props.max : Infinity
+  const bounded = Math.min(Math.max(next / 100, lower), upper)
+  if (Number.isFinite(bounded)) selectAmount(bounded)
+}
+
 function handleInput(e: Event) {
   const input = e.target as HTMLInputElement
   const val = input.value
@@ -186,3 +215,12 @@ watch(() => props.modelValue, (v) => {
   }
 }, { immediate: true })
 </script>
+
+<style scoped>
+.amount-step {
+  @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-gray-100 text-gray-900 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-dark-700 dark:text-white dark:hover:bg-dark-600;
+}
+.amount-step:active:enabled {
+  @apply bg-primary-50 text-primary-700 motion-safe:scale-95 dark:bg-primary-900/40 dark:text-primary-300;
+}
+</style>

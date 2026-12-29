@@ -1,109 +1,96 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-gray-50 px-4 dark:bg-dark-900">
-    <div class="w-full max-w-md space-y-6">
-      <!-- Loading -->
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+  <main class="flex min-h-screen items-center justify-center bg-gray-50 p-4 dark:bg-dark-950">
+    <section class="card w-full max-w-[464px] overflow-hidden [overflow-wrap:anywhere]">
+      <div v-if="loading" class="flex items-center justify-center py-20" role="status">
+        <Icon name="refresh" size="lg" class="animate-spin" />
+        <span class="sr-only">{{ t('common.loading') }}</span>
       </div>
       <template v-else>
-        <!-- Status Icon -->
-        <div class="text-center">
-          <div v-if="isSuccess"
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-            <svg class="h-10 w-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-              stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <div v-else-if="isPending"
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900/30">
-            <div class="h-10 w-10 animate-spin rounded-full border-4 border-yellow-500 border-t-transparent"></div>
-          </div>
-          <div v-else
-            class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
-            <svg class="h-10 w-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </div>
-          <h2 class="mt-4 text-2xl font-bold text-gray-900 dark:text-white">
-            {{ statusTitle }}
-          </h2>
-          <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+        <header class="flex flex-col items-center gap-3 border-b p-[26px] text-center" aria-live="polite">
+          <span
+            class="flex h-[50px] w-[50px] items-center justify-center rounded-full"
+            :class="isSuccess ? 'bg-primary-600 text-white' : isPending ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300' : 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-300'"
+          >
+            <Icon :name="isSuccess ? 'check' : isPending ? 'clock' : 'x'" size="xl" />
+          </span>
+          <h1 class="text-[22px] font-semibold">{{ statusTitle }}</h1>
+          <p v-if="isPending" class="text-[13px] text-gray-500 dark:text-dark-400">
             {{ t('payment.result.processingHint') }}
           </p>
-        </div>
+        </header>
         <!-- Order Info -->
-        <div v-if="order" class="rounded-xl bg-white p-5 shadow-sm dark:bg-dark-800">
-          <div class="space-y-3 text-sm">
-            <div v-if="hasOrderId(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
+        <div v-if="order" class="border-b px-5 py-6 sm:px-[26px]">
+          <div class="space-y-4 text-sm tabular-nums">
+            <div v-if="hasOrderId(order)" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">#{{ order.id }}</span>
             </div>
-            <div v-if="order.out_trade_no" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</span>
+            <div v-if="order.out_trade_no" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderNo') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ order.out_trade_no }}</span>
             </div>
-            <div v-if="hasAmountFields(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.baseAmount') }}</span>
+            <div v-if="hasAmountFields(order)" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.baseAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(baseAmount) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && order.fee_rate > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</span>
+            <div v-if="hasAmountFields(order) && order.fee_rate > 0" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(feeAmount) }}</span>
             </div>
-            <div v-if="hasAmountFields(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
-              <span class="font-bold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(order.pay_amount) }}</span>
+            <div v-if="hasAmountFields(order)" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.payAmount') }}</span>
+              <span class="font-bold text-primary-700 dark:text-primary-300">{{ formatGatewayAmount(order.pay_amount) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && orderBonusAmount(order) > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusAmount') }}</span>
+            <div v-if="hasAmountFields(order) && orderBonusAmount(order) > 0" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.bonusAmount') }}</span>
               <span class="font-medium text-amber-600 dark:text-amber-400">+${{ orderBonusAmount(order).toFixed(2) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
+            <div v-if="hasAmountFields(order) && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.creditedAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ order.order_type === 'balance' ? '$' + order.amount.toFixed(2) : formatGatewayAmount(order.amount) }}</span>
             </div>
-            <div v-if="hasPaymentType(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
+            <div v-if="hasPaymentType(order)" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.paymentMethod') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(order.payment_type), normalizedOrderPaymentType(order.payment_type)) }}</span>
             </div>
-            <div class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</span>
+            <div class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.status') }}</span>
               <OrderStatusBadge :status="displayOrderStatus(order.status)" />
             </div>
           </div>
         </div>
         <!-- EasyPay return info (when no order loaded) -->
-        <div v-else-if="returnInfo" class="rounded-xl bg-white p-5 shadow-sm dark:bg-dark-800">
-          <div class="space-y-3 text-sm">
-            <div v-if="returnInfo.outTradeNo" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
+        <div v-else-if="returnInfo" class="border-b px-5 py-6 sm:px-[26px]">
+          <div class="space-y-4 text-sm tabular-nums">
+            <div v-if="returnInfo.outTradeNo" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ returnInfo.outTradeNo }}</span>
             </div>
-            <div v-if="returnInfo.money" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
+            <div v-if="returnInfo.money" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.payAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(Number(returnInfo.money) || 0) }}</span>
             </div>
-            <div v-if="returnInfo.type" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
+            <div v-if="returnInfo.type" class="flex items-start justify-between gap-4 text-right [&>span:first-child]:shrink-0 [&>span:first-child]:text-left">
+              <span class="text-gray-500 dark:text-dark-400">{{ t('payment.orders.paymentMethod') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(returnInfo.type), normalizedOrderPaymentType(returnInfo.type)) }}</span>
             </div>
           </div>
         </div>
         <!-- Actions -->
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-3 p-5 sm:p-[26px]">
           <button class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
           <button class="btn btn-primary flex-1" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
         </div>
       </template>
-    </div>
-  </div>
+    </section>
+  </main>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,

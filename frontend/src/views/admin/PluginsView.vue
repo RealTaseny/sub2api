@@ -1,89 +1,56 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <section
-        class="flex flex-col gap-4 border-b border-gray-200 pb-5 dark:border-dark-700 sm:flex-row sm:items-end sm:justify-between"
-      >
-        <div class="min-w-0">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ t("admin.plugins.title") }}
-          </h2>
-          <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
-            {{ t("admin.plugins.description") }}
-          </p>
-          <div
-            class="mt-3 flex flex-wrap gap-2 text-xs text-gray-600 dark:text-gray-300"
-          >
-            <span class="rounded bg-gray-100 px-2 py-1 dark:bg-dark-700">{{
-              t("admin.plugins.onlyOpenAI")
-            }}</span>
-            <span class="rounded bg-gray-100 px-2 py-1 dark:bg-dark-700">{{
-              t("admin.plugins.noAccountCoupling")
-            }}</span>
-          </div>
+    <template #actions>
+      <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadPlugins">
+        <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading }" />
+        {{ t("common.refresh") }}
+      </button>
+      <button type="button" class="btn btn-primary" :disabled="uploading" @click="fileInput?.click()">
+        <Icon name="upload" size="sm" />
+        {{ uploading ? t("common.processing") : t("admin.plugins.upload") }}
+      </button>
+    </template>
+    <div class="space-y-5">
+      <input
+        ref="fileInput"
+        class="hidden"
+        type="file"
+        accept=".s2plugin,application/zip"
+        @change="handleFileSelected"
+      />
+      <div class="flex items-start gap-3 rounded-xl bg-primary-50 px-[18px] py-4 text-[13px] dark:bg-primary-900/30">
+        <Icon name="shield" size="md" class="shrink-0 text-primary-700 dark:text-primary-300" />
+        <div class="flex flex-wrap gap-x-3 gap-y-1">
+          <span class="font-semibold text-primary-700 dark:text-primary-300">{{ t("admin.plugins.onlyOpenAI") }}</span>
+          <span class="text-gray-700 dark:text-gray-300">{{ t("admin.plugins.noAccountCoupling") }}</span>
         </div>
-
-        <div class="flex flex-shrink-0 items-center gap-2">
-          <input
-            ref="fileInput"
-            class="hidden"
-            type="file"
-            accept=".s2plugin,application/zip"
-            @change="handleFileSelected"
-          />
-          <button
-            type="button"
-            class="btn btn-primary"
-            :disabled="uploading"
-            @click="fileInput?.click()"
-          >
-            <Icon name="upload" size="sm" />
-            {{ uploading ? t("common.processing") : t("admin.plugins.upload") }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            :disabled="loading"
-            :title="t('common.refresh')"
-            @click="loadPlugins"
-          >
-            <Icon name="refresh" size="sm" />
-            <span class="sr-only">{{ t("common.refresh") }}</span>
-          </button>
-        </div>
-      </section>
-
-      <p class="text-xs text-gray-500 dark:text-gray-400">
-        {{ t("admin.plugins.uploadHint") }}
-      </p>
-
-      <div
-        class="border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200"
-      >
-        <p>{{ t("admin.plugins.runtimeNotice") }}</p>
-        <p class="mt-1">{{ t("admin.plugins.menuNotice") }}</p>
       </div>
 
-      <div
-        v-if="loading"
-        class="flex min-h-48 items-center justify-center text-sm text-gray-500"
-      >
+      <FileTransferStatus
+        v-if="uploadName"
+        class="card p-4"
+        :name="uploadName"
+        :percent="percent"
+        :busy="uploading"
+      />
+      <div v-if="loading" class="flex min-h-48 items-center justify-center text-sm text-gray-500">
         {{ t("common.loading") }}
       </div>
-
       <div
         v-else-if="plugins.length === 0"
-        class="flex min-h-56 flex-col items-center justify-center border border-dashed border-gray-300 px-6 text-center dark:border-dark-600"
+        class="card flex min-h-[312px] flex-col items-center justify-center gap-3 p-6 text-center"
       >
-        <Icon name="cube" size="xl" class="text-gray-400" />
-        <p class="mt-3 font-medium text-gray-800 dark:text-gray-200">
-          {{ t("admin.plugins.empty") }}
-        </p>
-        <p class="mt-1 max-w-lg text-sm text-gray-500 dark:text-gray-400">
-          {{ t("admin.plugins.emptyHint") }}
-        </p>
+        <div class="grid h-14 w-14 place-items-center rounded-2xl bg-gray-50 text-primary-700 dark:bg-dark-700 dark:text-primary-300">
+          <Icon name="cube" size="xl" />
+        </div>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t("admin.plugins.empty") }}</h2>
+        <p class="text-sm text-gray-700 dark:text-gray-300">{{ t("admin.plugins.emptyHint") }}</p>
+        <p class="text-[13px] text-gray-500 dark:text-dark-400">{{ t("admin.plugins.uploadHint") }}</p>
+        <button type="button" class="btn btn-secondary" :disabled="uploading" @click="fileInput?.click()">
+          <Icon name="upload" size="sm" />
+          {{ t("admin.plugins.upload") }}
+        </button>
       </div>
-
       <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <article
           v-for="plugin in plugins"
@@ -223,6 +190,7 @@
                 >
               </label>
               <input
+                :aria-label="t('admin.plugins.rollout')"
                 :value="rolloutValues[plugin.id] ?? currentRollout(plugin)"
                 type="range"
                 min="1"
@@ -284,6 +252,15 @@
         </article>
       </div>
 
+      <aside class="flex items-start gap-3 text-[13px] leading-5 text-gray-500 dark:text-dark-400">
+        <Icon name="infoCircle" size="sm" class="mt-0.5 shrink-0" />
+        <div class="space-y-2">
+          <p v-if="plugins.length">{{ t("admin.plugins.uploadHint") }}</p>
+          <p>{{ t("admin.plugins.runtimeNotice") }}</p>
+          <p>{{ t("admin.plugins.menuNotice") }}</p>
+        </div>
+      </aside>
+
       <BaseDialog
         :show="configPlugin !== null"
         :title="
@@ -342,6 +319,8 @@ import {
 } from "@/api/admin";
 import { useAppStore } from "@/stores";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import FileTransferStatus from "@/components/admin/FileTransferStatus.vue";
+import { useUploadProgress } from "@/components/admin/useUploadProgress";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import Icon from "@/components/icons/Icon.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
@@ -369,6 +348,8 @@ const pluginStepUp = useStepUp();
 const plugins = ref<PluginInstallation[]>([]);
 const loading = ref(false);
 const uploading = ref(false);
+const uploadName = ref("");
+const { percent, transfer } = useUploadProgress();
 const busyID = ref<number | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const rolloutValues = ref<Record<number, number>>({});
@@ -426,15 +407,17 @@ async function handleFileSelected(event: Event): Promise<void> {
     appStore.showError(t("admin.plugins.fileRequired"));
     return;
   }
+  uploadName.value = file.name;
   uploading.value = true;
   try {
-    await pluginStepUp.run(() => adminAPI.plugins.upload(file));
+    await transfer((update) => pluginStepUp.run(() => adminAPI.plugins.upload(file, update)));
     appStore.showSuccess(t("admin.plugins.uploadSuccess"));
     await loadPlugins();
   } catch (error: unknown) {
     reportSensitiveActionError(error);
   } finally {
     uploading.value = false;
+    uploadName.value = "";
   }
 }
 

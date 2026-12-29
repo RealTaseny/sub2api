@@ -1,38 +1,41 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button @click="openCreateDialog" class="btn btn-primary">
+        <Icon name="plus" size="sm" />
+        {{ t('admin.announcements.createAnnouncement') }}
+      </button>
+    </template>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
           <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
+          <div class="relative w-full sm:w-[310px]">
+            <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               v-model="searchQuery"
               type="text"
               :placeholder="t('admin.announcements.searchAnnouncements')"
-              class="input"
+              class="input pl-10"
               @input="handleSearch"
             />
           </div>
           <Select
             v-model="filters.status"
             :options="statusFilterOptions"
-            class="w-40"
+            class="min-w-0 flex-1 sm:w-[152px] sm:flex-none"
             @change="handleStatusChange"
           />
 
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+
+          <div class="ml-auto flex shrink-0 items-center justify-end">
             <button
               @click="loadAnnouncements"
               :disabled="loading"
-              class="btn btn-secondary"
+              class="btn btn-secondary !px-3"
               :title="t('common.refresh')"
             >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.announcements.createAnnouncement') }}
+              <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
@@ -49,16 +52,8 @@
           @sort="handleSort"
         >
           <template #cell-title="{ value, row }">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-medium text-gray-900 dark:text-white">{{ value }}</span>
-              </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-                <span>#{{ row.id }}</span>
-                <span class="text-gray-300 dark:text-dark-700">·</span>
-                <span>{{ formatDateTime(row.created_at) }}</span>
-              </div>
-            </div>
+            <span class="block max-w-sm truncate font-semibold text-gray-900 dark:text-white" :title="value">{{ value }}</span>
+            <span class="mt-1 block font-mono text-xs text-gray-500 dark:text-dark-400">#{{ row.id }}</span>
           </template>
 
           <template #cell-status="{ value }">
@@ -68,8 +63,8 @@
                 value === 'active'
                   ? 'badge-success'
                   : value === 'draft'
-                    ? 'badge-gray'
-                    : 'badge-warning'
+                    ? 'badge-warning'
+                    : 'badge-gray'
               ]"
             >
               {{ statusLabel(value) }}
@@ -77,16 +72,7 @@
           </template>
 
           <template #cell-notify_mode="{ row }">
-            <span
-              :class="[
-                'badge',
-                row.notify_mode === 'popup'
-                  ? 'badge-warning'
-                  : 'badge-gray'
-              ]"
-            >
-              {{ row.notify_mode === 'popup' ? t('admin.announcements.notifyModeLabels.popup') : t('admin.announcements.notifyModeLabels.silent') }}
-            </span>
+            {{ row.notify_mode === 'popup' ? t('admin.announcements.notifyModeLabels.popup') : t('admin.announcements.notifyModeLabels.silent') }}
           </template>
 
           <template #cell-targeting="{ row }">
@@ -113,34 +99,18 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-1">
-              <button
-                @click="openPreview(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.preview')"
-              >
-                <Icon name="eye" size="sm" />
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300 px-2" @click="openPreview(row)">
+                {{ t('admin.announcements.preview') }}
               </button>
-              <button
-                @click="openReadStatus(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.readStatus')"
-              >
-                <Icon name="chartBar" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300 px-2" @click="openReadStatus(row)">
+                {{ t('admin.announcements.readStatus') }}
               </button>
-              <button
-                @click="openEditDialog(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300 px-2" @click="openEditDialog(row)">
+                {{ t('common.edit') }}
               </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
+              <button type="button" class="btn btn-ghost btn-sm text-primary-700 dark:text-primary-300 px-2 hover:text-red-700 dark:hover:text-red-400" @click="handleDelete(row)">
+                {{ t('common.delete') }}
               </button>
             </div>
           </template>
@@ -178,12 +148,12 @@
       <form id="announcement-form" @submit.prevent="handleSave" class="space-y-4">
         <div>
           <label class="input-label">{{ t('admin.announcements.form.title') }}</label>
-          <input v-model="form.title" type="text" class="input" required />
+          <input :aria-label="t('admin.announcements.form.title')" v-model="form.title" type="text" class="input" required />
         </div>
 
         <div>
           <label class="input-label">{{ t('admin.announcements.form.content') }}</label>
-          <textarea v-model="form.content" rows="6" class="input" required></textarea>
+          <textarea :aria-label="t('admin.announcements.form.content')" v-model="form.content" rows="6" class="input" required></textarea>
         </div>
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -201,12 +171,12 @@
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
-            <input v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
+            <input :aria-label="t('admin.announcements.form.startsAt')" v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
             <p class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
           </div>
           <div>
             <label class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
-            <input v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
+            <input :aria-label="t('admin.announcements.form.endsAt')" v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
             <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
           </div>
         </div>

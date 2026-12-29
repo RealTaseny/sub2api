@@ -1,39 +1,49 @@
 <template>
-  <div class="card">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-medium text-gray-900 dark:text-white">
+  <div class="card min-w-0">
+    <div class="border-b px-[18px] py-[18px] sm:px-[22px]">
+      <h2 class="text-[17px] font-semibold text-gray-900 dark:text-white">
         {{ t('profile.balanceNotify.title') }}
       </h2>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
         {{ t('profile.balanceNotify.description') }}
       </p>
     </div>
-    <div class="px-6 py-6 space-y-6">
+    <div class="p-[18px] sm:p-[22px] space-y-6">
       <!-- Enable toggle -->
-      <div class="flex items-center justify-between">
-        <label class="input-label mb-0">{{ t('profile.balanceNotify.enabled') }}</label>
-        <label class="relative inline-flex items-center cursor-pointer">
-          <input type="checkbox" v-model="notifyEnabled" @change="handleToggle" class="sr-only peer" />
-          <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 dark:peer-focus:ring-primary-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:after:border-gray-600 peer-checked:bg-primary-600"></div>
-        </label>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <label for="balance-notify" class="input-label mb-0">{{ t('profile.balanceNotify.enabled') }}</label>
+        <Toggle
+          id="balance-notify"
+          :model-value="notifyEnabled"
+          :aria-label="t('profile.balanceNotify.enabled')"
+          :disabled="savingEnabled"
+          @update:model-value="handleToggle"
+        />
       </div>
 
       <template v-if="notifyEnabled">
         <!-- Custom threshold with save button -->
         <div>
-          <label class="input-label">
+          <label for="notify-threshold" class="input-label">
             {{ t('profile.balanceNotify.threshold') }}
-            <span class="text-xs text-gray-400 ml-2">{{ t('profile.balanceNotify.thresholdHint') }}</span>
+            <span class="text-xs text-gray-500 dark:text-dark-400 ml-2">
+              {{ t('profile.balanceNotify.thresholdHint') }}
+            </span>
           </label>
           <div class="flex items-center gap-2">
-            <span class="text-gray-500">$</span>
+            <span class="text-gray-500 dark:text-dark-400">$</span>
             <input
+              id="notify-threshold"
               v-model.number="customThreshold"
               type="number"
               min="0"
               step="0.01"
-              class="input flex-1"
-              :placeholder="systemDefaultThreshold > 0 ? `${t('profile.balanceNotify.systemDefault')} $${systemDefaultThreshold}` : t('profile.balanceNotify.thresholdPlaceholder')"
+              class="input min-w-0 flex-1"
+              :placeholder="
+                systemDefaultThreshold > 0
+                  ? `${t('profile.balanceNotify.systemDefault')} $${systemDefaultThreshold}`
+                  : t('profile.balanceNotify.thresholdPlaceholder')
+              "
             />
             <button
               @click="handleThresholdUpdate"
@@ -47,21 +57,28 @@
 
         <!-- Email list with toggles -->
         <div>
-          <label class="input-label">{{ t('profile.balanceNotify.extraEmails') }}</label>
-          <p class="mb-2 text-xs text-yellow-600 dark:text-yellow-400">{{ t('profile.balanceNotify.extraEmailsHint') }}</p>
+          <h3 class="input-label">{{ t('profile.balanceNotify.extraEmails') }}</h3>
+          <p class="mb-2 text-xs text-gray-500 dark:text-dark-400">
+            {{ t('profile.balanceNotify.extraEmailsHint') }}
+          </p>
 
           <!-- Saved email entries -->
           <div v-if="emailEntries.length > 0" class="space-y-2 mb-3">
-            <div v-for="(entry, idx) in emailEntries" :key="idx"
-              class="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-dark-700 rounded-lg">
-              <div class="flex items-center gap-2 min-w-0 flex-1">
-                <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input type="checkbox" :checked="!entry.disabled" @change="handleEmailToggle(entry)" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:after:border-gray-500 peer-checked:bg-primary-600"></div>
-                </label>
-                <span class="text-sm text-gray-700 dark:text-gray-300 truncate">{{ entry.email }}</span>
+            <div
+              v-for="entry in emailEntries"
+              :key="entry.email"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2.5 dark:bg-dark-700"
+            >
+              <div class="flex min-w-0 flex-1 basis-40 items-center gap-2">
+                <Toggle
+                  :model-value="!entry.disabled"
+                  :aria-label="entry.email"
+                  :disabled="updatingEmails.has(entry.email)"
+                  @update:model-value="handleEmailToggle(entry)"
+                />
+                <span class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300">{{ entry.email }}</span>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex flex-wrap items-center gap-2">
                 <template v-if="!entry.verified">
                   <!-- Inline verify flow for saved unverified emails -->
                   <template v-if="verifyingEmail === entry.email">
@@ -69,29 +86,53 @@
                       v-model="verifyCode"
                       type="text"
                       maxlength="6"
-                      class="w-20 rounded border border-gray-300 px-2 py-1 text-xs dark:border-dark-500 dark:bg-dark-700"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      :aria-label="t('profile.balanceNotify.codePlaceholder')"
+                      class="input h-9 max-w-[102px] px-2 py-1 text-sm tabular-nums"
                       :placeholder="t('profile.balanceNotify.codePlaceholder')"
                     />
-                    <button @click="verifySavedEmail(entry.email)" :disabled="!verifyCode || verifyCode.length !== 6 || verifyingSaved" class="text-xs text-primary-600 hover:text-primary-700">
+                    <button
+                      @click="verifySavedEmail(entry.email)"
+                      :disabled="!verifyCode || verifyCode.length !== 6 || verifyingSaved"
+                      class="min-h-7 text-xs font-medium text-primary-700 hover:underline dark:text-primary-300"
+                    >
                       {{ t('profile.balanceNotify.verify') }}
                     </button>
-                    <span v-if="verifyCountdown > 0" class="text-xs text-gray-400">{{ verifyCountdown }}s</span>
-                    <button v-else @click="sendCodeForSaved(entry.email)" :disabled="sendingSavedCode" class="text-xs text-gray-500 hover:text-gray-700">
+                    <span v-if="verifyCountdown > 0" class="text-xs text-gray-500 dark:text-dark-400">
+                      {{ verifyCountdown }}s
+                    </span>
+                    <button
+                      v-else
+                      @click="sendCodeForSaved(entry.email)"
+                      :disabled="sendingSavedCode"
+                      class="min-h-7 text-xs text-gray-600 hover:underline dark:text-dark-300"
+                    >
                       {{ t('profile.balanceNotify.resend') }}
                     </button>
-                    <button @click="verifyingEmail = ''" class="text-xs text-gray-400 hover:text-gray-600">
+                    <button
+                      @click="verifyingEmail = ''"
+                      class="text-xs text-gray-500 dark:text-dark-400 hover:text-gray-600"
+                    >
                       {{ t('common.cancel') }}
                     </button>
                   </template>
                   <template v-else>
-                    <button @click="sendCodeForSaved(entry.email)" :disabled="sendingSavedCode" class="text-xs text-primary-600 hover:text-primary-700">
+                    <button
+                      @click="sendCodeForSaved(entry.email)"
+                      :disabled="sendingSavedCode"
+                      class="min-h-7 text-xs font-medium text-primary-700 hover:underline dark:text-primary-300"
+                    >
                       {{ t('profile.balanceNotify.verify') }}
                     </button>
-                    <span class="text-xs text-yellow-500">{{ t('profile.balanceNotify.unverified') }}</span>
+                    <span class="badge badge-warning">{{ t('profile.balanceNotify.unverified') }}</span>
                   </template>
                 </template>
-                <span v-else class="text-xs text-green-500">{{ t('profile.balanceNotify.verified') }}</span>
-                <button @click="handleRemoveEmail(entry.email)" class="text-red-500 hover:text-red-700 text-xs">
+                <span v-else class="badge badge-success">{{ t('profile.balanceNotify.verified') }}</span>
+                <button
+                  @click="handleRemoveEmail(entry.email)"
+                  class="min-h-7 text-red-700 hover:underline dark:text-red-300 text-xs"
+                >
                   {{ t('profile.balanceNotify.removeEmail') }}
                 </button>
               </div>
@@ -100,30 +141,56 @@
 
           <!-- Pending (unverified) emails in verification flow -->
           <div v-if="pendingEmails.length > 0" class="space-y-2 mb-3">
-            <div v-for="(pe, idx) in pendingEmails" :key="pe.email"
-              class="flex items-center gap-2 px-3 py-2 bg-yellow-50 dark:bg-yellow-900/10 rounded-lg border border-yellow-200 dark:border-yellow-800">
-              <span class="flex-1 text-sm text-gray-700 dark:text-gray-300">{{ pe.email }}</span>
-              <div v-if="!pe.codeSent" class="flex items-center gap-1">
-                <button @click="sendCodeFor(idx)" :disabled="pe.sending" class="text-xs text-primary-600 hover:text-primary-700">
+            <div
+              v-for="(pe, idx) in pendingEmails"
+              :key="pe.email"
+              class="flex flex-wrap items-center gap-2 rounded-xl border border-yellow-200 bg-yellow-50 px-3 py-2.5 dark:border-yellow-800 dark:bg-yellow-900/10"
+            >
+              <span class="min-w-0 flex-1 basis-40 break-all text-sm text-gray-700 dark:text-gray-300">
+                {{ pe.email }}
+              </span>
+              <div v-if="!pe.codeSent" class="flex flex-wrap items-center gap-2">
+                <button
+                  @click="sendCodeFor(idx)"
+                  :disabled="pe.sending"
+                  class="min-h-7 text-xs font-medium text-primary-700 hover:underline dark:text-primary-300"
+                >
                   {{ t('profile.balanceNotify.sendCode') }}
                 </button>
-                <button @click="pendingEmails.splice(idx, 1)" class="text-xs text-red-500 hover:text-red-700 ml-1">
+                <button
+                  @click="pendingEmails.splice(idx, 1)"
+                  class="text-xs min-h-7 text-red-700 hover:underline dark:text-red-300 ml-1"
+                >
                   {{ t('profile.balanceNotify.removeEmail') }}
                 </button>
               </div>
-              <div v-else class="flex items-center gap-1">
+              <div v-else class="flex flex-wrap items-center gap-2">
                 <input
                   v-model="pe.code"
                   type="text"
                   maxlength="6"
-                  class="w-20 rounded border border-gray-300 px-2 py-1 text-xs dark:border-dark-500 dark:bg-dark-700"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  :aria-label="t('profile.balanceNotify.codePlaceholder')"
+                  class="input h-9 max-w-[102px] px-2 py-1 text-sm tabular-nums"
                   :placeholder="t('profile.balanceNotify.codePlaceholder')"
                 />
-                <button @click="verifyPending(idx)" :disabled="!pe.code || pe.code.length !== 6 || pe.verifying" class="text-xs text-primary-600 hover:text-primary-700">
+                <button
+                  @click="verifyPending(idx)"
+                  :disabled="!pe.code || pe.code.length !== 6 || pe.verifying"
+                  class="min-h-7 text-xs font-medium text-primary-700 hover:underline dark:text-primary-300"
+                >
                   {{ t('profile.balanceNotify.verify') }}
                 </button>
-                <span v-if="pe.countdown > 0" class="text-xs text-gray-400">{{ pe.countdown }}s</span>
-                <button v-else @click="sendCodeFor(idx)" :disabled="pe.sending" class="text-xs text-gray-500 hover:text-gray-700">
+                <span v-if="pe.countdown > 0" class="text-xs text-gray-500 dark:text-dark-400">
+                  {{ pe.countdown }}s
+                </span>
+                <button
+                  v-else
+                  @click="sendCodeFor(idx)"
+                  :disabled="pe.sending"
+                  class="min-h-7 text-xs text-gray-600 hover:underline dark:text-dark-300"
+                >
                   {{ t('profile.balanceNotify.resend') }}
                 </button>
               </div>
@@ -135,19 +202,16 @@
             <input
               v-model="newEmail"
               type="email"
-              class="input flex-1"
+              :aria-label="t('profile.balanceNotify.emailPlaceholder')"
+              class="input min-w-0 flex-1"
               :placeholder="t('profile.balanceNotify.emailPlaceholder')"
               @keyup.enter="addPendingEmail"
             />
-            <button
-              @click="addPendingEmail"
-              :disabled="!newEmail"
-              class="btn btn-secondary whitespace-nowrap"
-            >
+            <button @click="addPendingEmail" :disabled="!newEmail" class="btn btn-secondary whitespace-nowrap">
               {{ t('common.add') }}
             </button>
           </div>
-          <p v-else class="text-xs text-gray-400">
+          <p v-else class="text-xs text-gray-500 dark:text-dark-400">
             {{ t('profile.balanceNotify.maxEmailsReached') }}
           </p>
         </div>
@@ -159,6 +223,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Toggle from '@/components/common/Toggle.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { userAPI } from '@/api'
@@ -195,6 +260,8 @@ const emailEntries = ref<NotifyEmailEntry[]>([...props.extraEmails])
 const pendingEmails = ref<PendingEmail[]>([])
 const newEmail = ref('')
 const savingThreshold = ref(false)
+const savingEnabled = ref(false)
+const updatingEmails = ref(new Set<string>())
 
 // State for verifying saved unverified emails
 const verifyingEmail = ref('')
@@ -228,13 +295,18 @@ onUnmounted(() => {
   if (verifyTimer) clearInterval(verifyTimer)
 })
 
-const handleToggle = async () => {
+const handleToggle = async (enabled: boolean) => {
+  if (savingEnabled.value) return
+  savingEnabled.value = true
+  notifyEnabled.value = enabled
   try {
     const updated = await userAPI.updateProfile({ balance_notify_enabled: notifyEnabled.value })
     authStore.user = updated
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
-    notifyEnabled.value = !notifyEnabled.value
+    notifyEnabled.value = props.enabled
+  } finally {
+    savingEnabled.value = false
   }
 }
 
@@ -253,6 +325,8 @@ const handleThresholdUpdate = async () => {
 }
 
 async function handleEmailToggle(entry: NotifyEmailEntry) {
+  if (updatingEmails.value.has(entry.email)) return
+  updatingEmails.value.add(entry.email)
   const newDisabled = !entry.disabled
   try {
     const updated = await userAPI.toggleNotifyEmail(entry.email, newDisabled)
@@ -260,6 +334,8 @@ async function handleEmailToggle(entry: NotifyEmailEntry) {
     emailEntries.value = [...updated.balance_notify_extra_emails]
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
+  } finally {
+    updatingEmails.value.delete(entry.email)
   }
 }
 

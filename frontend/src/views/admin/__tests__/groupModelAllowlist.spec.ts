@@ -135,8 +135,8 @@ describe("addCustomModelAllowlistItem", () => {
 
   it("appends a trimmed entry as selected", () => {
     const s = state();
-    expect(addCustomModelAllowlistItem(s, "  claude-sonnet-4.5  ")).toBeNull();
-    expect(s.items.at(-1)).toEqual({ id: "claude-sonnet-4.5", selected: true });
+    expect(addCustomModelAllowlistItem(s, "  gpt-5.5  ")).toBeNull();
+    expect(s.items.at(-1)).toEqual({ id: "gpt-5.5", selected: true });
   });
 
   it("accepts trailing wildcard entries", () => {
@@ -152,9 +152,9 @@ describe("addCustomModelAllowlistItem", () => {
   it("accepts wildcards at any position", () => {
     const s = state();
     expect(addCustomModelAllowlistItem(s, "gpt-*-5.4")).toBeNull();
-    expect(addCustomModelAllowlistItem(s, "*codex")).toBeNull();
-    expect(addCustomModelAllowlistItem(s, "gpt-*-codex-*")).toBeNull();
-    expect(buildModelAllowlistConfig(s).models).toEqual(["gpt-*-5.4", "*codex", "gpt-*-codex-*"]);
+    expect(addCustomModelAllowlistItem(s, "*mini")).toBeNull();
+    expect(addCustomModelAllowlistItem(s, "gpt-*-mini-*")).toBeNull();
+    expect(buildModelAllowlistConfig(s).models).toEqual(["gpt-*-5.4", "*mini", "gpt-*-mini-*"]);
   });
 
   it("rejects duplicates case-insensitively", () => {

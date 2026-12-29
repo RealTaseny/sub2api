@@ -54,6 +54,7 @@ const messages: Record<string, string> = {
   'keys.status.active': 'Active',
   'keys.status.expired': 'Expired',
   'keys.status.inactive': 'Inactive',
+  'keys.status.disabled': 'Disabled',
   'keys.status.quota_exhausted': 'Quota exhausted',
   'keys.usage': 'Usage',
 }
@@ -140,7 +141,7 @@ const createApiKey = (): ApiKey => ({
 })
 
 const AppLayoutStub = {
-  template: '<div><slot /></div>',
+  template: '<div><slot name="actions" /><slot /></div>',
 }
 
 const TablePageLayoutStub = {
@@ -173,6 +174,7 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
+        <div data-test="status"><slot name="cell-status" :value="row.status" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
@@ -276,6 +278,7 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(keysAPI.toggleStatus).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -298,99 +301,6 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
-  })
-
-  it.each([
-    { platform: 'openai', choice: 'codexHttp', app: 'codex', webSocket: false },
-    { platform: 'openai', choice: 'codexWebSocket', app: 'codex', webSocket: true },
-    { platform: 'antigravity', choice: 'geminiCli', app: 'gemini', webSocket: undefined },
-  ])('imports a $platform key to CC Switch after choosing $choice', async ({ platform, choice, app, webSocket }) => {
-    listKeys.mockResolvedValueOnce({
-      items: [{ ...createApiKey(), group_id: 1, group: { id: 1, name: 'Test group', platform } }],
-      total: 1,
-      page: 1,
-      page_size: 20,
-      pages: 1,
-    })
-    const wrapper = await mountView()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-
-    try {
-      const importButton = getButtonByText(wrapper, 'keys.importToCcSwitch')
-      await importButton.trigger('click')
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-      await wrapper.get('[data-test="close-dialog"]').trigger('click')
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-      expect(open).not.toHaveBeenCalled()
-
-      await importButton.trigger('click')
-      await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-      expect(open).toHaveBeenCalledTimes(1)
-      expect(open).toHaveBeenCalledWith(expect.stringMatching(/^ccswitch:\/\/v1\/import\?/), '_self')
-      const params = new URL(open.mock.calls[0][0] as string).searchParams
-      expect(params.get('app')).toBe(app)
-
-      if (webSocket === undefined) {
-        expect(params.get('endpoint')).toBe(`${window.location.origin}/antigravity`)
-        expect(params.has('config')).toBe(false)
-      } else {
-        const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
-        const [, provider] = config.split('[model_providers.sub2api]\n')
-        expect(provider).toContain(`\nsupports_websockets = ${webSocket}\n`)
-        expect(provider).toContain(`base_url = "${window.location.origin}"`)
-        expect(provider).toContain('experimental_bearer_token = "sk-test-key"')
-      }
-    } finally {
-      open.mockRestore()
-      wrapper.unmount()
-    }
-  })
-
-  it.each([
-    { choice: 'claudeCode', app: 'claude' },
-    { choice: 'codexHttp', app: 'codex' },
-    { choice: 'geminiCli', app: 'gemini' },
-  ])('imports a composite key to CC Switch as $app after choosing $choice', async ({ choice, app }) => {
-    listKeys.mockResolvedValueOnce({
-      items: [{ ...createApiKey(), group_id: 1, group: { id: 1, name: 'Composite group', platform: 'composite' } }],
-      total: 1,
-      page: 1,
-      page_size: 20,
-      pages: 1,
-    })
-    const wrapper = await mountView()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-
-    try {
-      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-      expect(open).not.toHaveBeenCalled()
-      const dialogText = wrapper.get('[role="dialog"]').text()
-      expect(dialogText).toContain('keys.ccsClientSelect.claudeCode')
-      expect(dialogText).toContain('keys.ccsClientSelect.codexHttp')
-      expect(dialogText).toContain('keys.ccsClientSelect.geminiCli')
-      expect(dialogText).not.toContain('keys.ccsClientSelect.codexWebSocket')
-
-      await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-      expect(open).toHaveBeenCalledTimes(1)
-      const params = new URL(open.mock.calls[0][0] as string).searchParams
-      expect(params.get('app')).toBe(app)
-
-      if (app === 'claude' || app === 'gemini') {
-        expect(params.get('endpoint')).toBe(window.location.origin)
-        expect(params.has('config')).toBe(false)
-      } else {
-        const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
-        const [, provider] = config.split('[model_providers.sub2api]\n')
-        expect(provider).toContain('\nsupports_websockets = false\n')
-        expect(provider).toContain(`base_url = "${window.location.origin}"`)
-      }
-    } finally {
-      open.mockRestore()
-      wrapper.unmount()
-    }
   })
 
   it.each([
@@ -428,6 +338,59 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(updateKey).toHaveBeenNthCalledWith(2, key.id, expect.objectContaining({ name: 'Unsaved name', status: formStatus }))
     wrapper.unmount()
+  })
+
+  it('shows the disabled state and filters by its exact stored value', async () => {
+    const key: ApiKey = { ...createApiKey(), status: 'disabled' }
+    listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="status"]').text()).toBe('Disabled')
+    const select = wrapper.findAllComponents({ name: 'Select' })
+      .find((item) => item.props('options').some((option: { value: unknown }) => option.value === 'disabled'))!
+    for (const status of ['disabled', 'inactive']) {
+      select.vm.$emit('update:modelValue', status)
+      await flushPromises()
+      expect(listKeys.mock.calls.at(-1)?.[2]).toMatchObject({ status })
+    }
+  })
+
+  it('leaves an existing disabled state alone on unrelated edits', async () => {
+    const key: ApiKey = { ...createApiKey(), group_id: 1, status: 'disabled' }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateKey.mockResolvedValue(key)
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get('[data-tour="key-form-name"]').setValue('Renamed')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(key.id, expect.objectContaining({ name: 'Renamed' }))
+    expect(updateKey.mock.calls[0][1]).not.toHaveProperty('status')
+  })
+
+  it.each([
+    ['disabled', 'active'], ['inactive', 'active'], ['active', 'inactive']
+  ] as const)('uses the writable API state when toggling %s to %s', async (initial, expected) => {
+    const key: ApiKey = { ...createApiKey(), status: initial }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    vi.mocked(keysAPI.toggleStatus).mockResolvedValue({ ...key, status: expected })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, expected === 'active' ? 'keys.enable' : 'keys.disable').trigger('click')
+    await flushPromises()
+    expect(keysAPI.toggleStatus).toHaveBeenCalledWith(key.id, expected)
+  })
+
+  it('reorders columns without changing visibility or moving the pinned ends', async () => {
+    const wrapper = await mountView()
+    const initial = visibleColumnKeys(wrapper)
+    await wrapper.get('button[title="Column Settings"]').trigger('click')
+    await wrapper.get('[data-column-key="group"] [aria-pressed]').trigger('keydown.up', { altKey: true })
+    await flushPromises()
+    const moved = visibleColumnKeys(wrapper)
+    expect(moved).toEqual(['name', 'group', 'key', ...initial.slice(3)])
+    wrapper.unmount()
+    const reloaded = await mountView()
+    expect(visibleColumnKeys(reloaded)).toEqual(moved)
+    expect(moved.at(-1)).toBe('actions')
   })
 
   it('uses the default API key columns with low-frequency columns hidden', async () => {
@@ -656,98 +619,39 @@ describe('user KeysView column settings', () => {
     )
   })
 
-  describe('create provider selection', () => {
-    const platforms = ['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'gemini', 'grok', 'antigravity', 'composite', 'opencode_go', 'typesafe']
-    const availableGroups = platforms.map((platform, index) => ({
-      id: index + 1,
-      // Deliberately ambiguous names: classification must follow the platform.
-      name: `Shared group ${index + 1}`,
-      platform,
-      rate_multiplier: 1,
-      subscription_type: 'standard',
-    }))
+  describe('key group selection', () => {
     const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[data-tour="key-form-group"]')
-    const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('options').map((option: { value: number }) => option.value)
-    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
     const openCreate = async () => {
       const wrapper = await mountView()
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
       return wrapper
     }
 
-    beforeEach(() => {
-      getAvailableGroups.mockResolvedValue(availableGroups)
-    })
-
-    it('classifies all configured platforms and retains the complete table filter', async () => {
+    it('offers active OpenAI groups directly, excluding retired groups and platforms', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { id: 1, platform: 'openai', status: 'active', name: 'Primary' },
+        { id: 2, platform: 'retired', status: 'active', name: 'Retired provider' },
+        { id: 3, platform: 'openai', status: 'disabled', name: 'Retired group' }
+      ])
       const wrapper = await openCreate()
-      expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)
-      expect(optionIds(wrapper)).toEqual([1])
-      await chooseProvider(wrapper, 'openai')
-      expect(optionIds(wrapper)).toEqual([2])
-      await chooseProvider(wrapper, 'domestic')
-      expect(optionIds(wrapper)).toEqual([3, 4, 5, 6])
-      await chooseProvider(wrapper, 'other')
-      expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11, 12])
-      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(14)
-    })
-
-    it('clears the previous group on provider change and submits only the newly selected group', async () => {
-      const wrapper = await openCreate()
+      expect(groupSelect(wrapper).props('options')).toEqual([expect.objectContaining({ value: 1, label: 'Primary' })])
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
       await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
-      await chooseProvider(wrapper, 'domestic')
-      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
-      await wrapper.get('#key-form').trigger('submit')
-      expect(keysAPI.create).not.toHaveBeenCalled()
-      expect(showError).toHaveBeenCalledWith('keys.groupRequired')
-
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
-      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 5 })
+      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 1 })
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
       expect(keysAPI.create).toHaveBeenCalledOnce()
-      expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 5])
+      expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 1])
     })
 
-    it('defaults to a provider with available groups and disables empty categories', async () => {
-      getAvailableGroups.mockResolvedValue([availableGroups[5]])
+    it('handles unavailable groups without creating a key', async () => {
       const wrapper = await openCreate()
-      expect(wrapper.get<HTMLInputElement>('input[value="domestic"]').element.checked).toBe(true)
-      expect(wrapper.get<HTMLInputElement>('input[value="anthropic"]').element.disabled).toBe(true)
-      expect(optionIds(wrapper)).toEqual([6])
-    })
-
-    it('shows the empty state when no groups are available', async () => {
-      getAvailableGroups.mockResolvedValue([])
-      const wrapper = await openCreate()
-      expect(wrapper.get('[data-tour="key-form-provider"]').text()).toContain('common.noGroupsAvailable')
-      expect(optionIds(wrapper)).toEqual([])
-      expect(wrapper.findAll<HTMLInputElement>('input[name="key-provider"]').every((input) => input.element.disabled)).toBe(true)
-    })
-
-    it('selects an available provider when groups arrive after opening', async () => {
-      let resolveGroups!: (value: typeof availableGroups) => void
-      getAvailableGroups.mockReturnValue(new Promise((resolve) => { resolveGroups = resolve }))
-      const wrapper = await openCreate()
-      resolveGroups([availableGroups[1]])
+      expect(groupSelect(wrapper).props('options')).toEqual([])
+      await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
+      await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
-      expect(wrapper.get<HTMLInputElement>('input[value="openai"]').element.checked).toBe(true)
-      expect(optionIds(wrapper)).toEqual([2])
-    })
-
-    it('resets provider and group when reopening create, and preserves edit options', async () => {
-      const wrapper = await openCreate()
-      await chooseProvider(wrapper, 'domestic')
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
-      await wrapper.get('[data-test="close-dialog"]').trigger('click')
-      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
-      expect(optionIds(wrapper)).toEqual([1])
-      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
-      await wrapper.get('[data-test="close-dialog"]').trigger('click')
-      await getButtonByText(wrapper, 'common.edit').trigger('click')
-      expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
-      expect(optionIds(wrapper)).toHaveLength(12)
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('keys.groupRequired')
     })
   })
 

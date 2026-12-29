@@ -44,33 +44,27 @@ describe('UserPlatformQuotaCell', () => {
     const w = mount(UserPlatformQuotaCell, {
       props: {
         quotas: [
-          item({ platform: 'anthropic', daily_limit_usd: 100, daily_usage_usd: 30,
+          item({ platform: 'openai', daily_limit_usd: 100, daily_usage_usd: 30,
                  weekly_limit_usd: null, weekly_usage_usd: 0,
                  monthly_limit_usd: 2000, monthly_usage_usd: 90.5 }),
         ],
       },
     })
     const html = w.html()
-    expect(html).toContain('anthropic')
+    expect(html).toContain('openai')
     expect(html).toContain('30/100')
     expect(html).toContain('0/—')
     expect(html).toContain('90.5/2000')
   })
 
-  it('多平台按固定顺序展示 TypeSafe，且仅展示有限额的平台', () => {
-    const w = mount(UserPlatformQuotaCell, {
-      props: {
-        quotas: [
-          item({ platform: 'gemini', monthly_limit_usd: 50 }),
-          item({ platform: 'typesafe', daily_limit_usd: 5 }),
-          item({ platform: 'anthropic', daily_limit_usd: 10 }),
-          item({ platform: 'openai', daily_usage_usd: 9 }),
-        ],
-      },
+  it('only displays quotas for supported platforms', () => {
+    const wrapper = mount(UserPlatformQuotaCell, {
+      props: { quotas: [
+        item({ platform: 'retired' as PlatformQuotaItem['platform'], daily_limit_usd: 5 }),
+        item({ platform: 'openai', weekly_limit_usd: 25 }),
+      ] },
     })
-    const text = w.text()
-    expect(text.indexOf('anthropic')).toBeLessThan(text.indexOf('gemini'))
-    expect(text.indexOf('gemini')).toBeLessThan(text.indexOf('typesafe'))
-    expect(text).not.toContain('openai')
+    expect(wrapper.text()).toContain('openai')
+    expect(wrapper.text()).not.toContain('retired')
   })
 })

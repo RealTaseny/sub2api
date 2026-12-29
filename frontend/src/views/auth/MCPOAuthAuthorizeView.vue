@@ -1,64 +1,69 @@
 <template>
-  <main class="min-h-screen bg-gray-50 px-4 py-8 dark:bg-dark-950 sm:py-12">
-    <section class="card mx-auto max-w-2xl p-5 sm:p-8" aria-labelledby="mcp-consent-title" :aria-busy="loading || submitting">
-      <div class="mb-6 flex items-start gap-3">
-        <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="mcp" size="lg" /></div>
-        <div>
-          <h1 id="mcp-consent-title" class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('mcp.consentTitle') }}</h1>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.consentDescription') }}</p>
+  <div class="flex min-h-screen flex-col bg-gray-50 dark:bg-dark-950">
+    <PublicHeader :site-name="appStore.siteName" :site-logo="siteLogo" />
+    <div class="flex flex-1 items-center py-6 sm:py-10">
+      <main class="card mx-auto w-[calc(100%-32px)] max-w-[936px] p-5 sm:w-[calc(100%-80px)] sm:p-9" aria-labelledby="mcp-consent-title" :aria-busy="loading || submitting">
+        <div class="mb-7 flex items-start gap-4 sm:items-center">
+          <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-950 dark:text-primary-300"><Icon name="mcp" size="lg" /></div>
+          <div>
+            <h1 id="mcp-consent-title" class="text-xl font-semibold leading-9 text-gray-900 sm:text-[26px] dark:text-white">{{ t('mcp.consentTitle') }}</h1>
+            <p class="mt-2 text-[15px] leading-6 text-gray-500 dark:text-dark-300">{{ t('mcp.consentDescription') }}</p>
+          </div>
         </div>
-      </div>
-      <p v-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.consentLoading') }}</p>
-      <div v-else-if="previewError" class="space-y-4">
-        <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ previewError }}</p>
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.consentRetryHint') }}</p>
-        <RouterLink to="/settings/mcp" class="btn btn-secondary">{{ t('mcp.backToConnections') }}</RouterLink>
-      </div>
-      <form v-else-if="consent" class="space-y-6" @submit.prevent="decide(true)">
-        <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-900">
-          <dl class="space-y-4 text-sm">
+        <p v-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-dark-300">{{ t('mcp.consentLoading') }}</p>
+        <div v-else-if="previewError" class="space-y-4">
+          <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ previewError }}</p>
+          <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('mcp.consentRetryHint') }}</p>
+          <RouterLink to="/settings/mcp" class="btn btn-secondary">{{ t('mcp.backToConnections') }}</RouterLink>
+        </div>
+        <form v-else-if="consent" class="grid min-w-0 gap-6 md:grid-cols-[minmax(0,424fr)_minmax(0,408fr)] md:gap-8" @submit.prevent="decide(true)">
+          <div class="min-w-0 rounded-xl bg-gray-50 p-4 sm:p-[22px] md:min-h-[434px] dark:bg-dark-900">
+            <dl class="space-y-3 text-[13px] leading-5">
+              <div>
+                <dt class="text-gray-500 dark:text-dark-300">{{ t('mcp.applicationName') }}</dt>
+                <dd data-testid="client-name" class="mt-1 break-all text-base font-semibold text-gray-900 dark:text-white">{{ consent.client_name }}</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500 dark:text-dark-300">{{ t('mcp.clientId') }}</dt>
+                <dd class="mt-1 break-all font-mono text-xs text-gray-700 dark:text-gray-200" :title="consent.client_id">{{ consent.client_id }}</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500 dark:text-dark-300">{{ t('mcp.returnAddress') }}</dt>
+                <dd data-testid="redirect-origin" class="mt-1 break-all font-semibold text-gray-900 dark:text-white">{{ redirectOrigin }}</dd>
+                <dd data-testid="redirect-uri" class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.redirect_uri }}</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500 dark:text-dark-300">{{ t('mcp.requestedAccess') }}</dt>
+                <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t('mcp.requestedAccessDescription') }}</dd>
+                <dd class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.resource }}</dd>
+              </div>
+            </dl>
+            <p class="mt-3 border-t border-gray-200 pt-3 text-[13px] leading-[22px] text-amber-800 dark:border-dark-700 dark:text-amber-300">{{ t('mcp.untrustedApplicationHint') }}</p>
+          </div>
+          <div class="min-w-0 space-y-6">
+            <p v-if="authStore.user?.email" class="break-all text-sm text-gray-600 dark:text-gray-300">{{ t('mcp.signedInAs', { email: authStore.user.email }) }}</p>
             <div>
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.applicationName') }}</dt>
-              <dd data-testid="client-name" class="mt-1 break-all text-lg font-semibold text-gray-900 dark:text-white">{{ consent.client_name }}</dd>
+              <label for="mcp-consent-scope" class="input-label">{{ t('mcp.scope') }}</label>
+              <Select id="mcp-consent-scope" :model-value="scope" :options="scopeOptions" :disabled="submitting" aria-describedby="mcp-scope-hint" @update:model-value="setScope" />
+              <p id="mcp-scope-hint" class="mt-2 text-xs text-gray-500 dark:text-dark-300">{{ scope === 'admin' ? t('mcp.adminScopeHint') : t('mcp.userScopeHint') }}</p>
             </div>
             <div>
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.clientId') }}</dt>
-              <dd class="mt-1 truncate font-mono text-xs text-gray-700 dark:text-gray-200" :title="consent.client_id">{{ consent.client_id }}</dd>
+              <label for="mcp-consent-permissions" class="input-label">{{ t('mcp.permissions') }}</label>
+              <Select id="mcp-consent-permissions" :model-value="readOnly" :options="permissionOptions" :disabled="submitting" aria-describedby="mcp-permissions-hint" @update:model-value="setReadOnly" />
+              <p id="mcp-permissions-hint" class="mt-2 text-xs" :class="readOnly ? 'text-gray-500 dark:text-dark-300' : 'text-amber-700 dark:text-amber-400'">{{ readOnly ? t('mcp.readOnlyHint') : t('mcp.readWriteHint') }}</p>
+              <p v-if="scope === 'admin' && !readOnly" data-testid="admin-write-hint" class="mt-1 text-xs text-amber-700 dark:text-amber-400">{{ t('mcp.adminWriteHint') }}</p>
             </div>
-            <div>
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.returnAddress') }}</dt>
-              <dd data-testid="redirect-origin" class="mt-1 break-all font-semibold text-gray-900 dark:text-white">{{ redirectOrigin }}</dd>
-              <dd data-testid="redirect-uri" class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.redirect_uri }}</dd>
-            </div>
-            <div>
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.requestedAccess') }}</dt>
-              <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t('mcp.requestedAccessDescription') }}</dd>
-              <dd class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.resource }}</dd>
-            </div>
-          </dl>
-          <p class="mt-4 border-t border-gray-200 pt-4 text-sm text-amber-800 dark:border-dark-700 dark:text-amber-300">{{ t('mcp.untrustedApplicationHint') }}</p>
-        </div>
-        <p v-if="authStore.user?.email" class="break-all text-sm text-gray-600 dark:text-gray-300">{{ t('mcp.signedInAs', { email: authStore.user.email }) }}</p>
-        <div>
-          <label for="mcp-consent-scope" class="input-label">{{ t('mcp.scope') }}</label>
-          <Select id="mcp-consent-scope" :model-value="scope" :options="scopeOptions" :disabled="submitting" aria-describedby="mcp-scope-hint" @update:model-value="setScope" />
-          <p id="mcp-scope-hint" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ scope === 'admin' ? t('mcp.adminScopeHint') : t('mcp.userScopeHint') }}</p>
-        </div>
-        <div>
-          <label for="mcp-consent-permissions" class="input-label">{{ t('mcp.permissions') }}</label>
-          <Select id="mcp-consent-permissions" :model-value="readOnly" :options="permissionOptions" :disabled="submitting" aria-describedby="mcp-permissions-hint" @update:model-value="setReadOnly" />
-          <p id="mcp-permissions-hint" class="mt-2 text-xs" :class="readOnly ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-400'">{{ readOnly ? t('mcp.readOnlyHint') : t('mcp.readWriteHint') }}</p>
-          <p v-if="scope === 'admin' && !readOnly" data-testid="admin-write-hint" class="mt-1 text-xs text-amber-700 dark:text-amber-400">{{ t('mcp.adminWriteHint') }}</p>
-        </div>
-        <p v-if="submitError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ submitError }}</p>
-        <div class="flex justify-end gap-3 border-t border-gray-100 pt-5 dark:border-dark-700">
-          <button data-testid="deny" type="button" class="btn btn-secondary" :disabled="submitting" @click="decide(false)">{{ t('mcp.deny') }}</button>
-          <button data-testid="approve" type="submit" class="btn btn-primary" :disabled="submitting">{{ submitting ? t('common.processing') : t('mcp.approve') }}</button>
-        </div>
-      </form>
-    </section>
+            <p v-if="submitError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ submitError }}</p>
+          </div>
+          <div class="col-span-full flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-6 dark:border-dark-700">
+            <button data-testid="deny" type="button" class="btn btn-secondary" :disabled="submitting" @click="decide(false)">{{ t('mcp.deny') }}</button>
+            <button data-testid="approve" type="submit" class="btn btn-primary" :disabled="submitting">{{ submitting ? t('common.processing') : t('mcp.approve') }}</button>
+          </div>
+        </form>
+      </main>
+    </div>
     <TotpStepUpDialog :controller="stepUp" />
-  </main>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -71,10 +76,15 @@ import Select from '@/components/common/Select.vue'
 import { Icon } from '@/components/icons'
 import { isStepUpBlocked, isStepUpCancelled, stepUpBlockReason, useStepUp } from '@/composables/useStepUp'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import PublicHeader from '@/components/public/PublicHeader.vue'
+import { sanitizeUrl } from '@/utils/url'
 
 const { t } = useI18n()
 const route = useRoute()
 const authStore = useAuthStore()
+const appStore = useAppStore()
+const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const stepUp = useStepUp()
 const loading = ref(true)
 const submitting = ref(false)

@@ -1,9 +1,12 @@
-import { onMounted, onUnmounted, nextTick } from 'vue'
+import { h, render, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { driver, type Driver, type DriveStep } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import { useAuthStore as useUserStore } from '@/stores/auth'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useI18n } from 'vue-i18n'
+import { useAdminComplianceStore } from '@/stores/adminCompliance'
+import { useAppStore } from '@/stores/app'
+import Icon from '@/components/icons/Icon.vue'
 import { getAdminSteps, getUserSteps } from '@/components/Guide/steps'
 
 export interface OnboardingOptions {
@@ -14,6 +17,8 @@ export interface OnboardingOptions {
 export function useOnboardingTour(options: OnboardingOptions) {
   const { t } = useI18n()
   const userStore = useUserStore()
+  const app = useAppStore()
+  const compliance = useAdminComplianceStore()
   const onboardingStore = useOnboardingStore()
   const storageVersion = 'v4_interactive' // Bump version for new tour type
 
@@ -114,7 +119,10 @@ export function useOnboardingTour(options: OnboardingOptions) {
     driverInstance = driver({
       showProgress: true,
       steps,
-      animate: true,
+      animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      progressText: '{{current}} / {{total}}',
+      overlayOpacity: 0.35,
+      allowKeyboardControl: false,
       allowClose: false, // 禁止点击遮罩关闭
       stagePadding: 4,
       popoverClass: 'theme-tour-popover',
@@ -150,122 +158,37 @@ export function useOnboardingTour(options: OnboardingOptions) {
           driverInstance?.moveNext()
         }
       },
-      onPrevClick: () => {
-        driverInstance?.movePrevious()
+      onPrevClick: (_element, _step, { state, driver }) => {
+        if (state.activeIndex) driver.movePrevious()
+        else {
+          markAsSeen()
+          driver.destroy()
+        }
       },
-      onCloseClick: () => {
+      onCloseClick: (_element, _step, { driver }) => {
         markAsSeen()
-        driverInstance?.destroy()
-        onboardingStore.setDriverInstance(null)
+        driver.destroy()
       },
-
-      // 渲染时重组 Footer 布局
-      onPopoverRender: (popover, { config, state }) => {
-        // Class name constants for easier maintenance
-        const CLASS_REORGANIZED = 'reorganized'
-        const CLASS_FOOTER_LEFT = 'footer-left'
-        const CLASS_FOOTER_RIGHT = 'footer-right'
-        const CLASS_DONE_BTN = 'driver-popover-done-btn'
-        const CLASS_PROGRESS_TEXT = 'driver-popover-progress-text'
-        const CLASS_NEXT_BTN = 'driver-popover-next-btn'
-        const CLASS_PREV_BTN = 'driver-popover-prev-btn'
-
-        try {
-          const { title: titleEl, footer: footerEl, nextButton, previousButton } = popover
-
-          // Defensive check: ensure popover elements exist
-          if (!titleEl || !footerEl) {
-            console.warn('Onboarding: Missing popover elements')
-            return
-          }
-
-          // 1.5 交互式步骤提示
-          const currentStep = steps[state.activeIndex ?? 0]
-
-          if (currentStep && isInteractiveStep(currentStep) && popover.description) {
-            const hintClass = 'driver-popover-description-hint'
-            if (!popover.description.querySelector(`.${hintClass}`)) {
-              const hint = document.createElement('div')
-              hint.className = `${hintClass} mt-2 text-xs text-gray-500 flex items-center gap-1`
-
-              const iconSpan = document.createElement('span')
-              iconSpan.className = 'i-mdi-keyboard-return mr-1'
-
-              const textNode = document.createTextNode(
-                t('onboarding.interactiveHint', 'Press Enter or Click to continue'),
-              )
-
-              hint.appendChild(iconSpan)
-              hint.appendChild(textNode)
-              popover.description.appendChild(hint)
-            }
-          }
-
-          // 2. 底部：DOM 重组
-          if (!footerEl.classList.contains(CLASS_REORGANIZED)) {
-            footerEl.classList.add(CLASS_REORGANIZED)
-
-            const progressEl = footerEl.querySelector(`.${CLASS_PROGRESS_TEXT}`)
-            const nextBtnEl = nextButton || footerEl.querySelector(`.${CLASS_NEXT_BTN}`)
-            const prevBtnEl = previousButton || footerEl.querySelector(`.${CLASS_PREV_BTN}`)
-
-            const leftContainer = document.createElement('div')
-            leftContainer.className = CLASS_FOOTER_LEFT
-
-            const rightContainer = document.createElement('div')
-            rightContainer.className = CLASS_FOOTER_RIGHT
-
-            if (progressEl) leftContainer.appendChild(progressEl)
-
-            const shortcutsEl = document.createElement('div')
-            shortcutsEl.className = 'footer-shortcuts'
-
-            const shortcut1 = document.createElement('span')
-            shortcut1.className = 'shortcut-item'
-            const kbd1 = document.createElement('kbd')
-            kbd1.textContent = '←'
-            const kbd2 = document.createElement('kbd')
-            kbd2.textContent = '→'
-            shortcut1.appendChild(kbd1)
-            shortcut1.appendChild(kbd2)
-            shortcut1.appendChild(
-              document.createTextNode(` ${t('onboarding.navigation.flipPage')}`),
-            )
-
-            const shortcut2 = document.createElement('span')
-            shortcut2.className = 'shortcut-item'
-            const kbd3 = document.createElement('kbd')
-            kbd3.textContent = 'ESC'
-            shortcut2.appendChild(kbd3)
-            shortcut2.appendChild(
-              document.createTextNode(` ${t('onboarding.navigation.exit')}`),
-            )
-
-            shortcutsEl.appendChild(shortcut1)
-            shortcutsEl.appendChild(shortcut2)
-            leftContainer.appendChild(shortcutsEl)
-
-            if (prevBtnEl) rightContainer.appendChild(prevBtnEl)
-            if (nextBtnEl) rightContainer.appendChild(nextBtnEl)
-
-            footerEl.innerHTML = ''
-            footerEl.appendChild(leftContainer)
-            footerEl.appendChild(rightContainer)
-          }
-
-          // 3. 状态更新
-          const isLastStep = state.activeIndex === (config.steps?.length ?? 0) - 1
-          const activeNextBtn = nextButton || footerEl.querySelector(`.${CLASS_NEXT_BTN}`)
-
-          if (activeNextBtn) {
-             if (isLastStep) {
-               activeNextBtn.classList.add(CLASS_DONE_BTN)
-             } else {
-               activeNextBtn.classList.remove(CLASS_DONE_BTN)
-             }
-          }
-        } catch (e) {
-          console.error('Onboarding Tour Render Error:', e)
+      onPopoverRender: (popover, { state }) => {
+        popover.closeButton.setAttribute('aria-label', t('common.close'))
+        const index = state.activeIndex ?? 0
+        const step = steps[index]
+        if (index === 0 && isAdmin) {
+          const container = document.createElement('div')
+          const items = [
+            ['cube', 'group'],
+            ['server', 'account'],
+            ['key', 'key']
+          ] as const
+          render(h('ul', { class: 'tour-steps' }, items.map(([name, key]) =>
+            h('li', [h(Icon, { name, size: 'sm' }), t('onboarding.admin.welcome.' + key)])
+          )), container)
+          popover.description.append(container)
+        } else if (step && isInteractiveStep(step)) {
+          const hint = document.createElement('p')
+          hint.className = 'driver-popover-description-hint'
+          hint.textContent = t('onboarding.interactiveHint')
+          popover.description.append(hint)
         }
       },
 
@@ -282,6 +205,14 @@ export function useOnboardingTour(options: OnboardingOptions) {
              return
            }
            element = document.querySelector(step.element) as HTMLElement
+        }
+
+        if (element?.closest('#main-navigation') && !window.matchMedia('(min-width: 1024px)').matches) {
+          app.setMobileOpen(true)
+          await nextTick()
+          element.scrollIntoView({ block: 'nearest' })
+          // Reposition after the drawer slides into view.
+          setTimeout(() => driverInstance?.refresh(), 200)
         }
 
         if (isInteractiveStep(step) && element) {
@@ -378,8 +309,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
           } else {
             const keyHandler = (e: KeyboardEvent) => {
                if (['Enter', ' '].includes(e.key)) {
+                  if (['A', 'BUTTON'].includes(htmlElement.tagName)) return
                   e.preventDefault()
-                  clickHandler()
+                  htmlElement.click()
                }
             }
 
@@ -543,9 +475,23 @@ export function useOnboardingTour(options: OnboardingOptions) {
     }
 
     if (!options.autoStart || hasSeen()) return
-    autoStartTimer = setTimeout(() => {
-      void startTour()
-    }, TIMING.AUTO_START_DELAY_MS)
+    const scheduleTour = () => {
+      autoStartTimer = setTimeout(() => {
+        if (!hasSeen() && !onboardingStore.isDriverActive() && !document.querySelector('[aria-modal="true"], dialog[open]')) {
+          void startTour()
+        }
+      }, TIMING.AUTO_START_DELAY_MS)
+    }
+    // The first visit may open an acknowledgement dialog before the workspace is ready.
+    if (compliance.shouldShow || compliance.loading) {
+      const stop = watch(() => compliance.shouldShow || compliance.loading, (busy) => {
+        if (busy) return
+        stop()
+        scheduleTour()
+      })
+    } else {
+      scheduleTour()
+    }
   })
 
   onUnmounted(() => {

@@ -208,6 +208,25 @@ describe('ProfileAvatarCard', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
+  it('previews a dropped image without saving or bypassing validation', async () => {
+    installAvatarCompressionMocks()
+    const wrapper = mount(ProfileAvatarCard, { props: { user: createUser(), embedded: true } })
+    await flushAsyncWork()
+    const drop = wrapper.get('[data-avatar-drop]')
+    await drop.trigger('dragenter')
+    expect(wrapper.text()).toContain('personal.uploadDrop')
+    await drop.trigger('drop', { dataTransfer: { files: [new File(['bad'], 'bad.txt', { type: 'text/plain' })] } })
+    await flushAsyncWork()
+    expect(showErrorMock).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="profile-avatar-preview"]').exists()).toBe(false)
+
+    const file = new File([new Uint8Array(48 * 1024)], 'draft.png', { type: 'image/png' })
+    await drop.trigger('drop', { dataTransfer: { files: [file] } })
+    await flushAsyncWork()
+    expect(wrapper.get('[data-testid="profile-avatar-preview"]').attributes('src')).toMatch(/^data:image\/webp/)
+    expect(updateProfileMock).not.toHaveBeenCalled()
+  })
+
   it('shows a preview after selecting an avatar in embedded mode', async () => {
     installAvatarCompressionMocks()
     authStoreState.user = createUser()

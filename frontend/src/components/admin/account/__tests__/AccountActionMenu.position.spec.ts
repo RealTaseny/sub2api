@@ -11,6 +11,7 @@ const account = {
   id: 1,
   platform: 'openai',
   type: 'oauth',
+  credentials: { siwc_state: 'ready' },
   status: 'active',
   rate_limit_reset_at: '2099-01-01T00:00:00Z'
 } as Account

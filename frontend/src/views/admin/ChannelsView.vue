@@ -1,15 +1,21 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button @click="openCreateDialog" class="btn btn-primary">
+        <Icon name="plus" size="sm" />
+        {{ t('admin.channels.createChannel', 'Create Channel') }}
+      </button>
+    </template>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div class="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-start">
           <!-- Left: Search + Filters -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <div class="relative w-full sm:w-[310px]">
               <Icon
                 name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+                size="sm"
+                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-dark-400"
               />
               <input
                 v-model="searchQuery"
@@ -24,24 +30,20 @@
               v-model="filters.status"
               :options="statusFilterOptions"
               :placeholder="t('admin.channels.allStatus', 'All Status')"
-              class="w-40"
+              class="w-full sm:w-[152px]"
               @change="loadChannels"
             />
           </div>
 
           <!-- Right: Actions -->
-          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
+          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-2.5 lg:w-auto">
             <button
               @click="loadChannels"
               :disabled="loading"
               class="btn btn-secondary"
               :title="t('common.refresh', 'Refresh')"
             >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.channels.createChannel', 'Create Channel') }}
+              <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
@@ -67,6 +69,7 @@
 
           <template #cell-status="{ row }">
             <Toggle
+              :aria-label="row.name"
               :modelValue="row.status === 'active'"
               @update:modelValue="toggleChannelStatus(row)"
             />
@@ -97,20 +100,12 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
-              <button
-                @click="openEditDialog(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-              >
-                <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit', 'Edit') }}</span>
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" @click="openEditDialog(row)" class="btn btn-ghost btn-sm text-primary-700 hover:text-primary-800 dark:text-primary-300">
+                {{ t('common.edit') }}
               </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete', 'Delete') }}</span>
+              <button type="button" @click="handleDelete(row)" class="btn btn-ghost btn-sm text-primary-700 dark:text-primary-300 hover:text-red-700 dark:hover:text-red-400">
+                {{ t('common.delete') }}
               </button>
             </div>
           </template>
@@ -159,7 +154,7 @@
           </button>
           <!-- Platform Tabs (only enabled) -->
           <button
-            v-for="section in form.platforms.filter(s => s.enabled)"
+            v-for="section in form.platforms"
             :key="section.platform"
             type="button"
             @click="activeTab = section.platform"
@@ -210,7 +205,7 @@
                 <input
                   type="checkbox"
                   v-model="form.restrict_models"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  class="h-4 w-4 rounded border-gray-300 text-primary-700 focus:ring-primary-500"
                 />
                 <span class="input-label mb-0">{{ t('admin.channels.form.restrictModels', 'Restrict Models') }}</span>
               </label>
@@ -226,7 +221,7 @@
                   type="checkbox"
                   v-model="form.expose_response_model"
                   data-testid="channel-expose-response-model"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  class="h-4 w-4 rounded border-gray-300 text-primary-700 focus:ring-primary-500"
                 />
                 <span class="input-label mb-0">{{ t('admin.channels.form.exposeResponseModel', 'Show Actual Model to Users') }}</span>
               </label>
@@ -244,30 +239,6 @@
               </p>
             </div>
 
-            <!-- Platform Management -->
-            <div class="space-y-3">
-              <label class="input-label mb-0">{{ t('admin.channels.form.platformConfig') }}</label>
-              <div class="flex flex-wrap gap-2">
-                <label
-                  v-for="p in platformOrder"
-                  :key="p"
-                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors"
-                  :class="activePlatforms.includes(p)
-                    ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/20 dark:border-primary-700'
-                    : 'border-gray-200 hover:bg-gray-50 dark:border-dark-600 dark:hover:bg-dark-700'"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="activePlatforms.includes(p)"
-                    class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    @change="togglePlatform(p)"
-                  />
-                  <PlatformIcon :platform="p" size="xs" :class="platformTextClass(p)" />
-                  <span :class="platformTextClass(p)">{{ t('admin.groups.platforms.' + p, catalogPlatformLabel(p)) }}</span>
-                </label>
-              </div>
-            </div>
-
             <!-- Apply Pricing to Account Stats (toggle only in basic settings) -->
             <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
               <div class="flex items-center justify-between">
@@ -280,6 +251,7 @@
                   </p>
                 </div>
                 <Toggle
+                  :aria-label="t('admin.channels.form.applyPricingToAccountStats')"
                   :modelValue="form.apply_pricing_to_account_stats"
                   @update:modelValue="form.apply_pricing_to_account_stats = $event"
                 />
@@ -291,7 +263,7 @@
           <div
             v-for="(section, sIdx) in form.platforms"
             :key="'tab-' + section.platform"
-            v-show="section.enabled && activeTab === section.platform"
+            v-show="activeTab === section.platform"
             class="space-y-4"
           >
             <!-- Groups -->
@@ -323,7 +295,7 @@
                       type="checkbox"
                       :checked="section.group_ids.includes(group.id)"
                       :disabled="isGroupInOtherChannel(group.id, section.platform)"
-                      class="h-3 w-3 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                      class="h-3 w-3 rounded border-gray-300 text-primary-700 focus:ring-primary-500"
                       @change="toggleGroupInSection(sIdx, group.id)"
                     />
                     <span :class="['font-medium', platformTextClass(group.platform)]">{{ group.name }}</span>
@@ -340,77 +312,11 @@
               </div>
             </div>
 
-            <!-- Web Search Emulation (platform whitelist, hidden when global disabled) -->
-            <div v-if="WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform) && webSearchGlobalEnabled" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.webSearchEmulation') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-red-500 dark:text-red-400">
-                    {{ t('admin.channels.form.webSearchEmulationHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.web_search_emulation" />
-              </div>
-            </div>
-
-            <!-- Codex Image Generation Bridge (OpenAI only) -->
-            <div v-if="section.platform === 'openai'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.codexImageGenerationBridge') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
-                    {{ t('admin.channels.form.codexImageGenerationBridgeHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.codex_image_generation_bridge" />
-              </div>
-            </div>
-
-            <!-- Codex Video Read Bridge (OpenAI only) -->
-            <div v-if="section.platform === 'openai'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div class="min-w-0">
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.codexVideoReadBridge') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    {{ t('admin.channels.form.codexVideoReadBridgeHint') }}
-                  </p>
-                </div>
-                <div class="w-36 flex-shrink-0">
-                  <Select
-                    v-model="section.codex_video_read_bridge"
-                    data-testid="channel-codex-video-read-bridge-select"
-                    :options="codexVideoReadBridgeOptions"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Bedrock CC Compatibility (Anthropic only) -->
-            <div v-if="section.platform === 'anthropic'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.bedrockCCCompat') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
-                    {{ t('admin.channels.form.bedrockCCCompatHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.bedrock_cc_compat" />
-              </div>
-            </div>
-
             <!-- Model Mapping -->
             <div>
               <div class="mb-1 flex items-center justify-between">
                 <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }}</label>
-                <button type="button" @click="addMappingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
+                <button type="button" @click="addMappingEntry(sIdx)" class="text-xs text-primary-700 hover:text-primary-700">
                   + {{ t('common.add', 'Add') }}
                 </button>
               </div>
@@ -468,7 +374,7 @@
                   >
                     {{ syncingPlatform === section.platform ? t('admin.channels.form.syncingModels') : t('admin.channels.form.syncLatestModels') }}
                   </button>
-                  <button type="button" @click="addPricingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
+                  <button type="button" @click="addPricingEntry(sIdx)" class="text-xs text-primary-700 hover:text-primary-700">
                     + {{ t('common.add', 'Add') }}
                   </button>
                 </div>
@@ -502,7 +408,7 @@
                 <button
                   type="button"
                   @click="addAccountStatsRule(sIdx)"
-                  class="rounded-lg border border-primary-300 px-3 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:border-primary-600 dark:text-primary-400 dark:hover:bg-primary-900/20"
+                  class="rounded-lg border border-primary-300 px-3 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:border-primary-600 dark:text-primary-400 dark:hover:bg-primary-900/20"
                 >
                   + {{ t('admin.channels.form.addRule') }}
                 </button>
@@ -511,7 +417,7 @@
               <!-- Filter rules for this platform's groups -->
               <p
                 v-if="section.account_stats_pricing_rules.length === 0"
-                class="text-xs italic text-gray-400 dark:text-gray-500"
+                class="text-xs italic text-gray-500 dark:text-dark-400"
               >
                 {{ t('admin.channels.form.noRulesConfigured') }}
               </p>
@@ -543,7 +449,7 @@
                         ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/20'
                         : 'border-gray-200 hover:bg-gray-50 dark:border-dark-600 dark:hover:bg-dark-700'"
                     >
-                      <input type="checkbox" :checked="rule.group_ids.includes(gid)" class="h-3 w-3 rounded border-gray-300 text-primary-600 focus:ring-primary-500" @change="rule.group_ids.includes(gid) ? rule.group_ids.splice(rule.group_ids.indexOf(gid), 1) : rule.group_ids.push(gid)" />
+                      <input type="checkbox" :checked="rule.group_ids.includes(gid)" class="h-3 w-3 rounded border-gray-300 text-primary-700 focus:ring-primary-500" @change="rule.group_ids.includes(gid) ? rule.group_ids.splice(rule.group_ids.indexOf(gid), 1) : rule.group_ids.push(gid)" />
                       <span :class="['font-medium', platformTextClass(section.platform)]">{{ getGroupNameById(gid) }}</span>
                     </label>
                   </div>
@@ -604,7 +510,7 @@
                 <div>
                   <div class="mb-1 flex items-center justify-between">
                     <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.ruleModelPricing') }}</label>
-                    <button type="button" @click="addRulePricingEntry(sIdx, ruleIndex)" class="text-xs text-primary-600 hover:text-primary-700">
+                    <button type="button" @click="addRulePricingEntry(sIdx, ruleIndex)" class="text-xs text-primary-700 hover:text-primary-700">
                       + {{ t('common.add') }}
                     </button>
                   </div>
@@ -616,6 +522,7 @@
                       v-for="(entry, pIdx) in rule.pricing"
                       :key="pIdx"
                       :entry="entry"
+                      account-stats
                       :platform="section.platform"
                       @update="rule.pricing.splice(pIdx, 1, $event)"
                       @remove="removeRulePricingEntry(sIdx, ruleIndex, pIdx)"
@@ -695,32 +602,6 @@ import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 const { t } = useI18n()
 const appStore = useAppStore()
 
-// Web Search global enabled state (loaded once on mount)
-// Platforms that support the account-level Web Search emulation toggle
-// (must stay in sync with the backend account-level whitelist in
-// backend/internal/service/account.go webSearchEmulationPlatformEnabled).
-// Both the rendering and the submit path use this set, so a platform added to
-// the backend whitelist automatically becomes configurable here.
-const WEB_SEARCH_EMULATION_PLATFORMS: ReadonlySet<string> = new Set([
-  'anthropic',
-  'openai',
-  'command_code',
-  'opencode_go',
-  'minimax',
-  'zhipu',
-])
-
-const webSearchGlobalEnabled = ref(false)
-async function loadWebSearchGlobalState() {
-  try {
-    const cfg = await adminAPI.settings.getWebSearchEmulationConfig()
-    webSearchGlobalEnabled.value = cfg?.enabled === true && (cfg?.providers?.length ?? 0) > 0
-  } catch (err: unknown) {
-    console.warn('Failed to load web search global state:', err)
-    webSearchGlobalEnabled.value = false
-  }
-}
-
 // ── Form-level pricing rule type (per-platform) ──
 interface FormPricingRule {
   name: string
@@ -730,19 +611,12 @@ interface FormPricingRule {
 }
 
 // ── Platform Section type ──
-type CodexVideoReadBridgeChannelMode = 'inherit' | 'enabled' | 'disabled'
 
 interface PlatformSection {
   platform: GroupPlatform
-  enabled: boolean
-  collapsed: boolean
   group_ids: number[]
   model_mapping: Record<string, string>
   model_pricing: PricingFormEntry[]
-  web_search_emulation: boolean
-  codex_image_generation_bridge: boolean
-  codex_video_read_bridge: CodexVideoReadBridgeChannelMode
-  bedrock_cc_compat: boolean
   account_stats_pricing_rules: FormPricingRule[]
 }
 
@@ -773,12 +647,6 @@ const billingModelSourceOptions = computed(() => [
   { value: 'requested', label: t('admin.channels.form.billingModelSourceRequested', 'Bill by requested model') },
   { value: 'upstream', label: t('admin.channels.form.billingModelSourceUpstream', 'Bill by final upstream model') },
   { value: 'response_model', label: t('admin.channels.form.billingModelSourceResponse', 'Bill by upstream response model') }
-])
-
-const codexVideoReadBridgeOptions = computed(() => [
-  { value: 'inherit' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeInherit', 'Follow global') },
-  { value: 'enabled' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeEnabled', 'Enable') },
-  { value: 'disabled' as CodexVideoReadBridgeChannelMode, label: t('admin.channels.form.codexVideoReadBridgeDisabled', 'Disable') }
 ])
 
 // ── State ──
@@ -828,8 +696,6 @@ let abortController: AbortController | null = null
 // ── Platform config ──
 // 平台清单中的全部具体平台（展示顺序）。
 const platformOrder = computed<GroupPlatform[]>(() => listPlatformIds())
-// Composite pricing/mapping may target every concrete schedulable provider.
-const compositePlatforms = platformOrder
 
 // ── Helpers ──
 function formatDate(value: string): string {
@@ -838,39 +704,19 @@ function formatDate(value: string): string {
 }
 
 // ── Platform section helpers ──
-const activePlatforms = computed(() => form.platforms.filter(s => s.enabled).map(s => s.platform))
-
 function addPlatformSection(platform: GroupPlatform) {
   form.platforms.push({
     platform,
-    enabled: true,
-    collapsed: false,
     group_ids: [],
     model_mapping: {},
     model_pricing: [],
-    web_search_emulation: false,
-    codex_image_generation_bridge: false,
-    codex_video_read_bridge: 'inherit',
-    bedrock_cc_compat: false,
     account_stats_pricing_rules: [],
   })
 }
 
-function togglePlatform(platform: GroupPlatform) {
-  const section = form.platforms.find(s => s.platform === platform)
-  if (section) {
-    section.enabled = !section.enabled
-    if (!section.enabled && activeTab.value === platform) {
-      activeTab.value = 'basic'
-    }
-  } else {
-    addPlatformSection(platform)
-  }
-}
-
 function getGroupsForPlatform(platform: GroupPlatform): AdminGroup[] {
   return allGroups.value.filter(
-    g => g.platform === platform || (g.platform === 'composite' && compositePlatforms.value.includes(platform))
+    g => g.platform === platform && g.status === 'active'
   )
 }
 
@@ -1143,7 +989,6 @@ function clearAllRuleAccountSearchState() {
 function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
   const rules: AccountStatsPricingRule[] = []
   for (const section of form.platforms) {
-    if (!section.enabled) continue
     for (const rule of section.account_stats_pricing_rules) {
       rules.push({
         name: rule.name,
@@ -1162,7 +1007,6 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             cache_write_12h_price: mTokToPerToken(p.cache_write_12h_price),
             cache_read_price: mTokToPerToken(p.cache_read_price),
             reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(p.reasoning_effort_multipliers),
-            image_input_price: mTokToPerToken(p.image_input_price),
             image_output_price: mTokToPerToken(p.image_output_price),
             per_request_price: p.per_request_price != null && p.per_request_price !== '' ? Number(p.per_request_price) : null,
             intervals: formIntervalsToAPI(p.intervals || []),
@@ -1179,13 +1023,8 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
   const group_ids: number[] = []
   const model_pricing: ChannelModelPricing[] = []
   const model_mapping: Record<string, Record<string, string>> = {}
-  // Preserve existing features_config fields not managed by the form
-  const featuresConfig: Record<string, unknown> = editingChannel.value?.features_config
-    ? { ...editingChannel.value.features_config }
-    : {}
 
   for (const section of form.platforms) {
-    if (!section.enabled) continue
     group_ids.push(...section.group_ids)
 
     // Model mapping per platform
@@ -1220,52 +1059,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
   }
   const uniqueGroupIds = Array.from(new Set(group_ids))
 
-  // Collect web_search_emulation（whitelist platforms only: the UI is the single
-  // source of truth, so every whitelisted section is written explicitly — false
-  // included — to avoid leaving a stale `true` behind for disabled sections）.
-  const wsEmulation: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform)) continue
-    wsEmulation[section.platform] = section.enabled ? !!section.web_search_emulation : false
-  }
-  if (Object.keys(wsEmulation).length > 0) {
-    featuresConfig.web_search_emulation = wsEmulation
-  } else {
-    delete featuresConfig.web_search_emulation
-  }
-
-  const codexImageGenerationBridge: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'openai') {
-      codexImageGenerationBridge[section.platform] = !!section.codex_image_generation_bridge
-    }
-  }
-  if (Object.keys(codexImageGenerationBridge).length > 0) {
-    featuresConfig.codex_image_generation_bridge = codexImageGenerationBridge
-  } else {
-    delete featuresConfig.codex_image_generation_bridge
-  }
-
-  const codexVideoReadBridge: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'openai' && section.codex_video_read_bridge !== 'inherit') {
-      codexVideoReadBridge[section.platform] = section.codex_video_read_bridge === 'enabled'
-    }
-  }
-  if (Object.keys(codexVideoReadBridge).length > 0) {
-    featuresConfig.codex_video_read_bridge = codexVideoReadBridge
-  } else {
-    delete featuresConfig.codex_video_read_bridge
-  }
-
-  // The backend reads a channel-level boolean; send false explicitly to clear it on update.
-  featuresConfig.bedrock_cc_compat = form.platforms.some(
-    section => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
-  )
-  // Channel-level boolean: lets users see the actual response model in usage records.
-  featuresConfig.expose_response_model = !!form.expose_response_model
+  const featuresConfig = { expose_response_model: form.expose_response_model }
 
   return { group_ids: uniqueGroupIds, model_pricing, model_mapping, features_config: featuresConfig }
 }
@@ -1277,36 +1071,16 @@ function apiToForm(channel: Channel): PlatformSection[] {
     groupPlatformMap.set(g.id, g.platform)
   }
 
-  // Determine which platforms are active (from groups + pricing + mapping)
-  const activePlatforms = new Set<GroupPlatform>()
-  for (const gid of channel.group_ids || []) {
-    const p = groupPlatformMap.get(gid)
-    if (p === 'composite') {
-      compositePlatforms.value.forEach(platform => activePlatforms.add(platform))
-    } else if (p) {
-      activePlatforms.add(p)
-    }
-  }
-  for (const p of channel.model_pricing || []) {
-    if (p.platform) activePlatforms.add(p.platform as GroupPlatform)
-  }
-  for (const p of Object.keys(channel.model_mapping || {})) {
-    if (platformOrder.value.includes(p as GroupPlatform)) activePlatforms.add(p as GroupPlatform)
-  }
-
   // Build sections in platform order
   const sections: PlatformSection[] = []
   for (const platform of platformOrder.value) {
-    if (!activePlatforms.has(platform)) continue
-
     const groupIds = (channel.group_ids || []).filter(gid => {
       const groupPlatform = groupPlatformMap.get(gid)
-      return groupPlatform === platform ||
-        (groupPlatform === 'composite' && compositePlatforms.value.includes(platform))
+      return groupPlatform === platform
     })
     const mapping = (channel.model_mapping || {})[platform] || {}
     const pricing = (channel.model_pricing || [])
-      .filter(p => (p.platform || 'anthropic') === platform)
+      .filter(p => p.platform === platform && (p.billing_mode === 'token' || p.billing_mode === 'per_request'))
       .map(p => ({
         models: p.models || [],
         billing_mode: p.billing_mode,
@@ -1327,37 +1101,11 @@ function apiToForm(channel: Channel): PlatformSection[] {
         time_pricing: apiTimePricingToForm(p.time_pricing)
       } as PricingFormEntry))
 
-    // Read web_search_emulation from features_config
-    const fc = channel.features_config
-    const wsEmulation = fc?.web_search_emulation as Record<string, boolean> | undefined
-    const webSearchEnabled = wsEmulation?.[platform] === true
-    const codexImageGenerationBridge = fc?.codex_image_generation_bridge as Record<string, boolean> | undefined
-    const codexImageGenerationBridgeEnabled = codexImageGenerationBridge?.[platform] === true
-    const rawCodexVideoReadBridge = fc?.codex_video_read_bridge
-    let codexVideoReadBridgeMode: CodexVideoReadBridgeChannelMode = 'inherit'
-    if (typeof rawCodexVideoReadBridge === 'boolean') {
-      codexVideoReadBridgeMode = rawCodexVideoReadBridge ? 'enabled' : 'disabled'
-    } else if (rawCodexVideoReadBridge && typeof rawCodexVideoReadBridge === 'object') {
-      const platformValue = (rawCodexVideoReadBridge as Record<string, unknown>)[platform]
-      if (platformValue === true) {
-        codexVideoReadBridgeMode = 'enabled'
-      } else if (platformValue === false) {
-        codexVideoReadBridgeMode = 'disabled'
-      }
-    }
-    const bedrockCCCompatEnabled = fc?.bedrock_cc_compat === true
-
     sections.push({
       platform,
-      enabled: true,
-      collapsed: false,
       group_ids: groupIds,
       model_mapping: { ...mapping },
       model_pricing: pricing,
-      web_search_emulation: webSearchEnabled,
-      codex_image_generation_bridge: codexImageGenerationBridgeEnabled,
-      codex_video_read_bridge: codexVideoReadBridgeMode,
-      bedrock_cc_compat: bedrockCCCompatEnabled,
       account_stats_pricing_rules: [],
     })
   }
@@ -1398,7 +1146,7 @@ async function loadChannels() {
 async function loadGroups() {
   groupsLoading.value = true
   try {
-    allGroups.value = await adminAPI.groups.getAll()
+    allGroups.value = await adminAPI.groups.getAll('openai')
   } catch (error) {
     console.error('Error loading groups:', error)
   } finally {
@@ -1452,6 +1200,7 @@ function resetForm() {
   form.expose_response_model = false
   form.billing_model_source = 'channel_mapped'
   form.platforms = []
+  addPlatformSection('openai')
   form.apply_pricing_to_account_stats = false
   activeTab.value = 'basic'
   ruleAccountSearchRunner.clearAll()
@@ -1490,35 +1239,18 @@ async function openEditDialog(channel: Channel) {
 
 /** Distribute flat channel-level rules into the matching platform section based on group_ids */
 function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
-  // Build groupID → platform lookup
-  const groupPlatformMap = new Map<number, GroupPlatform>()
-  for (const g of allGroups.value) {
-    groupPlatformMap.set(g.id, g.platform)
-  }
-
+  const section = form.platforms.find(item => item.platform === 'openai')
+  if (!section) return
   for (const apiRule of apiRules) {
-    // Infer platform from group_ids
-    const platforms = new Set<GroupPlatform>()
-    for (const gid of apiRule.group_ids || []) {
-      const p = groupPlatformMap.get(gid)
-      if (p && p !== 'composite') platforms.add(p)
-    }
-    // If pricing has a platform field, use that as fallback
-    if (platforms.size === 0 && apiRule.pricing?.length > 0) {
-      const p = apiRule.pricing[0].platform as GroupPlatform | undefined
-      if (p) platforms.add(p)
-    }
-    const targetPlatform = platforms.size >= 1 ? [...platforms][0] : null
-    if (!targetPlatform) continue
-
-    const section = form.platforms.find(s => s.platform === targetPlatform)
-    if (!section) continue
-
+    const groupIDs = (apiRule.group_ids ?? []).filter(id => section.group_ids.includes(id))
+    if (apiRule.group_ids?.length && !groupIDs.length) continue
     const formRule: FormPricingRule = {
       name: apiRule.name || '',
-      group_ids: [...(apiRule.group_ids || [])],
+      group_ids: groupIDs,
       account_ids: [...(apiRule.account_ids || [])],
-      pricing: (apiRule.pricing || []).map(p => ({
+      pricing: (apiRule.pricing || [])
+        .filter(p => p.platform === 'openai' && (p.billing_mode === 'token' || p.billing_mode === 'per_request'))
+        .map(p => ({
         models: [...(p.models || [])],
         billing_mode: p.billing_mode,
         input_price: perTokenToMTok(p.input_price),
@@ -1528,7 +1260,7 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
         cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
         cache_read_price: perTokenToMTok(p.cache_read_price),
         reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
-        image_input_price: perTokenToMTok(p.image_input_price),
+        image_input_price: null,
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
         intervals: apiIntervalsToForm(p.intervals || []),
@@ -1579,13 +1311,7 @@ async function handleSubmit() {
   }
 
   // Check for pricing entries with empty models (would be silently skipped)
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    if (section.group_ids.length === 0) {
-      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-      appStore.showError(t('admin.channels.noGroupsSelected', { platform: platformLabel }))
-      activeTab.value = section.platform
-      return
-    }
+  for (const section of form.platforms) {
     for (const entry of section.model_pricing) {
       if (entry.models.length === 0) {
         const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
@@ -1597,7 +1323,7 @@ async function handleSubmit() {
   }
 
   // Check model pattern conflicts per platform (duplicate / wildcard overlap)
-  for (const section of form.platforms.filter(s => s.enabled)) {
+  for (const section of form.platforms) {
     // Collect all pricing models for this platform
     const allModels: string[] = []
     for (const entry of section.model_pricing) {
@@ -1627,54 +1353,25 @@ async function handleSubmit() {
     }
   }
 
-  // 校验 per_request/image 模式必须有价格 (只校验启用的平台)
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (entry.models.length === 0) continue
-      if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image') &&
-          (entry.per_request_price == null || entry.per_request_price === '') &&
-          (!entry.intervals || entry.intervals.length === 0)) {
-        appStore.showError(t('admin.channels.form.perRequestPriceRequired'))
-        return
-      }
-    }
-  }
-
-  // 思考等级倍率同时适用于渠道计价和独立的账号统计计价规则。
-  for (const section of form.platforms.filter(s => s.enabled)) {
+  // Apply identical pricing checks to model forwarding and account statistics.
+  for (const section of form.platforms) {
     const entries = [
       ...section.model_pricing,
       ...section.account_stats_pricing_rules.flatMap(rule => rule.pricing),
     ]
     for (const entry of entries) {
-      const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
-      if (!error) continue
-      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-      const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-      appStore.showError(`${platformLabel} - ${modelLabel}: ${error}`)
-      activeTab.value = section.platform
-      return
-    }
-  }
-
-  // 校验区间合法性（范围、重叠等）
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (!isValidPositiveMultiplier(entry.fast_multiplier) ||
-          !isValidPositiveMultiplier(entry.flex_multiplier) ||
-          !isValidPositiveMultiplier(entry.ultrafast_multiplier)) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${t('admin.channels.form.multiplierPositive')}`)
-        activeTab.value = section.platform
-        return
-      }
-      if (!entry.intervals || entry.intervals.length === 0) continue
-      const intervalErr = validateIntervals(entry.intervals, entry.billing_mode, t)
-      if (intervalErr) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${intervalErr}`)
+      const label = entry.models.join(', ') || t('admin.channels.form.unnamed')
+      const pricesMissing = entry.billing_mode === 'per_request' &&
+        (entry.per_request_price == null || entry.per_request_price === '') && !entry.intervals?.length
+      const invalidMultiplier = [entry.fast_multiplier, entry.flex_multiplier, entry.ultrafast_multiplier]
+        .some(multiplier => !isValidPositiveMultiplier(multiplier))
+      const error =
+        (pricesMissing && t('admin.channels.form.perRequestPriceRequired')) ||
+        (invalidMultiplier && t('admin.channels.form.multiplierPositive')) ||
+        validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t) ||
+        validateIntervals(entry.intervals, entry.billing_mode, t)
+      if (error) {
+        appStore.showError(`${label}: ${error}`)
         activeTab.value = section.platform
         return
       }
@@ -1682,7 +1379,7 @@ async function handleSubmit() {
   }
 
   // 校验时间段定价，并切换到对应平台便于修正
-  for (const section of form.platforms.filter(s => s.enabled)) {
+  for (const section of form.platforms) {
     for (const entry of section.model_pricing) {
       const timePricingError = validateTimePricing(entry.time_pricing, t)
       if (timePricingError) {
@@ -1783,7 +1480,6 @@ async function confirmDelete() {
 onMounted(() => {
   loadChannels()
   loadGroups()
-  loadWebSearchGlobalState()
   document.addEventListener('click', handleRuleAccountClickOutside)
 })
 
@@ -1809,7 +1505,7 @@ onUnmounted(() => {
 }
 
 .channel-tab-active {
-  @apply border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400;
+  @apply border-primary-600 text-primary-700 dark:border-primary-400 dark:text-primary-400;
 }
 
 .channel-tab-inactive {

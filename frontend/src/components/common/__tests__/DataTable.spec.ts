@@ -328,7 +328,6 @@ describe('DataTable', () => {
 
     expect(viewport.style.width).toBe('320px')
     expect(wrapper.findAll('[data-field="usage"]')).toHaveLength(1)
-    expect(wrapper.find('[data-field="ollama_cloud_usage"]').exists()).toBe(false)
     const field = wrapper.get('[data-field="usage"]')
     expect(field.classes()).toContain('min-w-0')
     expect(field.get('div').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full']))

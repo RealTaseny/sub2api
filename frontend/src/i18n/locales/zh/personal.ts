@@ -1,0 +1,23 @@
+export default {
+  matrixDetails: '显示各渠道指标与图例',
+  ordersDescription: '查看支付状态并管理订单。',
+  notifications: '余额提醒',
+  connectSteps: '接入步骤',
+  records: '共 {count} 条记录',
+  channelCount: '{count} 个渠道',
+  searchKeys: '搜索名称或密钥',
+  stepDown: '减少充值金额',
+  stepUp: '增加充值金额',
+  selectPlan: '查看第 {number} 组套餐',
+  plans: '订阅套餐',
+  nextPlan: '后面的套餐',
+  prevPlan: '前面的套餐',
+  moveUp: '向上移动「{name}」',
+  moveDown: '向下移动「{name}」',
+  moveColumn: '拖动或用 Alt + 上下键移动「{name}」',
+  columnPosition: '{name} 已移至第 {number} 位',
+  uploadDrop: '松开以预览头像',
+  uploadHint: '也可以直接拖放图片',
+  codeDigit: '验证码第 {number} 位',
+  orderSummary: '订单明细'
+}

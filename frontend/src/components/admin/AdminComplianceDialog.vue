@@ -10,9 +10,9 @@
     @close="noop"
   >
     <div class="space-y-5">
-      <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+      <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-900 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-100">
         <div class="flex gap-3">
-          <Icon name="exclamationTriangle" size="md" class="mt-0.5 flex-shrink-0" />
+          <Icon name="exclamationTriangle" size="md" class="mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
           <div class="space-y-2">
             <p class="font-semibold">{{ t('adminCompliance.blockingNotice') }}</p>
             <p class="leading-6">{{ t('adminCompliance.riskNotice') }}</p>
@@ -21,13 +21,13 @@
       </div>
 
       <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
-        <section class="min-h-[320px] max-h-[46vh] overflow-y-auto rounded-lg border border-gray-200 bg-white p-5 dark:border-dark-700 dark:bg-dark-900">
+        <section class="min-h-44 max-h-[40vh] md:min-h-[260px] overflow-y-auto rounded-lg border border-gray-200 bg-white p-5 dark:border-dark-700 dark:bg-dark-900">
           <div class="legal-document-content" v-html="renderedDocument"></div>
         </section>
 
-        <aside class="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-900/60">
+        <aside class="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-900/60">
           <div>
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-dark-400">
+            <p class="text-[13px] font-medium text-gray-500 dark:text-dark-400">
               {{ t('adminCompliance.version') }}
             </p>
             <p class="mt-1 break-all font-mono text-gray-900 dark:text-white">

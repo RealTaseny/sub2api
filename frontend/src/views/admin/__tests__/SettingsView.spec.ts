@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
@@ -12,21 +12,9 @@ import SettingsView from "../SettingsView.vue";
 const {
   getSettings,
   updateSettings,
-  getWebSearchEmulationConfig,
-  updateWebSearchEmulationConfig,
   getAdminApiKey,
-  getOverloadCooldownSettings,
-  getRateLimit429CooldownSettings,
-  updateRateLimit429CooldownSettings,
   getPanelRateLimitSettings,
   updatePanelRateLimitSettings,
-  getStreamTimeoutSettings,
-  getRectifierSettings,
-  getBetaPolicySettings,
-  getUpstreamBillingProbeSettings,
-  updateUpstreamBillingProbeSettings,
-  getOllamaCloudUsageSettings,
-  updateOllamaCloudUsageSettings,
   getGroups,
   listProxies,
   getProviders,
@@ -40,12 +28,7 @@ const {
 } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
-  getWebSearchEmulationConfig: vi.fn(),
-  updateWebSearchEmulationConfig: vi.fn(),
   getAdminApiKey: vi.fn(),
-  getOverloadCooldownSettings: vi.fn(),
-  getRateLimit429CooldownSettings: vi.fn(),
-  updateRateLimit429CooldownSettings: vi.fn(),
   getPanelRateLimitSettings: vi.fn().mockResolvedValue({
     enabled: true,
     user_rpm: 240,
@@ -54,20 +37,6 @@ const {
     public_ip_rpm: 300,
   }),
   updatePanelRateLimitSettings: vi.fn().mockImplementation(async (payload) => payload),
-  getStreamTimeoutSettings: vi.fn(),
-  getRectifierSettings: vi.fn(),
-  getBetaPolicySettings: vi.fn(),
-  getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({
-    enabled: true,
-    interval_minutes: 30,
-  }),
-  updateUpstreamBillingProbeSettings: vi.fn().mockImplementation(async (payload) => payload),
-  getOllamaCloudUsageSettings: vi.fn().mockResolvedValue({
-    enabled: false,
-    interval_minutes: 60,
-    debounce_minutes: 1,
-  }),
-  updateOllamaCloudUsageSettings: vi.fn().mockImplementation(async (payload) => payload),
   getGroups: vi.fn(),
   listProxies: vi.fn(),
   getProviders: vi.fn(),
@@ -80,31 +49,17 @@ const {
   showSuccess: vi.fn(),
 }));
 
-const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+const localeRef = ref("zh-CN");
 
 vi.mock("@/api", () => ({
   adminAPI: {
     settings: {
       getSettings,
       updateSettings,
-      getWebSearchEmulationConfig,
-      updateWebSearchEmulationConfig,
       getAdminApiKey,
-      getOverloadCooldownSettings,
-      getRateLimit429CooldownSettings,
-      updateRateLimit429CooldownSettings,
       getPanelRateLimitSettings,
       updatePanelRateLimitSettings,
-      getStreamTimeoutSettings,
-      getRectifierSettings,
-      getBetaPolicySettings,
       getRegistrationEmailBlacklist: vi.fn().mockResolvedValue({ emails: [], max: 20000 }),
-    },
-    accounts: {
-      getUpstreamBillingProbeSettings,
-      updateUpstreamBillingProbeSettings,
-      getOllamaCloudUsageSettings,
-      updateOllamaCloudUsageSettings,
     },
     groups: {
       getAll: getGroups,
@@ -120,6 +75,13 @@ vi.mock("@/api", () => ({
     },
   },
 }));
+
+vi.mock("@/api/admin/affiliates", () => {
+  const affiliatesAPI = {
+    listUsers: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  };
+  return { affiliatesAPI, default: affiliatesAPI };
+});
 
 vi.mock("@/stores", () => ({
   useAppStore: () => ({
@@ -452,34 +414,15 @@ const baseSettingsResponse = {
   oidc_connect_userinfo_email_path: "",
   oidc_connect_userinfo_id_path: "",
   oidc_connect_userinfo_username_path: "",
-  enable_model_fallback: false,
-  fallback_model_anthropic: "",
-  fallback_model_openai: "",
-  fallback_model_gemini: "",
-  fallback_model_antigravity: "",
-  grok_default_text_model: "grok-4.5",
-  grok_cross_client_model_map_enabled: false,
-  enable_identity_patch: false,
-  identity_patch_prompt: "",
   ops_monitoring_enabled: false,
   ops_realtime_monitoring_enabled: false,
   ops_query_mode_default: "auto",
   ops_metrics_interval_seconds: 60,
-  min_claude_code_version: "",
-  max_claude_code_version: "",
   allow_ungrouped_key_scheduling: false,
   openai_ttft_mode: "semantic",
-  enable_fingerprint_unification: true,
-  enable_metadata_passthrough: false,
-  enable_cch_signing: false,
-  enable_claude_oauth_system_prompt_injection: true,
-  claude_oauth_system_prompt: "",
-  claude_oauth_system_prompt_blocks: "",
-  enable_anthropic_cache_ttl_1h_injection: false,
-  rewrite_message_cache_control: false,
-  enable_client_dateline_normalization: true,
-  antigravity_user_agent_version: "",
-  openai_codex_user_agent: "",
+  openai_siwc_strict: false,
+  openai_siwc_agent_name_hint: "Sub2API",
+  payment_retired_group_balance_compensation_enabled: false,
   payment_enabled: true,
   payment_min_amount: 1,
   payment_max_amount: 10000,
@@ -508,33 +451,6 @@ const baseSettingsResponse = {
   payment_visible_method_wxpay_source: "invalid-source",
   payment_visible_method_alipay_enabled: true,
   payment_visible_method_wxpay_enabled: true,
-  openai_low_upstream_rate_priority_enabled: false,
-  openai_oauth_scheduling_rate_multiplier: 1,
-  openai_advanced_scheduler_enabled: false,
-  openai_advanced_scheduler_sticky_weighted_enabled: false,
-  openai_advanced_scheduler_subscription_priority_enabled: false,
-  openai_advanced_scheduler_lb_top_k: "",
-  openai_advanced_scheduler_weight_priority: "",
-  openai_advanced_scheduler_weight_load: "",
-  openai_advanced_scheduler_weight_queue: "",
-  openai_advanced_scheduler_weight_error_rate: "",
-  openai_advanced_scheduler_weight_ttft: "",
-  openai_advanced_scheduler_weight_reset: "",
-  openai_advanced_scheduler_weight_quota_headroom: "",
-  openai_advanced_scheduler_weight_upstream_cost: "",
-  openai_advanced_scheduler_weight_previous_response: "",
-  openai_advanced_scheduler_weight_session_sticky: "",
-  openai_advanced_scheduler_effective_lb_top_k: "7",
-  openai_advanced_scheduler_effective_weight_priority: "1",
-  openai_advanced_scheduler_effective_weight_load: "1",
-  openai_advanced_scheduler_effective_weight_queue: "0.7",
-  openai_advanced_scheduler_effective_weight_error_rate: "0.8",
-  openai_advanced_scheduler_effective_weight_ttft: "0.5",
-  openai_advanced_scheduler_effective_weight_reset: "0",
-  openai_advanced_scheduler_effective_weight_quota_headroom: "0",
-  openai_advanced_scheduler_effective_weight_upstream_cost: "0",
-  openai_advanced_scheduler_effective_weight_previous_response: "5",
-  openai_advanced_scheduler_effective_weight_session_sticky: "3",
   balance_low_notify_enabled: false,
   balance_low_notify_threshold: 0,
   balance_low_notify_recharge_url: "",
@@ -543,10 +459,7 @@ const baseSettingsResponse = {
   account_quota_notify_emails: [],
   // 平台限额嵌套字段（新后端契约）
   default_platform_quotas: {
-    anthropic:   { daily: null, weekly: null, monthly: null },
     openai:      { daily: null, weekly: 12.5, monthly: null },
-    gemini:      { daily: null, weekly: null, monthly: 200 },
-    antigravity: { daily: null, weekly: null, monthly: null },
   },
 };
 
@@ -554,6 +467,7 @@ function mountView() {
   return mount(SettingsView, {
     global: {
       stubs: {
+        RouterLink: true,
         AppLayout: AppLayoutStub,
         AdminAccessKeysSettings: true,
         Select: SelectStub,
@@ -638,19 +552,7 @@ describe("admin SettingsView payment visible method controls", () => {
   beforeEach(() => {
     getSettings.mockReset();
     updateSettings.mockReset();
-    getWebSearchEmulationConfig.mockReset();
-    updateWebSearchEmulationConfig.mockReset();
     getAdminApiKey.mockReset();
-    getOverloadCooldownSettings.mockReset();
-    getRateLimit429CooldownSettings.mockReset();
-    updateRateLimit429CooldownSettings.mockReset();
-    getStreamTimeoutSettings.mockReset();
-    getRectifierSettings.mockReset();
-    getBetaPolicySettings.mockReset();
-    getUpstreamBillingProbeSettings.mockReset();
-    updateUpstreamBillingProbeSettings.mockReset();
-    getOllamaCloudUsageSettings.mockReset();
-    updateOllamaCloudUsageSettings.mockReset();
     getGroups.mockReset();
     listProxies.mockReset();
     getProviders.mockReset();
@@ -668,55 +570,10 @@ describe("admin SettingsView payment visible method controls", () => {
       ...baseSettingsResponse,
       ...payload,
     }));
-    getWebSearchEmulationConfig.mockResolvedValue({
-      enabled: false,
-      providers: [],
-    });
-    updateWebSearchEmulationConfig.mockResolvedValue({
-      enabled: false,
-      providers: [],
-    });
     getAdminApiKey.mockResolvedValue({
       exists: false,
       masked_key: "",
     });
-    getOverloadCooldownSettings.mockResolvedValue({
-      enabled: true,
-      cooldown_minutes: 10,
-    });
-    getRateLimit429CooldownSettings.mockResolvedValue({
-      enabled: true,
-      cooldown_seconds: 5,
-    });
-    updateRateLimit429CooldownSettings.mockImplementation(async (payload) => payload);
-    getStreamTimeoutSettings.mockResolvedValue({
-      enabled: true,
-      action: "temp_unsched",
-      temp_unsched_minutes: 5,
-      threshold_count: 3,
-      threshold_window_minutes: 10,
-    });
-    getRectifierSettings.mockResolvedValue({
-      enabled: true,
-      thinking_signature_enabled: true,
-      thinking_budget_enabled: true,
-      apikey_signature_enabled: false,
-      apikey_signature_patterns: [],
-    });
-    getBetaPolicySettings.mockResolvedValue({
-      rules: [],
-    });
-    getUpstreamBillingProbeSettings.mockResolvedValue({
-      enabled: true,
-      interval_minutes: 30,
-    });
-    updateUpstreamBillingProbeSettings.mockImplementation(async (payload) => payload);
-    getOllamaCloudUsageSettings.mockResolvedValue({
-      enabled: false,
-      interval_minutes: 60,
-      debounce_minutes: 1,
-    });
-    updateOllamaCloudUsageSettings.mockImplementation(async (payload) => payload);
     getGroups.mockResolvedValue([]);
     listProxies.mockResolvedValue({
       items: [],
@@ -1359,102 +1216,6 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
-  it("submits Anthropic cache TTL injection gateway setting", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      enable_anthropic_cache_ttl_1h_injection: true,
-    });
-
-    const wrapper = mountView();
-
-    await flushPromises();
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        enable_anthropic_cache_ttl_1h_injection: true,
-      }),
-    );
-  });
-
-  it("submits message cache_control rewrite gateway setting", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      rewrite_message_cache_control: true,
-    });
-
-    const wrapper = mountView();
-
-    await flushPromises();
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        rewrite_message_cache_control: true,
-      }),
-    );
-  });
-
-  it("submits Claude OAuth system prompt injection gateway settings", async () => {
-    const blocks = `[{"type":"text","text":"custom block","cache_control":true}]`;
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      enable_claude_oauth_system_prompt_injection: false,
-      claude_oauth_system_prompt_blocks: blocks,
-    });
-
-    const wrapper = mountView();
-
-    await flushPromises();
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        enable_claude_oauth_system_prompt_injection: false,
-      }),
-    );
-    const payload = updateSettings.mock.calls[0][0] as {
-      claude_oauth_system_prompt_blocks: string;
-    };
-    expect(JSON.parse(payload.claude_oauth_system_prompt_blocks)).toEqual([
-      {
-        enabled: true,
-        type: "text",
-        text: "custom block",
-        cache_control: {
-          type: "ephemeral",
-          ttl: "5m",
-        },
-      },
-    ]);
-  });
-
-  it("submits Antigravity user agent version gateway setting", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      antigravity_user_agent_version: "1.23.2",
-    });
-
-    const wrapper = mountView();
-
-    await flushPromises();
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        antigravity_user_agent_version: "1.23.2",
-      }),
-    );
-  });
-
   it("updates provider enablement immediately and reloads providers", async () => {
     const provider = {
       id: 7,
@@ -1493,7 +1254,9 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mount(SettingsView, {
       global: {
         stubs: {
+          RouterLink: true,
           AppLayout: AppLayoutStub,
+          AdminAccessKeysSettings: true,
           Select: SelectStub,
           Toggle: ToggleStub,
           Icon: true,
@@ -1518,113 +1281,43 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(getProviders).toHaveBeenCalledTimes(2);
   });
 
-  it("renders advanced scheduler copy as local experimental gateway policy", async () => {
-    const wrapper = mountView();
-
-    await flushPromises();
-
-    expect(wrapper.text()).toContain("OpenAI 实验调度策略");
-    expect(wrapper.text()).toContain(
-      "默认关闭。开启后仅影响本网关在 OpenAI 账号间的实验性调度选择逻辑",
-    );
-    expect(wrapper.text()).not.toContain("OpenAI 高级调度器");
-  });
-
-  it("summarizes target and other-model actions, then switches to all models", async () => {
+  it("loads and saves strict authorization and the agent name hint", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      openai_fast_policy_settings: {
-        rules: [
-          {
-            service_tier: "all",
-            action: "filter",
-            scope: "all",
-            model_whitelist: ["gpt-5.6-sol"],
-            fallback_action: "pass",
-          },
-        ],
-      },
+      openai_siwc_strict: true,
+      openai_siwc_agent_name_hint: "Primary",
     });
     const wrapper = mountView();
-
     await flushPromises();
     await openGatewayTab(wrapper);
-
-    const summary = wrapper.get('[data-testid="openai-fast-policy-summary-0"]');
-    expect(summary.text()).toContain("目标模型");
-    expect(summary.text()).toContain("过滤");
-    expect(summary.text()).toContain("其他模型");
-    expect(summary.text()).toContain("透传");
-
-    await wrapper
-      .get(
-        '[role="group"][aria-labelledby="openai-fast-policy-models-label-0"] input[type="text"]',
-      )
-      .setValue("");
-    expect(summary.text()).toContain("全部模型");
-    expect(summary.text()).toContain("过滤");
-    expect(summary.text()).not.toContain("其他模型");
-    expect(summary.text()).not.toContain("透传");
-  });
-
-  it("loads and saves upstream billing probe settings from the gateway tab", async () => {
-    getUpstreamBillingProbeSettings.mockResolvedValueOnce({
-      enabled: false,
-      interval_minutes: 45,
-    });
-
-    const wrapper = mountView();
-
-    await flushPromises();
-    await openGatewayTab(wrapper);
-
-    const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
-    expect(card.isVisible()).toBe(true);
-    expect(card.text()).toContain("上游倍率自动探测");
-    expect(
-      (card.get('[data-testid="upstream-billing-probe-enabled"]').element as HTMLInputElement)
-        .checked,
-    ).toBe(false);
-    expect(card.find('[data-testid="upstream-billing-probe-interval"]').exists()).toBe(false);
-
-    await card.get('[data-testid="upstream-billing-probe-enabled"]').setValue(true);
-    await card.get('[data-testid="upstream-billing-probe-interval"]').setValue(60);
-    await card.get('[data-testid="upstream-billing-probe-save"]').trigger("click");
-    await flushPromises();
-
-    expect(updateUpstreamBillingProbeSettings).toHaveBeenCalledWith({
-      enabled: true,
-      interval_minutes: 60,
-    });
-    expect(showSuccess).toHaveBeenCalledWith("上游倍率自动探测设置已保存");
-  });
-
-  it("loads and saves configurable Grok cross-client model mapping", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      grok_default_text_model: "grok-4.1-fast",
-      grok_cross_client_model_map_enabled: true,
-    });
-    const wrapper = mountView();
-
-    await flushPromises();
-    await openGatewayTab(wrapper);
-
-    const modelInput = wrapper.get('[data-testid="grok-default-text-model"]');
-    const mappingToggle = wrapper.get(
-      '[data-testid="grok-cross-client-model-map-toggle"]',
-    );
-    expect((modelInput.element as HTMLInputElement).value).toBe("grok-4.1-fast");
-    expect((mappingToggle.element as HTMLInputElement).checked).toBe(true);
-
-    await modelInput.setValue("grok-custom-text");
-    await mappingToggle.setValue(false);
+    const section = wrapper.get('[data-testid="siwc-settings"]');
+    const strict = section.get<HTMLInputElement>('input[type=checkbox]');
+    const hint = section.get<HTMLInputElement>('input[type=text]');
+    expect(strict.element.checked).toBe(true);
+    expect(hint.element.value).toBe("Primary");
+    await strict.setValue(false);
+    await hint.setValue("  Updated  ");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      openai_siwc_strict: false,
+      openai_siwc_agent_name_hint: "Updated",
+      payment_retired_group_balance_compensation_enabled: false,
+    }));
+  });
 
-    const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(payload.grok_default_text_model).toBe("grok-custom-text");
-    expect(payload.grok_cross_client_model_map_enabled).toBe(false);
+  it("only enables retired group compensation on explicit selection", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+    const compensation = wrapper.get<HTMLInputElement>('[aria-label="siwc.compensation"]');
+    expect(compensation.element.checked).toBe(false);
+    await compensation.setValue(true);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      payment_retired_group_balance_compensation_enabled: true,
+    }));
   });
 
   it("loads and saves the OpenAI Responses first-token metric mode", async () => {
@@ -1646,141 +1339,6 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(payload.openai_ttft_mode).toBe("semantic");
-  });
-
-  it("loads fail-safe-off Ollama Cloud usage refresh settings and saves an explicit opt-in", async () => {
-    const wrapper = mountView();
-
-    await flushPromises();
-    await openGatewayTab(wrapper);
-
-    const card = wrapper.get('[data-testid="ollama-cloud-usage-global-settings"]');
-    expect(card.isVisible()).toBe(true);
-    expect(
-      (card.get('[data-testid="ollama-cloud-usage-global-enabled"]').element as HTMLInputElement)
-        .checked,
-    ).toBe(false);
-    expect(card.find('[data-testid="ollama-cloud-usage-global-interval"]').exists()).toBe(false);
-
-    await card.get('[data-testid="ollama-cloud-usage-global-enabled"]').setValue(true);
-    await card.get('[data-testid="ollama-cloud-usage-global-debounce"]').setValue(3);
-    await card.get('[data-testid="ollama-cloud-usage-global-interval"]').setValue(90);
-    await card.get('[data-testid="ollama-cloud-usage-global-save"]').trigger("click");
-    await flushPromises();
-
-    expect(updateOllamaCloudUsageSettings).toHaveBeenCalledWith({
-      enabled: true,
-      interval_minutes: 90,
-      debounce_minutes: 3,
-    });
-  });
-
-  it.each([false, true])("clears the OAuth rate without losing zero (weighted=%s)", async (weighted) => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      openai_low_upstream_rate_priority_enabled: !weighted,
-      openai_advanced_scheduler_enabled: weighted,
-      openai_oauth_scheduling_rate_multiplier: 0.7,
-    });
-    const wrapper = mountView();
-    await flushPromises();
-    const input = wrapper.get('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
-    expect(input.attributes("required")).toBeUndefined();
-    await input.setValue("");
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      openai_oauth_scheduling_rate_multiplier: null,
-    }));
-    await input.setValue("0");
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      openai_oauth_scheduling_rate_multiplier: 0,
-    }));
-    updateSettings.mockClear();
-    await input.setValue("-1");
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).not.toHaveBeenCalled();
-    expect(showError).toHaveBeenCalledWith("OAuth 调度参考倍率必须是非负数字，或留空以使用账号倍率。");
-  });
-
-  it("loads and preserves an explicitly cleared OAuth rate", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      openai_advanced_scheduler_enabled: true,
-      openai_oauth_scheduling_rate_multiplier: null,
-    });
-    const wrapper = mountView();
-    await flushPromises();
-    const input = wrapper.get<HTMLInputElement>('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
-    expect(input.element.value).toBe("");
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      openai_oauth_scheduling_rate_multiplier: null,
-    }));
-  });
-
-  it("places and explains rate controls for both scheduling modes", async () => {
-    const wrapper = mountView();
-
-    await flushPromises();
-    expect(
-      wrapper.find('[data-testid="openai-oauth-scheduling-rate-multiplier"]').exists(),
-    ).toBe(false);
-
-    const lowRateToggle = wrapper.get('[data-testid="openai-low-rate-priority-toggle"]');
-    await lowRateToggle.setValue(true);
-    const priorityModeText = wrapper.text();
-    expect(priorityModeText).toContain(
-      "OAuth 账号按此参考倍率参与低倍率优先排序；留空时使用各自的账号倍率。",
-    );
-    expect(priorityModeText.indexOf("低倍率优先")).toBeLessThan(
-      priorityModeText.indexOf("OAuth 调度参考倍率"),
-    );
-    expect(priorityModeText.indexOf("OAuth 调度参考倍率")).toBeLessThan(
-      priorityModeText.indexOf("OpenAI 实验调度策略"),
-    );
-
-    const oauthRateInput = wrapper.get(
-      '[data-testid="openai-oauth-scheduling-rate-multiplier"]',
-    );
-    await oauthRateInput.setValue("0.05");
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        openai_low_upstream_rate_priority_enabled: true,
-        openai_oauth_scheduling_rate_multiplier: 0.05,
-      }),
-    );
-
-    await wrapper
-      .get('[data-testid="openai-advanced-scheduler-toggle"]')
-      .setValue(true);
-    expect(
-      wrapper.find('[data-testid="openai-low-rate-priority-toggle"]').exists(),
-    ).toBe(false);
-    expect(
-      wrapper.find('[data-testid="openai-oauth-scheduling-rate-multiplier"]').exists(),
-    ).toBe(true);
-    const weightedModeText = wrapper.text();
-    expect(weightedModeText).toContain(
-      "计算“计费倍率”得分时，OAuth 账号使用此参考倍率；留空时使用各自的账号倍率。",
-    );
-    expect(weightedModeText).not.toContain(
-      "OAuth 账号按此参考倍率参与低倍率优先排序；",
-    );
-    expect(weightedModeText.indexOf("订阅优先")).toBeLessThan(
-      weightedModeText.indexOf("OAuth 调度参考倍率"),
-    );
-    expect(weightedModeText.indexOf("OAuth 调度参考倍率")).toBeLessThan(
-      weightedModeText.indexOf("调度权值覆盖"),
-    );
-    expect(weightedModeText).toContain("计费倍率");
   });
 
   it("passes translated upload and remove labels to the payment help image uploader", async () => {
@@ -1839,7 +1397,9 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mount(SettingsView, {
       global: {
         stubs: {
+          RouterLink: true,
           AppLayout: AppLayoutStub,
+          AdminAccessKeysSettings: true,
           Select: SelectStub,
           Toggle: ToggleStub,
           Icon: true,
@@ -1870,15 +1430,7 @@ describe("admin SettingsView wechat connect controls", () => {
   beforeEach(() => {
     getSettings.mockReset();
     updateSettings.mockReset();
-    getWebSearchEmulationConfig.mockReset();
-    updateWebSearchEmulationConfig.mockReset();
     getAdminApiKey.mockReset();
-    getOverloadCooldownSettings.mockReset();
-    getRateLimit429CooldownSettings.mockReset();
-    updateRateLimit429CooldownSettings.mockReset();
-    getStreamTimeoutSettings.mockReset();
-    getRectifierSettings.mockReset();
-    getBetaPolicySettings.mockReset();
     getGroups.mockReset();
     listProxies.mockReset();
     getProviders.mockReset();
@@ -1899,43 +1451,9 @@ describe("admin SettingsView wechat connect controls", () => {
       payment_visible_method_wxpay_source: "official_wxpay",
       ...payload,
     }));
-    getWebSearchEmulationConfig.mockResolvedValue({
-      enabled: false,
-      providers: [],
-    });
-    updateWebSearchEmulationConfig.mockResolvedValue({
-      enabled: false,
-      providers: [],
-    });
     getAdminApiKey.mockResolvedValue({
       exists: false,
       masked_key: "",
-    });
-    getOverloadCooldownSettings.mockResolvedValue({
-      enabled: true,
-      cooldown_minutes: 10,
-    });
-    getRateLimit429CooldownSettings.mockResolvedValue({
-      enabled: true,
-      cooldown_seconds: 5,
-    });
-    updateRateLimit429CooldownSettings.mockImplementation(async (payload) => payload);
-    getStreamTimeoutSettings.mockResolvedValue({
-      enabled: true,
-      action: "temp_unsched",
-      temp_unsched_minutes: 5,
-      threshold_count: 3,
-      threshold_window_minutes: 10,
-    });
-    getRectifierSettings.mockResolvedValue({
-      enabled: true,
-      thinking_signature_enabled: true,
-      thinking_budget_enabled: true,
-      apikey_signature_enabled: false,
-      apikey_signature_patterns: [],
-    });
-    getBetaPolicySettings.mockResolvedValue({
-      rules: [],
     });
     getGroups.mockResolvedValue([]);
     listProxies.mockResolvedValue({
@@ -2116,15 +1634,7 @@ describe("admin SettingsView platform quota matrix", () => {
   beforeEach(() => {
     getSettings.mockReset();
     updateSettings.mockReset();
-    getWebSearchEmulationConfig.mockReset();
-    updateWebSearchEmulationConfig.mockReset();
     getAdminApiKey.mockReset();
-    getOverloadCooldownSettings.mockReset();
-    getRateLimit429CooldownSettings.mockReset();
-    updateRateLimit429CooldownSettings.mockReset();
-    getStreamTimeoutSettings.mockReset();
-    getRectifierSettings.mockReset();
-    getBetaPolicySettings.mockReset();
     getGroups.mockReset();
     listProxies.mockReset();
     getProviders.mockReset();
@@ -2142,138 +1652,31 @@ describe("admin SettingsView platform quota matrix", () => {
       ...baseSettingsResponse,
       ...payload,
     }));
-    getWebSearchEmulationConfig.mockResolvedValue({ enabled: false, providers: [] });
-    updateWebSearchEmulationConfig.mockResolvedValue({ enabled: false, providers: [] });
     getAdminApiKey.mockResolvedValue({ exists: false, masked_key: "" });
-    getOverloadCooldownSettings.mockResolvedValue({});
-    getRateLimit429CooldownSettings.mockResolvedValue({});
-    updateRateLimit429CooldownSettings.mockResolvedValue({});
-    getStreamTimeoutSettings.mockResolvedValue({});
-    getRectifierSettings.mockResolvedValue({});
-    getBetaPolicySettings.mockResolvedValue({});
     getGroups.mockResolvedValue([]);
     listProxies.mockResolvedValue({ items: [] });
     getProviders.mockResolvedValue({ data: [] });
   });
 
-  it("从 baseSettings 加载默认平台配额数据并在 Users tab 渲染 6 平台行", async () => {
+  it("loads the OpenAI limit and submits a single nested quota object", async () => {
     const wrapper = mountView();
     await flushPromises();
     await openUsersTab(wrapper);
-
-    expect(getSettings).toHaveBeenCalled();
-
-    const html = wrapper.html();
-    // 表格行的平台字段：font-mono 渲染纯英文 platform key
-    expect(html).toContain("anthropic");
-    expect(html).toContain("openai");
-    expect(html).toContain("gemini");
-    expect(html).toContain("antigravity");
-    expect(html).toContain("typesafe");
-  });
-
-  it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全平台）", async () => {
-    const wrapper = mountView();
-    await flushPromises();
-    await openUsersTab(wrapper);
-
+    const row = wrapper.findAll("tr").find(r => r.text().includes("openai"))!;
+    expect(row.findAll<HTMLInputElement>("input[type=number]").map(i => i.element.value)).toEqual(["", "12.5", ""]);
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalled();
-    const lastCallArgs = updateSettings.mock.calls.at(-1);
-    expect(lastCallArgs).toBeDefined();
-    const payload = lastCallArgs![0] as Record<string, unknown>;
-
-    // 应携带嵌套对象，而非扁平字段
-    expect(payload).toHaveProperty("default_platform_quotas");
-    const quotas = payload["default_platform_quotas"] as Record<string, unknown>;
-    const platforms = ["anthropic", "openai", "gemini", "antigravity", "grok", "typesafe"];
-    for (const p of platforms) {
-      expect(quotas).toHaveProperty(p);
-      const pq = quotas[p] as Record<string, unknown>;
-      expect(pq).toHaveProperty("daily");
-      expect(pq).toHaveProperty("weekly");
-      expect(pq).toHaveProperty("monthly");
-    }
-
-    // 不应存在旧扁平字段
-    expect(payload).not.toHaveProperty("default_platform_quota_anthropic_daily");
-    expect(payload).not.toHaveProperty("default_platform_quota_openai_weekly");
-  });
-
-  it("预置 ollama_cloud/kimi 等新平台默认配额后不做修改直接保存，payload 仍包含（整体替换不丢行）", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      default_platform_quotas: {
-        anthropic:   { daily: 5, weekly: null, monthly: null },
-        ollama_cloud: { daily: 3, weekly: 30, monthly: 300 },
-        kimi:         { daily: 1, weekly: null, monthly: null },
-        zhipu:        { daily: null, weekly: 2, monthly: null },
-        deepseek:     { daily: null, weekly: null, monthly: 4 },
-        minimax:      { daily: 0.5, weekly: null, monthly: null },
-        opencode_go:  { daily: 0.6, weekly: 6, monthly: 60 },
-      },
+    expect(updateSettings.mock.calls.at(-1)![0].default_platform_quotas).toEqual({
+      openai: { daily: null, weekly: 12.5, monthly: null },
     });
-
-    const wrapper = mountView();
-    await flushPromises();
-    await openUsersTab(wrapper);
-
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
-    const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
-
-    // 整体替换语义下，这些平台配额行必须原样出现在提交 payload 中
-    expect(quotas["ollama_cloud"]).toEqual({ daily: 3, weekly: 30, monthly: 300 });
-    expect(quotas["kimi"]).toEqual({ daily: 1, weekly: null, monthly: null });
-    expect(quotas["zhipu"]).toEqual({ daily: null, weekly: 2, monthly: null });
-    expect(quotas["deepseek"]).toEqual({ daily: null, weekly: null, monthly: 4 });
-    expect(quotas["minimax"]).toEqual({ daily: 0.5, weekly: null, monthly: null });
-    expect(quotas["opencode_go"]).toEqual({ daily: 0.6, weekly: 6, monthly: 60 });
-    // 已知平台不受影响
-    expect(quotas["anthropic"]).toEqual({ daily: 5, weekly: null, monthly: null });
-  });
-
-  it("加载后 form.default_platform_quotas 含全 6 平台，从嵌套 JSON 正确读取数值", async () => {
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      default_platform_quotas: {
-        anthropic: { daily: 5, weekly: null, monthly: null },
-        openai:    { daily: null, weekly: 12.5, monthly: null },
-        // gemini / antigravity 缺失 → 应被归一化为全 null
-      },
-    });
-
-    const wrapper = mountView();
-    await flushPromises();
-    await openUsersTab(wrapper);
-
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
-    const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
-
-    expect(quotas["anthropic"]?.["daily"]).toBe(5);
-    expect(quotas["openai"]?.["weekly"]).toBe(12.5);
-    // 缺失平台应补全为 null
-    expect(quotas["gemini"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["antigravity"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["typesafe"]).toEqual({ daily: null, weekly: null, monthly: null });
   });
 
   it("空输入（v-model.number 产出 \"\"）在提交时清洗为 null 而非空字符串", async () => {
-    // 模拟后端返回带有 anthropic daily 值的配额
+    // 模拟后端返回带有 openai daily 值的配额
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       default_platform_quotas: {
-        anthropic: { daily: 10, weekly: null, monthly: null },
-        openai:    { daily: null, weekly: null, monthly: null },
-        gemini:    { daily: null, weekly: null, monthly: null },
-        antigravity: { daily: null, weekly: null, monthly: null },
+        openai: { daily: 10, weekly: null, monthly: null },
       },
     });
 
@@ -2281,16 +1684,16 @@ describe("admin SettingsView platform quota matrix", () => {
     await flushPromises();
     await openUsersTab(wrapper);
 
-    // 找到 anthropic daily 输入框并清空（模拟用户删除值）
+    // 找到 openai daily 输入框并清空（模拟用户删除值）
     const inputs = wrapper.findAll('input[type="number"]');
-    const anthropicDailyInput = inputs.find((i) => {
+    const openaiDailyInput = inputs.find((i) => {
       const parent = i.element.closest("tr");
-      return parent?.textContent?.includes("anthropic");
+      return parent?.textContent?.includes("openai");
     });
 
-    if (anthropicDailyInput) {
+    if (openaiDailyInput) {
       // 设置为空字符串，模拟 v-model.number 在清空时产出 ""
-      await anthropicDailyInput.setValue("");
+      await openaiDailyInput.setValue("");
     }
 
     await wrapper.find("form").trigger("submit.prevent");
@@ -2299,6 +1702,6 @@ describe("admin SettingsView platform quota matrix", () => {
     const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
     // 不管输入是什么，提交值应为 null（而非 "" 或 NaN）
-    expect(quotas["anthropic"]?.["daily"]).toBe(null);
+    expect(quotas["openai"]?.["daily"]).toBe(null);
   });
 });

@@ -1,6 +1,5 @@
 export default {
-    // Dashboard
-    dashboard: {
+  dashboard: {
       title: '管理控制台',
       description: '系统概览与统计数据',
       apiKeys: 'API 密钥',
@@ -72,16 +71,13 @@ export default {
       viewUserAccounts: '查看和管理用户账户',
       manageAccounts: '管理账号',
       configureAiAccounts: '配置 AI 平台账号',
-      batchImage: '批量生图',
-      batchImageDesc: '提交任务、复制 Agent 调用说明',
       groupPricing: '分组定价',
       groupPricingDesc: '设置批量折扣和冻结比例',
       systemSettings: '系统设置',
       configureSystem: '配置系统设置',
       failedToLoad: '加载仪表盘数据失败'
     },
-
-    backup: {
+  backup: {
       title: '数据库备份',
       description: '全量数据库备份到 S3 兼容存储，支持定时备份与恢复',
       s3: {
@@ -102,19 +98,6 @@ export default {
         testSuccess: 'S3 连接测试成功',
         testFailed: 'S3 连接测试失败',
         saved: 'S3 配置已保存'
-      },
-      imageStorage: {
-        title: '异步生图对象存储',
-        description: '开启后，异步生图接口可用，生成结果转存到对象存储，只把短链接写入 Redis。与备份共用同一套 S3 客户端，保存后立即生效，无需重启。',
-        enabled: '启用异步生图',
-        reuseBackupS3: '复用上方备份的 S3 配置（只用不同的存储桶/前缀）',
-        bucket: '存储桶',
-        bucketInherited: '留空则沿用备份存储桶',
-        prefix: 'Key 前缀',
-        publicBaseUrl: '公开访问域名',
-        publicBaseUrlPlaceholder: '留空则返回预签名临时链接',
-        presignExpiryHours: '预签名链接有效期（小时）',
-        saved: '异步生图对象存储配置已保存'
       },
       schedule: {
         title: '定时备份',
@@ -245,8 +228,7 @@ export default {
         freeTier: 'R2 免费额度：10GB 存储 + 每月 100 万次 A 类请求 + 1000 万次 B 类请求，对数据库备份完全够用。'
       }
     },
-
-    dataManagement: {
+  dataManagement: {
       title: '数据管理',
       description: '统一管理数据管理代理状态、对象存储配置和备份任务',
       agent: {
@@ -420,8 +402,7 @@ export default {
         loadMore: '加载更多'
       }
     },
-
-    affiliates: {
+  affiliates: {
       invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
       rebatesDescription: '查看每一笔返利入账，包括充值订单、兑换码和管理员充值产生的返利',
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
@@ -491,9 +472,7 @@ export default {
         historyQuota: '历史返利'
       }
     },
-
-    // Users Management
-    users: {
+  users: {
       title: '用户管理',
       description: '管理用户账户和权限',
       createUser: '创建用户',
@@ -577,10 +556,7 @@ export default {
         balance: '余额',
         balancePlatformQuota: '余额(平台配额)',
         usage: '用量',
-        usageAnthropic: '用量 (Claude)',
         usageOpenAI: '用量 (OpenAI)',
-        usageGemini: '用量 (Gemini)',
-        usageAntigravity: '用量 (Antigravity)',
         concurrency: '并发数',
         status: '状态',
         lastActive: '最后活跃时间',
@@ -680,7 +656,6 @@ export default {
       allowedGroupsUpdated: '允许分组更新成功',
       failedToLoadGroups: '加载分组列表失败',
       failedToUpdateAllowedGroups: '更新允许分组失败',
-      // 用户分组配置
       groupConfig: '用户分组配置',
       groupConfigHint: '为用户 {email} 配置专属分组倍率（覆盖分组默认倍率）',
       exclusiveGroups: '专属分组',
@@ -720,11 +695,9 @@ export default {
       failedToDeposit: '充值失败',
       failedToWithdraw: '退款失败',
       useDepositWithdrawButtons: '请使用充值/退款按钮调整余额',
-      // 余额变动记录
       balanceHistory: '充值记录',
       balanceHistoryTip: '点击查看充值记录',
       columnAlwaysVisible: '该列固定显示，不可隐藏',
-      // 平台用量明细（悬浮显示）
       platformBreakdown: '按平台拆分',
       platformBreakdownEmpty: '暂无平台明细',
       platformBreakdownHint: '悬浮查看各平台用量',
@@ -741,11 +714,9 @@ export default {
       failedToLoadBalanceHistory: '加载余额记录失败',
       createdAt: '创建时间',
       totalRecharged: '总充值',
-      // Settings Dropdowns
       filterSettings: '筛选设置',
       columnSettings: '列设置',
       filterValue: '输入值',
-      // User Attributes
       attributes: {
         title: '用户属性配置',
         description: '配置用户的自定义属性字段',
@@ -841,9 +812,7 @@ export default {
         invalidNumber: '以下字段填写不是合法数字，请修正后再保存：{fields}',
       }
     },
-
-    // Groups Management
-    groups: {
+  groups: {
       title: '分组管理',
       description: '管理 API 密钥分组和费率配置',
       searchGroups: '搜索分组...',
@@ -860,8 +829,7 @@ export default {
       sortOrderUpdated: '排序已更新',
       failedToUpdateSortOrder: '更新排序失败',
       deleteConfirm: "确定要删除分组 '{name}' 吗？所有关联的 API 密钥将不再属于任何分组。",
-      deleteConfirmSubscription:
-        "确定要删除订阅分组 '{name}' 吗？此操作会让所有绑定此订阅的用户的 API Key 失效，并删除所有相关的订阅记录。此操作无法撤销。",
+      deleteConfirmSubscription: "确定要删除订阅分组 '{name}' 吗？此操作会让所有绑定此订阅的用户的 API Key 失效，并删除所有相关的订阅记录。此操作无法撤销。",
       columns: {
         name: '名称',
         id: 'ID',
@@ -911,7 +879,7 @@ export default {
         rpmLimitHint: '每用户在本分组每分钟最大请求数，0 = 不限制；一旦设置即接管该用户的限流（覆盖用户级 rpm_limit）',
         maxReasoningEffort: '推理强度上限',
         maxReasoningEffortUnlimited: '不限制（跟随请求）',
-        maxReasoningEffortHint: '仅限制客户端主动请求的 Anthropic/OpenAI 推理强度；Composite 分组按实际目标平台生效。不会为缺省请求主动开启推理。上限优先级高于推理强度映射。',
+        maxReasoningEffortHint: "限制显式指定的 OpenAI 推理强度。",
         maxReasoningEffortOverLimit: '超限访问控制',
         maxReasoningEffortOverLimitDowngrade: '超过上限时自动降档',
         maxReasoningEffortOverLimitDeny: '拒绝访问',
@@ -967,20 +935,7 @@ export default {
       },
       rateMultiplierHint: '1.0 = 标准费率，0.5 = 半价，2.0 = 双倍',
       platforms: {
-        all: '全部平台',
-        anthropic: 'Anthropic',
-        openai: 'OpenAI',
-        gemini: 'Gemini',
-        antigravity: 'Antigravity',
-        grok: 'Grok',
-        kimi: 'Kimi',
-        zhipu: 'Zhipu GLM',
-        deepseek: 'DeepSeek',
-        minimax: 'MiniMax',
-        opencode_go: 'OpenCode',
-        typesafe: 'TypeSafe / Jev',
-        ollama_cloud: 'Ollama Cloud',
-        composite: 'Composite',
+        openai: 'OpenAI'
       },
       saving: '保存中...',
       noGroups: '暂无分组',
@@ -991,7 +946,6 @@ export default {
       failedToLoad: '加载分组列表失败',
       failedToSave: '保存分组失败',
       failedToDelete: '删除分组失败',
-      allPlatforms: '全部平台',
       allStatus: '全部状态',
       allGroups: '全部分组',
       exclusiveFilter: '专属',
@@ -1000,14 +954,6 @@ export default {
       rateAndAccounts: '{rate}x 费率 · {count} 个账号',
       accountsCount: '{count} 个账号',
       rateLabel: '倍率',
-      accountFilters: {
-        title: '账号过滤控制',
-        oauthOnly: '仅允许 OAuth 账号',
-        oauthOnlyEnabled: '已启用 — 排除 API Key 类型账号',
-        privacySetOnly: '仅允许隐私保护已设置的账号',
-        privacySetOnlyEnabled: '已启用 — Privacy 未设置的账号将被排除',
-        disabled: '未启用'
-      },
       i18nField: {
         default: '默认',
         add: '新增 {language} 版',
@@ -1016,8 +962,6 @@ export default {
       },
       enterGroupName: '请输入分组名称',
       optionalDescription: '可选描述',
-      platformHint: '选择此分组关联的平台',
-      platformNotEditable: '创建后不可更改平台',
       noGroupsYet: '暂无分组',
       createFirstGroup: '创建您的第一个分组来组织 API 密钥。',
       creating: '创建中...',
@@ -1071,68 +1015,12 @@ export default {
         validityHint: '分配给用户时订阅的有效天数',
         noLimit: '无限制'
       },
-      imagePricing: {
-        title: '图片生成计费',
-        description: '配置图片生成能力和图片基础单价，留空则使用默认价格',
-        allowImageGeneration: '允许当前分组生图',
-        allowBatchImageGeneration: '允许当前分组批量生图',
-        perImageBilling: '按张计费',
-        independentMultiplier: '生图倍率独立',
-        imageMultiplier: '生图独立倍率',
-        batchDiscountMultiplier: '批量生图折扣倍率',
-        batchHoldMultiplier: '批量冻结价格比例',
-        batchSectionHint: '批量生图仅影响批量任务：结算价格会叠加批量折扣倍率，提交时冻结金额按普通生图原价 × 批量冻结价格比例计算。参考图也会产生上游输入 token 消耗，建议批量生图折扣倍率设置大于 0.5。',
-        batchDisabledHint: '请先开启当前分组生图，才能开启批量生图。',
-        batchGeminiOnlyHint: '批量生图当前仅支持 Gemini 分组。',
-        modeHint: '默认关闭独立倍率时，图片费用 = 图片价格 × 当前分组有效倍率；开启独立倍率后，图片费用 = 图片价格 × 生图独立倍率。',
-        finalPricePreview: '最终单张价格预览',
-        notConfigured: '未配置'
-      },
-      videoPricing: {
-        title: '视频生成计费',
-        description:
-          '配置 Grok 视频生成的每秒单价（USD/秒），留空则使用默认每秒价（grok-imagine-video：480p $0.05/s、720p $0.07/s；video-1.5：480p $0.08/s、720p $0.14/s、1080p $0.25/s）',
-        modelOverridesTitle: '按模型覆盖视频价格',
-        modelOverridesDescription: '已填写的单元格会覆盖该模型族的平面分辨率价格。video-1.5 的 preview 与 legacy 别名共用同一模型族；留空则回退到平面分辨率价格。',
-        independentMultiplier: '视频倍率独立',
-        videoMultiplier: '视频独立倍率',
-        modeHint:
-          '视频按秒计费：费用 = 每秒价格 × 时长（1-15 秒，未指定默认 8 秒）。默认叠加当前分组有效倍率；开启独立倍率后改用视频独立倍率。',
-        finalPricePreview: '最终每秒价格预览',
-        notConfigured: '未配置'
-      },
-      explicitPricing: {
-        title: 'Grok 搜索与 Voice 定价',
-        description: '分组级 web_search（每千次）与 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。',
-        searchPricePer1k: '搜索每千次价格（USD）',
-        pricePlaceholder: '可选'
-      },
-      geminiGroundingPricing: {
-        title: 'Gemini Google Search 搜索定价',
-        description: '为 Gemini 3 及以上原生文本响应中返回的去重 Google Search 查询叠加费用。留空或填 0 可关闭这项收费。',
-        price: '每千条搜索查询价格（USD）'
-      },
       modelPricing: {
         title: '分组逐模型定价',
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',
         longContext: '启用长上下文阶梯定价',
         longContextHint: '勾选后按渠道区间或官方预设阶梯计费；关闭后默认按第一档，账号显式开启时除外。',
         add: '添加模型价格'
-      },
-      voicePricing: {
-        title: 'Grok Voice 定价',
-        description: '分组级 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。',
-        audioRealtimePerMin: 'Realtime 每分钟价格（USD）',
-        audioTtsPerMillionChars: 'TTS 每百万字符价格（USD）',
-        audioSttPerHour: 'STT 每小时价格（USD）',
-        pricePlaceholder: '可选'
-      },
-      webSearchPricing: {
-        title: 'Codex 网页搜索计费',
-        pricePerCall: '搜索单次价格（USD/次）',
-        pricePerCallHint:
-          '留空使用默认价 $0.01/次（官方定价 $10/1000 次）；填 0 表示免费。实际扣费会叠加分组费率倍数。',
-        finalPricePreview: '应用当前倍率后的单次价格：{price}'
       },
       peakRate: {
         enable: '启用高峰倍率',
@@ -1141,28 +1029,16 @@ export default {
         peakMultiplier: '高峰倍率',
         multiplierHint: '作用于 token 计费倍率；token 计费的图片 token 同样适用，0 表示高峰 token 请求按 0 倍计费'
       },
-      profitControl: {
-        enable: '启用利润控制',
-        enabledHint: '调度时仅允许"账号倍率 ≤ 请求实际下游倍率 ×（1 − 最低毛利率 − 安全缓冲）"的账号进入候选池；账号倍率可手工维护或由探测同步，既有排序、粘性与熔断在合格账号间照常工作。图片/视频调度暂不参与。',
-        disabledHint: '关闭后调度不做利润过滤，账号倍率高于下游倍率的账号也会被选中，可能产生亏损请求。',
-        minMargin: '最低毛利率（%）',
-        minMarginHint: '百分比输入，如 30 表示 30%；后端按小数存储',
-        safetyBuffer: '安全缓冲（%）',
-        safetyBufferHint: '与最低毛利率相加后从下游倍率中扣除，默认 0',
-        marginRangeError: '最低毛利率应在 0 到 99.99 之间',
-        bufferRangeError: '安全缓冲应在 0 到 99.99 之间',
-        sumTooHigh: '最低毛利率与安全缓冲之和必须小于 100%，否则将排除全部账号'
-      },
       modelAllowlist: {
         title: '模型白名单',
-        hint: '开启后，不在白名单中的模型会被拒绝（404 model_not_found），模型列表接口也只展示白名单内的模型。条目支持精确模型 ID 与任意位置的 * 通配（如 gpt-*-codex）。注意：Claude Code 会用 haiku 系小模型做标题/摘要等探测，/messages/count_tokens 同样受白名单控制，请一并勾选所需的小模型。',
+        hint: "仅允许调用和列出匹配的模型。其他模型 ID 将返回 404 model_not_found。",
         loading: '正在加载候选模型...',
         empty: '暂无候选模型，可在下方手工添加条目',
         selectedSummary: '已选 {selected} / {total}',
         selectAll: '全选',
         invertSelection: '反选',
         wildcardTag: '通配',
-        customPlaceholder: '自定义条目，如 gpt-*-codex 或 claude-*',
+        customPlaceholder: "输入模型 ID 或通配符，例如 gpt-6*",
         addCustom: '添加',
         emptySelectionError: '模型白名单已开启，请至少选择或添加一个模型条目',
         errors: {
@@ -1170,127 +1046,14 @@ export default {
           duplicate: '该条目已存在'
         }
       },
-      codexModelsManifest: {
-        title: '固定账号获取模型列表',
-        hint: '开启后，普通模型列表与 Codex Model Manifest 均优先从选定账号获取并合并，再应用账号映射和分组列表过滤；限流/过载中的选定账号仍会被使用。',
-        enable: '使用特定账号获取模型列表',
-        enabledHint: '账号来源限定为当前分组内的 OpenAI 账号，最多选择 10 个。',
-        disabledHint: '未启用：普通列表使用本地映射或默认模型；Codex 优先使用本地目录，无本地目录时由调度器选账。',
-        accounts: '选定账号',
-        searchPlaceholder: '搜索账号（当前分组内 OpenAI 账号）',
-        searchEmpty: '未找到匹配账号',
-        fallback: '选定账号全部不可用时回退调度器',
-        fallbackHint: '关闭时返回 503 / 上游错误；开启时回退到现有调度器选账路径。',
-        selectAtLeastOne: '开启固定账号后至少选择一个账号',
-        keepHiddenAutoModes: '保留上游隐藏的 Codex 自动模式',
-        keepHiddenAutoModesHint: '保留 codex-auto-review 等上游已在模型选择器中隐藏的自动模式，不再移除。Codex 将使用专用审查模型完成自动审批；上游清单没有其他改动时可沿用上游 ETag。默认关闭。'
-      },
-      compositeRoutes: {
-        action: '路由',
-        title: 'Composite 路由',
-        titleWithGroup: 'Composite 路由：{name}',
-        routes: '已保存路由',
-        empty: '暂无 Composite 路由',
-        publicModel: '公开模型',
-        target: '目标',
-        scope: '范围',
-        priority: '优先级',
-        addRoute: '添加路由',
-        editRoute: '编辑路由',
-        matchType: '匹配方式',
-        endpoint: '端点',
-        targetPlatform: '目标平台',
-        candidatePlatforms: '候选平台',
-        upstreamModel: '上游模型',
-        upstreamModelHint: '留空表示透传原始请求模型：前缀匹配下每个命中模型各自原样转发（如 deepseek-v4-flash、deepseek-v4-pro 分别转发）；填写则所有命中请求都固定转发该模型。',
-        notes: '备注',
-        enabled: '启用',
-        preview: '预览',
-        matched: '已匹配',
-        notMatched: '未匹配',
-        publicModelRequired: '请输入公开模型',
-        routeCreated: 'Composite 路由已创建',
-        routeUpdated: 'Composite 路由已更新',
-        routeDeleted: 'Composite 路由已删除',
-        failedToLoad: '加载 Composite 路由失败',
-        failedToSave: '保存 Composite 路由失败',
-        failedToDelete: '删除 Composite 路由失败',
-        failedToPreview: '预览 Composite 路由失败',
-        deleteConfirm: '确定删除此 Composite 路由？',
-        endpoints: {
-          any: '任意',
-          messages: 'Messages',
-          countTokens: 'Count Tokens',
-          responses: 'Responses',
-          chatCompletions: 'Chat Completions',
-          embeddings: 'Embeddings',
-          images: 'Images',
-          gemini: 'Gemini 原生'
-        },
-        match: {
-          exact: '精确',
-          prefix: '前缀'
-        },
-        sources: {
-          route: '路由',
-          accountModel: '账号映射',
-          accountPool: '跨平台账号池',
-          detector: '内置识别'
-        }
-      },
-      claudeCode: {
-        title: 'Claude Code 客户端限制',
-        tooltip:
-          '启用后，此分组仅允许 Claude Code 官方客户端访问。非 Claude Code 请求将被拒绝或降级到指定分组。',
-        enabled: '仅限 Claude Code',
-        disabled: '允许所有客户端',
-        fallbackGroup: '降级分组',
-        fallbackHint: '非 Claude Code 请求将使用此分组，留空则直接拒绝',
-        noFallback: '不降级（直接拒绝）'
-      },
-      openaiMessages: {
-        title: 'OpenAI Messages 调度配置',
-        allowDispatch: '允许 /v1/messages 调度',
-        allowDispatchHint: '启用后，此 OpenAI 分组的 API Key 可以通过 /v1/messages 端点调度请求',
-        familyMappingTitle: '系列默认映射',
-        familyMappingHint: '当请求命中 Opus、Sonnet、Haiku 系列时，会优先使用这里配置的目标模型。',
-        opusModel: 'Opus 映射模型',
-        opusModelPlaceholder: '例如: gpt-5.4',
-        sonnetModel: 'Sonnet 映射模型',
-        sonnetModelPlaceholder: '例如: gpt-5.3-codex',
-        haikuModel: 'Haiku 映射模型',
-        haikuModelPlaceholder: '例如: gpt-5.4-mini',
-        exactMappingTitle: '精确模型覆盖',
-        exactMappingHint: '精确 Claude 模型覆盖优先级高于系列默认映射，可将某个具体 Claude 模型单独映射到不同的目标模型。',
-        noExactMappings: '暂无精确模型覆盖规则',
-        addExactMapping: '添加精确映射',
-        claudeModel: 'Claude 模型',
-        claudeModelPlaceholder: '例如: claude-sonnet-4-5-20250929',
-        targetModel: '目标模型',
-        targetModelPlaceholder: '例如: gpt-5.4',
-        removeExactMapping: '删除精确映射'
-      },
-      openaiLive: {
-        title: 'OpenAI Live',
-        allow: '允许访问 Live',
-        hint: '启用后，此 OpenAI 分组的 API Key 可以创建并控制 Live 语音会话。默认关闭。运行 Sub2API 的服务端必须是 Apple Silicon Mac，并安装官方 ChatGPT App；客户端平台不受限制。',
-        unsupportedTitle: '当前服务端不支持 Live',
-        unsupportedMessage: '当前 Sub2API 服务端无法生成 Live 所需的设备证明，即使开启也不能使用。是否仍然开启？',
-        enableAnyway: '仍然开启'
-      },
       openaiFast: {
         title: 'OpenAI Fast 模式',
         force: '强制使用 Fast（priority）',
-        hint: '开启后，此分组的 OpenAI 请求会强制写入 service_tier=priority；全局 Fast/Flex 策略仍可过滤或拦截。保存后新请求立即生效，已建立的 WebSocket 会话需重连。',
+        hint: '为此分组的 OpenAI 请求设置 service_tier=priority，保存后对新请求生效。',
         forceUltrafast: '强制使用 Ultra Fast（ultrafast）',
-        ultrafastHint: '对支持的模型强制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 订阅档位按套餐补全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他账号使用其目录明确提供的档位。不可用时，若同时开启强制 Fast 则使用 Fast，否则跟随客户端。6.2 Sol 和 Astra 在太平洋时间 2027 年 2 月 28 日及之前按标准价 3 倍计费，之后为 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 为 6 倍。免费 Fast 不包含 Ultra Fast。',
+        ultrafastHint: '为支持的模型（如 GPT-6 Astra、GPT-6.1 Sol）设置 service_tier=ultrafast。免费 Fast 不适用于 Ultra Fast。',
         free: '免费 Fast',
         freeHint: '该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。'
-      },
-      invalidRequestFallback: {
-        title: '无效请求兜底分组',
-        hint: '仅当上游明确返回 prompt too long 时才会触发，留空表示不兜底',
-        noFallback: '不兜底'
       },
       copyAccounts: {
         title: '从分组复制账号',
@@ -1299,51 +1062,6 @@ export default {
         selectPlaceholder: '选择分组以复制其账号...',
         hint: '可选多个分组，账号会自动去重',
         hintEdit: '⚠️ 注意：这会替换当前分组的所有账号绑定'
-      },
-      modelRouting: {
-        title: '模型路由配置',
-        tooltip:
-          '配置特定模型请求优先路由到指定账号。支持通配符匹配，如 claude-opus-* 匹配所有 opus 模型。',
-        enabled: '已启用',
-        disabled: '已禁用',
-        disabledHint: '启用后，配置的路由规则才会生效',
-        addRule: '添加路由规则',
-        modelPattern: '模型模式',
-        modelPatternPlaceholder: 'claude-opus-*',
-        modelPatternHint: '支持 * 通配符，如 claude-opus-* 匹配所有 opus 模型',
-        accounts: '优先账号',
-        selectAccounts: '选择账号',
-        noAccounts: '此分组暂无账号',
-        loadingAccounts: '加载账号中...',
-        removeRule: '删除规则',
-        noRules: '暂无路由规则',
-        noRulesHint: '添加路由规则以将特定模型请求优先路由到指定账号',
-        searchAccountPlaceholder: '搜索账号...',
-        accountsHint: '选择此模型模式优先使用的账号'
-      },
-      claudeMaxSimulation: {
-        title: 'Claude Max 用量模拟',
-        tooltip:
-          '启用后，对于没有上游缓存写入用量的 Claude 模型，系统会确定性地将 token 映射为少量输入加 1h 缓存创建，同时保持总 token 不变。',
-        enabled: '已启用（模拟 1h 缓存）',
-        disabled: '已禁用',
-        hint: '仅调整用量计费日志中的 token 类别。不会持久化每个请求的映射状态。'
-      },
-      mcpXml: {
-        title: 'MCP XML 协议注入',
-        tooltip: '启用后，当请求包含 MCP 工具时，会在 system prompt 中注入 XML 格式调用协议提示词。关闭此选项可避免对某些客户端造成干扰。',
-        enabled: '已启用',
-        disabled: '已禁用'
-      },
-      supportedScopes: {
-        title: '支持的模型系列',
-        tooltip: '选择此分组支持的模型系列。未勾选的系列将不会被路由到此分组。',
-        claude: 'Claude',
-        geminiText: 'Gemini Text',
-        geminiImage: 'Gemini Image',
-        hint: '至少选择一个模型系列'
       }
-    },
-
-    // Available Channels (aggregated read-only view)
+    }
 }

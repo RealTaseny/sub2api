@@ -1,43 +1,46 @@
 <template>
-  <div class="relative" ref="dropdownRef">
+  <div ref="dropdownRef" class="relative" @keydown.esc="isOpen = false">
     <button
-      @click="toggleDropdown"
+      type="button"
       :disabled="switching"
-      class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-      :title="currentLocale?.name"
+      :aria-label="currentName"
+      :aria-expanded="isOpen"
+      :title="currentName"
+      class="flex items-center rounded-lg text-sm transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
+      :class="inline ? 'h-10 w-full gap-3 px-3' : compact ? 'h-9 w-9 justify-center text-gray-600 dark:text-dark-200' : 'gap-1.5 px-2 py-1.5'"
+      @click="toggleDropdown"
     >
-      <span class="text-base">{{ currentLocale?.flag }}</span>
-      <span class="hidden sm:inline">{{ currentLocale?.code.toUpperCase() }}</span>
-      <Icon
-        name="chevronDown"
-        size="xs"
-        class="text-gray-400 transition-transform duration-200"
-        :class="{ 'rotate-180': isOpen }"
-      />
+      <Icon name="globe" class="!h-[18px] !w-[18px]" />
+      <template v-if="!compact">
+        <span :class="{ 'hidden sm:inline': !inline }">{{ currentName }}</span>
+        <Icon
+          name="chevronDown"
+          size="xs"
+          class="text-gray-500 transition-transform dark:text-dark-400"
+          :class="{ 'rotate-180': isOpen, 'ml-auto': inline }"
+        />
+      </template>
     </button>
-
-    <transition name="dropdown">
+    <Transition name="dropdown">
       <div
         v-if="isOpen"
-        class="absolute right-0 z-50 mt-1 w-32 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+        class="rounded-[10px] border bg-white p-1.5 text-gray-700 dark:bg-dark-800 dark:text-dark-100"
+        :class="inline ? 'mx-2' : 'absolute right-0 z-50 mt-1 w-36 shadow-lg'"
       >
         <button
-          v-for="locale in availableLocales"
-          :key="locale.code"
+          v-for="choice in availableLocales"
+          :key="choice.code"
+          type="button"
           :disabled="switching"
-          @click="selectLocale(locale.code)"
-          class="flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-          :class="{
-            'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400':
-              locale.code === currentLocaleCode
-          }"
+          class="flex h-9 w-full items-center justify-between rounded-md px-2.5 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-dark-700"
+          :class="{ 'bg-gray-100 font-medium text-gray-900 dark:bg-dark-700 dark:text-white': choice.code === currentLocaleCode }"
+          @click="selectLocale(choice.code)"
         >
-          <span class="text-base">{{ locale.flag }}</span>
-          <span>{{ locale.name }}</span>
-          <Icon v-if="locale.code === currentLocaleCode" name="check" size="sm" class="ml-auto text-primary-500" />
+          {{ choice.name }}
+          <Icon v-if="choice.code === currentLocaleCode" name="check" size="sm" />
         </button>
       </div>
-    </transition>
+    </Transition>
   </div>
 </template>
 
@@ -47,6 +50,8 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { setLocale, availableLocales } from '@/i18n'
 
+defineProps<{ compact?: boolean; inline?: boolean }>()
+
 const { locale } = useI18n()
 
 const isOpen = ref(false)
@@ -55,6 +60,8 @@ const switching = ref(false)
 
 const currentLocaleCode = computed(() => locale.value)
 const currentLocale = computed(() => availableLocales.find((l) => l.code === locale.value))
+
+const currentName = computed(() => currentLocale.value?.code === 'zh' ? '简体中文' : currentLocale.value?.name)
 
 function toggleDropdown() {
   isOpen.value = !isOpen.value

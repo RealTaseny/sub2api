@@ -1,6 +1,23 @@
 <template>
   <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'flex min-h-screen flex-col justify-center bg-gray-50 dark:bg-dark-950' : ''">
-    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-6 pb-12']">
+    <template v-if="!isFullscreen && opsEnabled" #actions>
+      <button type="button" class="btn btn-secondary" :title="t('admin.ops.alertRules.title')" @click="showAlertRulesCard = true">
+        <Icon name="bell" size="sm" aria-hidden="true" />
+        {{ t('admin.ops.alertRules.title') }}
+      </button>
+      <button type="button" class="btn btn-secondary" @click="showSettingsDialog = true">
+        <Icon name="cog" size="sm" aria-hidden="true" />
+        {{ t('common.settings') }}
+      </button>
+      <button type="button" class="btn btn-secondary" :title="t('admin.ops.fullscreen.enter')" @click="enterFullscreen">
+        {{ t('insights.fullscreen') }}
+      </button>
+      <button type="button" class="btn btn-primary" :disabled="loading" @click="fetchData">
+        <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" aria-hidden="true" />
+        {{ t('common.refresh') }}
+      </button>
+    </template>
+    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-4 pb-8 sm:space-y-5']">
       <div
         v-if="errorMessage"
         class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
@@ -28,31 +45,14 @@
         @update:time-range="onTimeRangeChange"
         @update:platform="onPlatformChange"
         @update:group="onGroupChange"
-        @update:query-mode="onQueryModeChange"
         @update:custom-time-range="onCustomTimeRangeChange"
-        @refresh="fetchData"
         @open-request-details="handleOpenRequestDetails"
         @open-error-details="openErrorDetails"
-        @open-settings="showSettingsDialog = true"
-        @open-alert-rules="showAlertRulesCard = true"
-        @enter-fullscreen="enterFullscreen"
         @exit-fullscreen="exitFullscreen"
       />
 
-      <!-- Row: Concurrency + Throughput -->
-      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
-        <div class="lg:col-span-1 min-h-[360px]">
-          <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
-        </div>
-        <div class="lg:col-span-1 h-[360px]">
-          <OpsSwitchRateTrendChart
-            :points="switchTrend?.points ?? []"
-            :loading="loadingSwitchTrend"
-            :time-range="switchTrendTimeRange"
-            :fullscreen="isFullscreen"
-          />
-        </div>
-        <div class="lg:col-span-2 h-[360px]">
+      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-4">
+        <div class="min-h-[310px] min-w-0 sm:col-span-2">
           <OpsThroughputTrendChart
             :points="throughputTrend?.points ?? []"
             :by-platform="throughputTrend?.by_platform ?? []"
@@ -65,10 +65,21 @@
             @open-details="handleOpenRequestDetails"
           />
         </div>
+        <div class="min-h-[310px] min-w-0">
+          <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
+        </div>
+        <div class="min-h-[310px] min-w-0">
+          <OpsSwitchRateTrendChart
+            :points="switchTrend?.points ?? []"
+            :loading="loadingSwitchTrend"
+            :time-range="switchTrendTimeRange"
+            :fullscreen="isFullscreen"
+          />
+        </div>
       </div>
 
       <!-- Row: Visual Analysis (baseline 3-up grid) -->
-      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 md:grid-cols-3">
+      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid min-w-0 grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-3">
         <OpsLatencyChart :latency-data="latencyHistogram" :loading="loadingLatency" />
         <OpsErrorDistributionChart
           :data="errorDistribution"
@@ -85,7 +96,7 @@
       </div>
 
       <!-- Row: Token Stats -->
-      <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
+      <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid min-w-0 grid-cols-1 gap-5">
         <OpsOpenAITokenStatsCard
           :platform-filter="platform"
           :group-id-filter="groupId"
@@ -145,6 +156,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import {
@@ -282,7 +294,7 @@ const applyRouteQueryToState = () => {
     timeRange.value = nextTimeRange as TimeRange
   }
 
-  platform.value = readQueryString(QUERY_KEYS.platform) || ''
+  platform.value = readQueryString(QUERY_KEYS.platform) === 'openai' ? 'openai' : ''
 
   const groupIdRaw = readQueryNumber(QUERY_KEYS.groupId)
   groupId.value = typeof groupIdRaw === 'number' && groupIdRaw > 0 ? groupIdRaw : null
@@ -441,7 +453,7 @@ async function loadDashboardAdvancedSettings() {
 }
 
 function handleThroughputSelectPlatform(nextPlatform: string) {
-  platform.value = nextPlatform || ''
+  platform.value = nextPlatform === 'openai' ? 'openai' : ''
   groupId.value = null
 }
 
@@ -491,7 +503,7 @@ async function onSettingsSaved() {
 }
 
 function onPlatformChange(v: string | number | boolean | null) {
-  platform.value = typeof v === 'string' ? v : ''
+  platform.value = v === 'openai' ? 'openai' : ''
 }
 
 function onGroupChange(v: string | number | boolean | null) {
@@ -507,12 +519,6 @@ function onGroupChange(v: string | number | boolean | null) {
     const n = Number.parseInt(v, 10)
     groupId.value = Number.isFinite(n) && n > 0 ? n : null
   }
-}
-
-function onQueryModeChange(v: string | number | boolean | null) {
-  if (typeof v !== 'string') return
-  if (!allowedQueryModes.has(v as QueryMode)) return
-  queryMode.value = v as QueryMode
 }
 
 function openError(id: number) {

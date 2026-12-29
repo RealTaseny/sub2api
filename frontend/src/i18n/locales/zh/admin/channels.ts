@@ -1,5 +1,5 @@
 export default {
-    availableChannels: {
+  availableChannels: {
       title: '可用渠道',
       description: '按渠道聚合查看关联分组与支持模型（已展开通配符）',
       searchPlaceholder: '搜索渠道或模型...',
@@ -25,10 +25,6 @@ export default {
         billingMode: '计费模式',
         billingModeToken: '按 Token',
         billingModePerRequest: '按次',
-        billingModeImage: '按图片',
-        billingModeVideo: '按视频',
-        videoPrice: '视频单价',
-        unitPerSecond: '/ 秒',
         inputPrice: '输入',
         outputPrice: '输出',
         cacheWritePrice: '缓存写入',
@@ -45,9 +41,7 @@ export default {
         unitPerRequest: '/ 次'
       }
     },
-
-    // Channel Management
-    channels: {
+  channels: {
       title: '渠道管理',
       description: '管理渠道和自定义模型定价',
       searchChannels: '搜索渠道...',
@@ -78,6 +72,7 @@ export default {
         negativeMin: '区间 #{index}：最小 token 数（{value}）不能为负数',
         maxPositive: '区间 #{index}：最大 token 数（{value}）必须大于 0',
         maxGreaterThanMin: '区间 #{index}：最大 token 数（{max}）必须大于最小 token 数（{min}）',
+        missingRequestPrice: '区间 #{index} 需要填写单次价格。',
         negativePrice: '区间 #{index}：{field}不能为负数',
         multiplierPositive: '区间 #{index}：{field}必须大于 0',
         unboundedLast: '区间 #{index}：无上限区间（最大 token 数为空）必须放在最后',
@@ -89,6 +84,10 @@ export default {
           cacheWrite1hPrice: '1h 缓存写入价格',
           cacheWrite12hPrice: '12h 缓存写入价格',
           cacheReadPrice: '缓存读取价格',
+          inputMultiplier: '输入倍率',
+          outputMultiplier: '输出倍率',
+          cacheWriteMultiplier: '缓存写倍率',
+          cacheReadMultiplier: '缓存读倍率',
           perRequestPrice: '单次价格'
         }
       },
@@ -111,9 +110,7 @@ export default {
       },
       billingMode: {
         token: 'Token',
-        perRequest: '按次',
-        image: '图片（按次）',
-        video: '视频（按秒）'
+        perRequest: '按次'
       },
       form: {
         name: '名称',
@@ -159,7 +156,7 @@ export default {
         reasoningEffortMultiplierPositive: '{effort} 思考等级倍率必须为大于 0 的有限数字',
         reasoningEffortLevelInvalid: '不支持的思考等级：{effort}',
         multiplierPlaceholder: '未配置',
-        multiplierPositive: 'Fast/Flex 倍率必须为大于 0 的有限数字',
+        multiplierPositive: 'Fast、Flex 或 Ultra Fast 倍率必须是大于 0 的有限数字。',
         inputMultiplier: '输入倍率',
         outputMultiplier: '输出倍率',
         cacheWriteMultiplier: '缓存写倍率',
@@ -179,16 +176,13 @@ export default {
         maxTokens: '最大',
         inclusive: '（含）',
         addInterval: '添加区间',
-        requestTiers: '按次计费层级',
-        imageTiers: '图片计费层级（按次）',
-        videoTiers: '视频分辨率层级（按秒）',
+        requestTiers: '按上下文长度分段的单次价格',
         addTier: '添加层级',
-        noTiersYet: '暂无层级，点击添加配置按次计费价格',
+        noTiersYet: '可添加区间，按上下文长度设置单次价格。',
         noPricingRules: '暂无定价规则，点击"添加"创建',
         perRequestPrice: '单次价格',
-        perRequestPriceRequired: '按次/图片计费模式必须设置默认价格或至少一个计费层级',
-        tierLabel: '层级',
-        resolution: '分辨率',
+        perRequestPriceRequired: '按次计费需要设置基础价格或至少一个区间。',
+        tierLabel: '显示名称（选填）',
         modelMapping: '模型映射',
         modelMappingHint: '将请求中的模型名映射为实际模型名。在账号级别映射之前执行。',
         noMappingRules: '暂无映射规则，点击"添加"创建',
@@ -207,22 +201,7 @@ export default {
         restrictModelsHint: '开启后，仅允许模型定价列表中的模型。不在列表中的模型请求将被拒绝。',
         exposeResponseModel: '向用户显示实际模型',
         exposeResponseModelHint: '开启后，用户可在使用记录中看到请求模型与实际响应模型（不包含中间映射链）。',
-        defaultPerRequestPrice: '默认单次价格（未命中层级时使用）',
-        defaultImagePrice: '默认图片价格（未命中层级时使用）',
-        defaultVideoPrice: '默认视频每秒价格（未命中层级时使用）',
-        platformConfig: '平台配置',
-        webSearchEmulation: 'Web Search 模拟',
-        webSearchEmulationHint: '⚠️ 开启后该渠道下对应平台的账号将自动拦截 web_search 请求，请谨慎操作',
-        webSearchEmulationGlobalDisabled: '请先在系统设置 → 网关 → Web Search 模拟中启用全局开关',
-        codexImageGenerationBridge: 'Codex 图片生成桥接',
-        codexImageGenerationBridgeHint: '开启后，OpenAI 分组仅会为非 Responses Lite 的 Codex /responses 文本请求自动注入 hosted image_generation 工具。桥接不会为 Responses Lite 注入工具；本地 image_gen 的处理由客户端和账号策略决定。仅在路由账号支持图片生成时开启。',
-        codexVideoReadBridge: 'Codex 视频读取桥接（video_read）',
-        codexVideoReadBridgeHint: '控制本渠道下 OpenAI 分组的 /v1/files 内存 MP4 暂存与非流式 /v1/responses 服务端 video_read 桥接（默认作用于直连 OpenAI OAuth，API Key 账号需在账号级显式开启；账号级设置优先级更高）。选择「跟随全局」不写入渠道覆盖。',
-        codexVideoReadBridgeInherit: '跟随全局',
-        codexVideoReadBridgeEnabled: '启用',
-        codexVideoReadBridgeDisabled: '禁用',
-        bedrockCCCompat: 'Bedrock CC 兼容',
-        bedrockCCCompatHint: '⚠️ 开启后，该渠道下 Bedrock 账号的请求将进行 Claude Code 兼容处理（thinking 类型转换、tool_use ID 清理）',
+        defaultPerRequestPrice: '基础单次价格',
         basicSettings: '基础设置',
         addPlatform: '添加平台',
         noPlatforms: '点击"添加平台"开始配置渠道',
@@ -249,13 +228,10 @@ export default {
         syncModelsError: '同步模型失败'
       }
     },
-
-    riskControl: {
+  riskControl: {
       engine: '审计引擎',
       activeEngine: '当前生效引擎：{engine}',
       engineUnavailable: '当前引擎没有可用 Key，API 审计不可用；失败请求按现有策略放行。',
-      typeSafeNotice: 'TypeSafe AI 仅审文字，图片不外发也不审核。阈值为待校准初值；公共拦截、通知、封禁策略不会随引擎切换而关闭。',
-      typeSafeThresholds: '默认阈值与 OpenAI 一致，但两者分数含义不同。请结合实际审核结果调整各类别阈值。',
       auditSource: '审计来源',
       skippedImages: '未审图片：{count}',
       legacyAuditSource: 'OpenAI（历史记录未保存审核模型版本）',
@@ -385,7 +361,7 @@ export default {
       autoBan: '自动封禁用户',
       autoBanHint: '命中次数达到阈值后将禁用用户账号、刷新认证缓存并发送封禁通知邮件。',
       cyberPolicyExcludeBan: '上游安全拒绝 / 护栏策略不计入封号次数',
-      cyberPolicyExcludeBanHint: '开启后，上游网络安全策略（cyber_policy）、安全护栏（Claude Safeguard）与上游安全拒绝不再计入自动封号的违规次数：当次不判定封号，历史累计亦排除（生图安全拒绝始终仅留证不计入）。风控日志与通知邮件照常。',
+      cyberPolicyExcludeBanHint: "上游策略与安全拒绝不计入自动封禁次数。",
       violationNotCounted: '未计入封号',
       banThreshold: '封禁触发次数',
       violationWindowHours: '累计窗口（小时）',
@@ -549,19 +525,15 @@ export default {
         block: '拦截',
         keywordBlock: '关键词拦截',
         cyberPolicy: '网络安全策略',
-        claudeSafeguard: '安全护栏策略',
         imageSafety: '生图安全拒绝',
         openaiSafety: '上游安全拒绝',
-        error: '异常',
-      },
+        error: '异常'
+      }
     },
-
-    // Channel Monitor
-    channelMonitor: {
+  channelMonitor: {
       title: '渠道监控',
       description: '监测各渠道的可用性、延迟和状态',
       searchPlaceholder: '搜索监控名称...',
-      allProviders: '全部供应商',
       allStatus: '全部状态',
       enabledFilter: '启用状态',
       onlyEnabled: '仅启用',
@@ -585,7 +557,6 @@ export default {
       deleteConfirm: '确定要删除监控「{name}」吗？此操作不可撤销。',
       nameRequired: '请输入监控名称',
       primaryModelRequired: '请输入主模型',
-      linkedAccountRequired: '请选择关联账号',
       columns: {
         name: '名称',
         provider: '供应商',
@@ -598,25 +569,11 @@ export default {
       form: {
         name: '名称',
         namePlaceholder: '输入监控名称',
-        provider: '平台',
-        checkMode: '检查方式',
-        checkModeProbe: '探活',
-        checkModeProbeHint: '向上游发送轻量 LLM 请求，检测可用性与延迟',
-        checkModeQuota: '配额',
-        checkModeQuotaHint: '只查询关联账号的用量滚动窗口/余额，不发送探活请求',
-        checkModeQuotaProbe: '探活 + 配额',
-        checkModeQuotaProbeHint: '探活的同时查询配额，用量快照附加在主模型结果上',
-        linkedAccount: '关联账号',
-        linkedAccountPlaceholder: '选择账号',
-        linkedAccountHint: '配额数据来自所选账号（复用账号管理侧的用量/余额查询）',
-        linkedAccountEmpty: '当前平台暂无账号，请先在账号管理中添加',
-        linkedAccountMissing: '关联账号已不存在或不可访问，请重新选择账号',
-        openAIQuotaProbeHint: '注意：OpenAI 平台的用量查询可能触发 Codex 探测请求，会消耗账号自身的额度（每 10 分钟最多触发一次）',
         apiMode: 'OpenAI 协议',
         apiModeChatCompletions: 'OpenAI Compatible',
         apiModeChatCompletionsHint: '使用 /v1/chat/completions，发送 messages；适合大多数兼容站。',
         apiModeResponses: 'Responses API',
-        apiModeResponsesHint: '使用 /v1/responses，默认带 instructions + input；适合本站自检/Codex。',
+        apiModeResponsesHint: "使用 /v1/responses，发送 instructions 与 input。",
         endpoint: '上游地址',
         endpointPlaceholder: 'https://api.example.com',
         useCurrentDomain: '使用当前服务',
@@ -645,9 +602,9 @@ export default {
       createFirstMonitor: '创建第一个监控来跟踪渠道可用性',
       advanced: {
         section: '高级（可选）',
-        sectionHint: '自定义请求头和请求体，用于突破上游的客户端识别限制（如仅允许 Claude Code 客户端）。',
+        sectionHint: "自定义探活请求的请求头和请求体。",
         headers: '自定义请求头',
-        headersPlaceholder: 'User-Agent: claude-cli/1.0.83 (external, cli)\nx-app: cli\nanthropic-beta: claude-code-20250219',
+        headersPlaceholder: "X-Request-Source: channel-monitor",
         headerNamePlaceholder: 'Header 名',
         headerValuePlaceholder: 'Value',
         headerAddRow: '添加 Header',
@@ -699,15 +656,13 @@ export default {
         headersSummary: '{n} 个自定义请求头',
         form: {
           name: '模板名称',
-          namePlaceholder: '例：Claude Code 伪装',
+          namePlaceholder: "例如，Responses 探活",
           description: '说明',
           descriptionPlaceholder: '可选：说明这个模板的用途和来源（抓包日期等）'
         }
       }
     },
-
-    // Subscriptions Management
-    subscriptions: {
+  subscriptions: {
       batchAssign: {
         enable: '批量分配订阅',
         hint: '搜索并添加多个用户，统一分配所选分组和有效期。每次最多 100 人。',
@@ -857,7 +812,5 @@ export default {
         },
         tip: '提示：订阅分组下拉列表中只会显示计费类型为「订阅」且状态为「正常」的分组。如果没有可选项，请先到分组管理中创建。'
       }
-    },
-
-    // Accounts Management
+    }
 }

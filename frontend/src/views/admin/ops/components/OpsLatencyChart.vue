@@ -6,6 +6,7 @@ import { Bar } from 'vue-chartjs'
 import type { OpsLatencyHistogramResponse } from '@/api/admin/ops'
 import type { ChartState } from '../types'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import { useChartTheme } from '@/components/charts/insights'
 import EmptyState from '@/components/common/EmptyState.vue'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend)
@@ -18,11 +19,11 @@ interface Props {
 const props = defineProps<Props>()
 const { t } = useI18n()
 
-const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
+const theme = useChartTheme()
 const colors = computed(() => ({
-  blue: '#3b82f6',
-  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
-  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
+  blue: theme.value.colors[0],
+  grid: theme.value.grid,
+  text: theme.value.text
 }))
 
 const hasData = computed(() => (props.latencyData?.total_requests ?? 0) > 0)
@@ -55,18 +56,20 @@ const options = computed(() => {
   return {
     responsive: true,
     maintainAspectRatio: false,
+    animation: theme.value.animation,
     plugins: {
       legend: { display: false }
     },
     scales: {
       x: {
         grid: { display: false },
-        ticks: { color: c.text, font: { size: 10 } }
+        ticks: { color: c.text, font: { size: 11 } }
       },
       y: {
         beginAtZero: true,
-        grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: { color: c.text, font: { size: 10 } }
+        grid: { color: c.grid, drawTicks: false },
+        border: { display: false, dash: [4, 4] },
+        ticks: { color: c.text, font: { size: 11 } }
       }
     }
   }
@@ -74,25 +77,17 @@ const options = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
-    <div class="mb-4 flex items-center justify-between">
-      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-        <svg class="h-4 w-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
+  <div class="card flex min-h-[306px] min-w-0 flex-col p-[15px] sm:p-[21px]">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h3 class="flex items-center gap-1 text-[15px] font-semibold text-gray-900 dark:text-white">
         {{ t('admin.ops.latencyHistogram') }}
         <HelpTooltip :content="t('admin.ops.tooltips.latencyHistogram')" />
       </h3>
     </div>
 
-    <div class="min-h-0 flex-1">
-      <Bar v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
-      <div v-else class="flex h-full items-center justify-center">
+    <div class="relative min-h-[196px] min-w-0 flex-1">
+      <Bar :aria-label="t('admin.ops.latencyHistogram')" v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
+      <div v-else class="flex h-full min-h-[196px] items-center justify-center">
         <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
         <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyRequest')" />
       </div>

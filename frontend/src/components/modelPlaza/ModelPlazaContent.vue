@@ -1,33 +1,53 @@
 <template>
-  <div class="space-y-5">
-    <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <div v-if="!embedded">
-      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
-      <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
-    </div>
-
-    <!-- 全局价格说明(管理员配置,Markdown) -->
+  <section :class="!embedded ? 'border-b bg-white dark:bg-dark-800' : 'mb-5'">
     <div
-      v-if="descriptionHtml"
-      class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
-      v-html="descriptionHtml"
-    ></div>
+      class="flex flex-wrap items-center justify-between gap-5"
+      :class="{ 'mx-auto min-h-[162px] max-w-7xl px-4 py-7 sm:px-6 lg:px-8': !embedded }"
+    >
+      <div v-if="!embedded" class="min-w-0">
+        <h1 class="text-[28px] font-semibold leading-tight sm:text-[34px]">{{ t('modelPlaza.title') }}</h1>
+        <p class="mt-3 text-[15px] text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
+      </div>
+      <div class="relative w-full sm:max-w-[360px]">
+        <Icon
+          name="search"
+          size="sm"
+          class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 dark:text-dark-400"
+        />
+        <input
+          v-model="searchQuery"
+          type="search"
+          :disabled="!loading && !groupOptions.length"
+          :aria-label="t('modelPlaza.filters.searchPlaceholder')"
+          :placeholder="t('modelPlaza.filters.searchPlaceholder')"
+          class="input pl-10"
+        />
+      </div>
+    </div>
+  </section>
+  <div class="min-w-0 space-y-5" :class="{ 'mx-auto max-w-7xl px-4 py-[26px] sm:px-6 lg:px-8': !embedded }">
+    <!-- 全局价格说明(管理员配置,Markdown) -->
+    <div v-if="descriptionHtml" class="plaza-description card px-5 py-4 text-sm" v-html="descriptionHtml"></div>
 
     <!-- 未登录提示 -->
     <p
       v-if="!isAuthenticated"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+      class="flex items-center gap-2 text-[13px] leading-6 text-gray-500 dark:text-dark-400"
     >
-      <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
+      <Icon name="infoCircle" size="xs" class="h-4 w-4 shrink-0" />
       {{ t('modelPlaza.anonymousHint') }}
     </p>
 
     <!-- 加载/错误/空 -->
-    <div v-if="loading" class="flex min-h-[240px] items-center justify-center">
-      <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600/25 border-t-primary-600 dark:border-primary-400/25 dark:border-t-primary-400"></div>
+    <div v-if="loading" class="flex min-h-[240px] items-center justify-center" role="status">
+      <span class="sr-only">{{ t('common.loading') }}</span>
+      <div
+        class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600/25 border-t-primary-600 dark:border-primary-400/25 dark:border-t-primary-400"
+      ></div>
     </div>
     <div
       v-else-if="error"
+      role="alert"
       class="rounded-2xl border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
     >
       {{ t('modelPlaza.loadFailed') }}
@@ -35,28 +55,30 @@
     <template v-else>
       <!-- 筛选区:平台 → 分组 → 倍率 -->
       <PlazaFilterBar
+        v-if="groupOptions.length"
         :platforms="platforms"
         :groups="groupOptions"
         :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"
         :rate="selectedRate"
-        :search="searchQuery"
         @update:platform="selectedPlatform = $event"
         @update:group-id="selectedGroupId = $event"
         @update:rate="selectedRate = $event"
-        @update:search="searchQuery = $event"
       />
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
       <div v-if="filteredGroups.length > 0" class="space-y-5">
         <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" />
       </div>
-      <div
-        v-else
-        class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
-      >
-        {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
+      <div v-else role="status" class="card px-5 py-16 text-center text-sm text-gray-500 dark:text-dark-400">
+        <span class="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+          <Icon :name="searchActive ? 'search' : 'cube'" size="lg" />
+        </span>
+        <p>{{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}</p>
+        <button v-if="searchActive" type="button" class="btn btn-secondary btn-sm mt-4" @click="searchQuery = ''">
+          {{ t('common.clear') }}
+        </button>
       </div>
     </template>
   </div>

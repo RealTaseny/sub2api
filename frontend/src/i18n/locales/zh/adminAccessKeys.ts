@@ -79,39 +79,11 @@ export default {
   "unknownPermission": "未知权限（{id}）",
   "permissions": {
     "accounts_didentity_dread": {
-      "label": "读取账户邮箱、套餐及创建时间（不含令牌）",
-      "category": "账户"
-    },
-    "accounts_dusage_dread": {
-      "label": "读取及主动刷新授权账户额度与快照",
+      "label": "读取账户邮箱及创建时间（不含令牌）",
       "category": "账户"
     },
     "accounts_dstats_dread": {
       "label": "读取账户用量与费用统计",
-      "category": "账户"
-    },
-    "openai_dquota_dread": {
-      "label": "查询 OpenAI 上游额度与重置次数",
-      "category": "OpenAI"
-    },
-    "openai_dquota_dreset": {
-      "label": "消耗 OpenAI 重置次数恢复额度",
-      "category": "OpenAI"
-    },
-    "claude_dresets_dread": {
-      "label": "查询 Claude 剩余重置次数（不消耗）",
-      "category": "Claude"
-    },
-    "openai_dreferrals_dread": {
-      "label": "查询 OpenAI 邀请资格与次数",
-      "category": "OpenAI"
-    },
-    "openai_dreferrals_dinvite": {
-      "label": "发送 OpenAI 邀请邮件",
-      "category": "OpenAI"
-    },
-    "accounts_doptions_dwrite": {
-      "label": "写入 OpenAI OAuth 身份与连接选项",
       "category": "账户"
     },
     "accounts_drate_dwrite": {
@@ -126,24 +98,16 @@ export default {
       "label": "读取所选分组容量（整个分组，不按账户类型过滤）",
       "category": "分组"
     },
-    "openai_dtokens_drefresh": {
-      "label": "刷新调用方提供的 OpenAI 令牌（返回令牌，可使用所选代理）",
-      "category": "OAuth"
-    },
     "accounts_dread": {
       "label": "查看账户（脱敏）",
       "category": "账户"
     },
-    "accounts_dcreate": {
-      "label": "创建账户",
+    "accounts_dusage_dread": {
+      "label": "读取授权账户用量快照",
       "category": "账户"
     },
     "accounts_dupdate": {
       "label": "编辑名称与备注",
-      "category": "账户"
-    },
-    "accounts_dcredentials": {
-      "label": "写入凭证（不包含读取）",
       "category": "账户"
     },
     "accounts_dmodels_dwrite": {
@@ -151,7 +115,7 @@ export default {
       "category": "账户"
     },
     "accounts_dnetwork": {
-      "label": "修改接入地址、代理与连接选项",
+      "label": "修改代理",
       "category": "账户"
     },
     "accounts_dstatus": {

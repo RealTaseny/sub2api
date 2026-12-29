@@ -115,7 +115,7 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-const simpleStub = { template: '<div><slot /></div>' }
+const layoutStub = { template: '<div><slot name="actions" /><slot /></div>' }
 const chartStub = { template: '<div />' }
 
 const usageLog = {
@@ -154,7 +154,7 @@ function mountUsageView() {
   return mount(UsageView, {
     global: {
       stubs: {
-        AppLayout: simpleStub,
+        AppLayout: layoutStub,
         Pagination: true,
         Select: true,
         DateRangePicker: true,

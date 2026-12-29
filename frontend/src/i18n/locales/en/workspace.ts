@@ -1,0 +1,20 @@
+export default {
+  admin: 'Admin',
+  workspace: 'Workspace',
+  access: 'Access',
+  business: 'Operations',
+  system: 'System',
+  billing: 'Billing',
+  search: 'Quick search',
+  placeholder: 'Search pages or actions',
+  favorites: 'Quick links',
+  results: 'Search results',
+  commands: 'Actions',
+  noResults: 'No matching pages or actions',
+  move: 'Select',
+  go: 'Open',
+  skip: 'Skip to main content',
+  closeMenu: 'Close navigation',
+  navigation: 'Main navigation',
+  guide: 'Replay guide'
+}

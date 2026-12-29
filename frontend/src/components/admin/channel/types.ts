@@ -304,13 +304,8 @@ export function findModelConflict(models: string[]): [string, string] | null {
 
 // ── 区间校验 ──────────────────────────────────────────────
 
-/** 校验区间列表的合法性，返回错误消息；通过则返回 null
- *
- * mode 决定区间语义：
- * - token：区间是上下文 token 数分段 (min, max]，不能重叠，无上限段必须放最后
- * - per_request / image：区间是按 tier_label 分层（1K/2K/4K 等），后端按 label
- *   匹配，不依赖 min/max，因此跳过重叠 / last-unlimited 校验
- */
+// Both billing modes match the context size against (min_tokens, max_tokens].
+// Labels are for display only and cannot disambiguate overlapping intervals.
 export function validateIntervals(
   intervals: IntervalFormEntry[],
   mode: BillingMode,
@@ -322,12 +317,14 @@ export function validateIntervals(
   const sorted = [...intervals].sort((a, b) => a.min_tokens - b.min_tokens)
 
   for (let i = 0; i < sorted.length; i++) {
-    const err = validateSingleInterval(sorted[i], i, t)
+    const interval = sorted[i]
+    const err = validateSingleInterval(interval, i, t)
     if (err) return err
+    if (mode === 'per_request' && (interval.per_request_price == null || interval.per_request_price === '')) {
+      return intervalValidationMessage(t, 'missingRequestPrice', { index: i + 1 })
+    }
   }
 
-  // per_request / image 模式按 tier_label 匹配，不做 token 区间重叠校验
-  if (mode !== 'token') return null
   return checkIntervalOverlap(sorted, t)
 }
 
@@ -383,7 +380,7 @@ function validateIntervalPrices(iv: IntervalFormEntry, idx: number, t: Translate
     ['perRequestPrice', iv.per_request_price],
   ]
   for (const [key, val] of prices) {
-    if (val != null && val !== '' && Number(val) < 0) {
+    if (val != null && val !== '' && (!Number.isFinite(Number(val)) || Number(val) < 0)) {
       const field = intervalPriceLabel(t, key)
       return intervalValidationMessage(
         t,
@@ -437,14 +434,7 @@ function checkIntervalOverlap(sorted: IntervalFormEntry[], t: TranslateFn): stri
 /** 平台对应的模型 tag 样式（背景+文字） */
 export function getPlatformTagClass(platform: string): string {
   switch (platform) {
-    case 'anthropic': return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
     case 'openai': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-    case 'gemini': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
-    case 'antigravity': return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
-    case 'grok': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-    case 'kimi': return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400'
-    case 'zhipu': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
-    case 'deepseek': return 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400'
     default: return 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
   }
 }
@@ -452,14 +442,7 @@ export function getPlatformTagClass(platform: string): string {
 /** 平台对应的模型文字色（仅 text-*，用于 input/text 场景）— 与 getPlatformTagClass 同色系 */
 export function getPlatformTextClass(platform: string): string {
   switch (platform) {
-    case 'anthropic': return 'text-orange-700 dark:text-orange-400'
     case 'openai': return 'text-emerald-700 dark:text-emerald-400'
-    case 'gemini': return 'text-blue-700 dark:text-blue-400'
-    case 'antigravity': return 'text-purple-700 dark:text-purple-400'
-    case 'grok': return 'text-slate-700 dark:text-slate-300'
-    case 'kimi': return 'text-pink-700 dark:text-pink-400'
-    case 'zhipu': return 'text-indigo-700 dark:text-indigo-400'
-    case 'deepseek': return 'text-teal-700 dark:text-teal-400'
     default: return ''
   }
 }

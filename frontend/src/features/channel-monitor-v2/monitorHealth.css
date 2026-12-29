@@ -1,0 +1,29 @@
+.monitor-overview .status-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.monitor-overview .health-score10,
+.monitor-overview .health-healthy { background: #3d8aee; }
+.monitor-overview .health-score9 { background: #72acf8; }
+.monitor-overview .health-score8 { background: #b1d4ff; }
+.monitor-overview .health-score7 { background: #bd8744; }
+.monitor-overview .health-score6 { background: #d99645; }
+.monitor-overview .health-score5,
+.monitor-overview .health-warning { background: #e4883e; }
+.monitor-overview .health-score4 { background: #df7040; }
+.monitor-overview .health-score3 { background: #db604a; }
+.monitor-overview .health-score2 { background: #d64d4a; }
+.monitor-overview .health-score1 { background: #cb353a; }
+.monitor-overview .health-score0,
+.monitor-overview .health-critical { background: #b62b30; }
+.monitor-overview .health-unknown { background: #d8dbe1; }
+
+.dark .monitor-overview .health-score10,
+.dark .monitor-overview .health-healthy { background: #6aa8ff; }
+.dark .monitor-overview .health-score9 { background: #579af4; }
+.dark .monitor-overview .health-score8 { background: #305b9c; }
+.dark .monitor-overview .health-unknown { background: #52555f; }

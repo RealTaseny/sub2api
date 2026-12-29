@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
-export type ModerationEngine = 'openai' | 'typesafe'
+export type ModerationEngine = 'openai'
 export interface ModerationEngineMeta {
   engine: ModerationEngine
   model: string
@@ -32,7 +32,6 @@ export interface SearchContentModerationAccountsParams {
 
 export interface ContentModerationConfig {
   engine?: ModerationEngine
-  engine_configs?: Record<ModerationEngine, ContentModerationConfig>
   enabled: boolean
   mode: ModerationMode
   base_url: string
@@ -118,7 +117,6 @@ export interface ContentModerationTestAuditResult {
 
 export interface UpdateContentModerationConfig {
   engine?: ModerationEngine
-  engine_configs?: Partial<Record<ModerationEngine, UpdateModerationEngineConfig>>
   enabled?: boolean
   mode?: ModerationMode
   base_url?: string
@@ -233,10 +231,6 @@ export interface ContentModerationLog {
   queue_delay_ms: number | null
   created_at: string
 }
-
-export type UpdateModerationEngineConfig = Pick<UpdateContentModerationConfig,
-  'base_url' | 'model' | 'proxy_id' | 'api_keys' | 'api_keys_mode' | 'delete_api_key_hashes' |
-  'clear_api_key' | 'timeout_ms' | 'retry_count' | 'thresholds'>
 
 export interface ListContentModerationLogsParams {
   page?: number

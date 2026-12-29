@@ -37,12 +37,12 @@ const rows: UserAvailableChannel[] = [
     description: 'Fast and reliable access',
     platforms: [
       {
-        platform: 'anthropic',
+        platform: 'openai',
         groups: [
           {
             id: 1,
             name: 'Exclusive Pro',
-            platform: 'anthropic',
+            platform: 'openai',
             subscription_type: 'standard',
             rate_multiplier: 1.2,
             peak_rate_enabled: true,
@@ -54,7 +54,7 @@ const rows: UserAvailableChannel[] = [
           {
             id: 2,
             name: 'Public',
-            platform: 'anthropic',
+            platform: 'openai',
             subscription_type: 'standard',
             rate_multiplier: 1,
             peak_rate_enabled: false,
@@ -64,7 +64,7 @@ const rows: UserAvailableChannel[] = [
             is_exclusive: false,
           },
         ],
-        supported_models: [{ name: 'claude-test', platform: 'anthropic', pricing: null }],
+        supported_models: [{ name: 'gpt-5.5', platform: 'openai', pricing: null }],
       },
     ],
   },
@@ -122,7 +122,7 @@ describe('AvailableChannelsTable responsive surfaces', () => {
     expect(desktop.text()).toContain('Primary channel')
     expect(desktop.text()).toContain('Fast and reliable access')
     expect(desktop.findAll('[data-group-badge]')).toHaveLength(2)
-    expect(desktop.get('[data-model-chip]').text()).toContain('claude-test:No pricing')
+    expect(desktop.get('[data-model-chip]').text()).toContain('gpt-5.5:No pricing')
   })
 
   it('renders a mobile-only readable surface with groups, rates, peaks, and model pricing chips', () => {
@@ -143,7 +143,7 @@ describe('AvailableChannelsTable responsive surfaces', () => {
     expect(mobile.text()).toContain('08:00')
     expect(mobile.text()).toContain('10:00')
     expect(mobile.text()).toContain('×1.5')
-    expect(mobile.get('[data-model-chip]').text()).toBe('claude-test:No pricing')
+    expect(mobile.get('[data-model-chip]').text()).toBe('gpt-5.5:No pricing')
     expect(mobile.findAll('.max-w-full')).not.toHaveLength(0)
   })
 

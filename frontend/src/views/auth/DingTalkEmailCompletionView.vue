@@ -1,14 +1,14 @@
 <template>
   <AuthLayout>
-    <div class="space-y-6">
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
+    <div class="space-y-8">
+      <header>
+        <h1 class="auth-title">
           {{ t('auth.dingtalk.createAccountTitle') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        </h1>
+        <p class="auth-caption">
           {{ t('auth.oauthFlow.createAccountHint') }}
         </p>
-      </div>
+      </header>
 
       <PendingOAuthCreateAccountForm
         test-id-prefix="dingtalk"

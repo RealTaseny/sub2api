@@ -84,28 +84,24 @@ function cardPlatforms(w: VueWrapper): string[] {
 describe('UserDashboardStats 按平台拆分', () => {
   it('只有用量的平台才产生卡片；三档全空的限额记录不产生卡片', () => {
     const w = mountStats(
-      makeStats({ total_actual_cost: 0.03, today_actual_cost: 0.03, by_platform: [usage('grok', 0.03)] }),
+      makeStats({ total_actual_cost: 0.03, today_actual_cost: 0.03, by_platform: [usage('openai', 0.03)] }),
       [
-        quota({ platform: 'anthropic' }),
         quota({ platform: 'openai' }),
-        quota({ platform: 'gemini' }),
-        quota({ platform: 'grok' }),
       ]
     )
-    expect(cardPlatforms(w)).toEqual(['grok'])
+    expect(cardPlatforms(w)).toEqual(['openai'])
     expect(w.text()).toContain('dashboard.platformCount:{"count":1}')
     expect(w.html()).not.toContain('dashboard.platformQuota.title')
   })
 
   it('配置了限额但没有用量的平台也产生卡片，并渲染配额区', () => {
     const w = mountStats(
-      makeStats({ total_actual_cost: 0.03, today_actual_cost: 0.03, by_platform: [usage('grok', 0.03)] }),
-      [quota({ platform: 'openai', daily_limit_usd: 10, daily_usage_usd: 2.5 }), quota({ platform: 'anthropic' })]
+      makeStats(),
+      [quota({ platform: 'openai', daily_limit_usd: 10, daily_usage_usd: 2.5 })]
     )
-    // 固定顺序：openai 排在 grok 前
-    expect(cardPlatforms(w)).toEqual(['openai', 'grok'])
+    expect(cardPlatforms(w)).toEqual(['openai'])
     expect(w.text()).toContain('dashboard.platformQuota.title')
-    expect(w.text()).toContain('dashboard.platformCount:{"count":2}')
+    expect(w.text()).toContain('dashboard.platformCount:{"count":1}')
   })
 
   it('同一平台既有用量又有限额只产生一张卡片', () => {
@@ -118,39 +114,23 @@ describe('UserDashboardStats 按平台拆分', () => {
   })
 
   it('限额为 0 的平台视为已配置，渲染禁用态', () => {
-    const w = mountStats(makeStats(), [quota({ platform: 'gemini', weekly_limit_usd: 0 })])
-    expect(cardPlatforms(w)).toEqual(['gemini'])
+    const w = mountStats(makeStats(), [quota({ platform: 'openai', weekly_limit_usd: 0 })])
+    expect(cardPlatforms(w)).toEqual(['openai'])
     expect(w.text()).toContain('dashboard.platformQuota.disabled')
     expect(w.text()).toContain('dashboard.platformCount:{"count":1}')
   })
 
-  it('固定顺序之外的平台也产生卡片，并排在固定顺序之后', () => {
-    const w = mountStats(
-      makeStats({ total_actual_cost: 0.5, today_actual_cost: 0, by_platform: [usage('kimi', 0.3), usage('anthropic', 0.2)] })
-    )
-    expect(cardPlatforms(w)).toEqual(['anthropic', 'kimi'])
-    expect(w.text()).toContain('Kimi')
-  })
-
-  it('TypeSafe 使用 Jev 标签并位于未知平台之前', () => {
-    const w = mountStats(
-      makeStats({ total_actual_cost: 0.5, today_actual_cost: 0, by_platform: [usage('kimi', 0.3), usage('typesafe', 0.2)] })
-    )
-    expect(cardPlatforms(w)).toEqual(['typesafe', 'kimi'])
-    expect(w.text()).toContain('TypeSafe / Jev')
-  })
-
   it('总值大于各平台之和时追加"其他"卡片，且不计入平台计数', () => {
     const w = mountStats(
-      makeStats({ total_actual_cost: 1.0, today_actual_cost: 0, by_platform: [usage('anthropic', 0.4)] })
+      makeStats({ total_actual_cost: 1.0, today_actual_cost: 0, by_platform: [usage('openai', 0.4)] })
     )
-    expect(cardPlatforms(w)).toEqual(['anthropic', '__other__'])
+    expect(cardPlatforms(w)).toEqual(['openai', '__other__'])
     expect(w.text()).toContain('dashboard.platformOther')
     expect(w.text()).toContain('dashboard.platformCount:{"count":1}')
   })
 
   it('没有任何用量也没有配置限额时不渲染整块', () => {
-    const w = mountStats(makeStats(), [quota({ platform: 'anthropic' }), quota({ platform: 'openai' })])
+    const w = mountStats(makeStats(), [quota({ platform: 'openai' })])
     expect(w.html()).not.toContain('dashboard.platformBreakdown')
     expect(cardPlatforms(w)).toEqual([])
   })

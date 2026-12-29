@@ -626,22 +626,12 @@ func TestFrontendServer_Middleware(t *testing.T) {
 
 		apiPaths := []string{
 			"/api/v1/users",
-			"/models",
-			"/v1/models",
-			"/v1beta/chat",
-			"/backend-api/codex/responses",
-			"/backend-api/codex/responses/compact",
-			"/antigravity/test",
+			"/v1/models", "/v1/models/gpt-6", "/v1/responses", "/v1/chat/completions",
 			"/setup/init",
 			"/health",
 			"/.well-known/oauth-protected-resource",
 			"/.well-known/oauth-protected-resource/api/v1/mcp",
 			"/.well-known/oauth-authorization-server",
-			"/responses",
-			"/responses/compact",
-			"/chat/completions",
-			"/models/gpt-5.5",
-			"/v3/contents/generations/tasks/task-123",
 		}
 
 		for _, path := range apiPaths {
@@ -663,58 +653,20 @@ func TestFrontendServer_Middleware(t *testing.T) {
 		}
 	})
 
-	t.Run("skips_responses_compact_post_routes", func(t *testing.T) {
-		provider := &mockSettingsProvider{
-			settings: map[string]string{"test": "value"},
-		}
-
-		server, err := NewFrontendServer(provider)
+	t.Run("never_serve_spa_to_api_writes", func(t *testing.T) {
+		server, err := NewFrontendServer(&mockSettingsProvider{settings: map[string]string{}})
 		require.NoError(t, err)
-
-		router := gin.New()
-		router.Use(server.Middleware())
-		nextCalled := false
-		router.POST("/responses/compact", func(c *gin.Context) {
-			nextCalled = true
-			c.String(http.StatusOK, `{"ok":true}`)
-		})
-
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/responses/compact", strings.NewReader(`{"model":"gpt-5"}`))
-		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(w, req)
-
-		assert.True(t, nextCalled, "next handler should be called for compact API route")
-		assert.Equal(t, http.StatusOK, w.Code)
-		assert.JSONEq(t, `{"ok":true}`, w.Body.String())
-	})
-
-	t.Run("skips_alpha_search_post_route", func(t *testing.T) {
-		provider := &mockSettingsProvider{
-			settings: map[string]string{"test": "value"},
+		for _, handler := range []gin.HandlerFunc{server.Middleware(), ServeEmbeddedFrontend()} {
+			router := gin.New()
+			router.Use(handler)
+			for _, path := range []string{"/v1/responses", "/v1/chat/completions", "/unknown"} {
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+				require.Equal(t, http.StatusNotFound, w.Code)
+				require.NotContains(t, w.Body.String(), "<html")
+			}
 		}
-
-		server, err := NewFrontendServer(provider)
-		require.NoError(t, err)
-
-		router := gin.New()
-		router.Use(server.Middleware())
-		nextCalled := false
-		router.POST("/alpha/search", func(c *gin.Context) {
-			nextCalled = true
-			c.JSON(http.StatusOK, gin.H{"ok": true})
-		})
-
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/alpha/search", strings.NewReader(`{"model":"gpt-5.6-sol"}`))
-		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(w, req)
-
-		assert.True(t, nextCalled, "next handler should be called for alpha search API route")
-		assert.Equal(t, http.StatusOK, w.Code)
-		assert.JSONEq(t, `{"ok":true}`, w.Body.String())
 	})
-
 	t.Run("serves_index_for_spa_routes", func(t *testing.T) {
 		provider := &mockSettingsProvider{
 			settings: map[string]string{"test": "value"},
@@ -788,51 +740,6 @@ func TestFrontendServer_Middleware(t *testing.T) {
 		assert.Equal(t, http.StatusOK, assetWriter.Code)
 		assert.Equal(t, staticAssetsCacheControl, assetWriter.Header().Get("Cache-Control"))
 	})
-}
-
-func TestEmbeddedFrontendBypassesBareVideoAPIRoutes(t *testing.T) {
-	for _, path := range []string{
-		"/videos/generations",
-		"/videos/edits",
-		"/videos/extensions",
-		"/videos/request-123",
-	} {
-		require.True(t, shouldBypassEmbeddedFrontend(path), "path=%s", path)
-	}
-}
-
-func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
-	for _, path := range []string{
-		"/chat/completions",
-		"/embeddings",
-		"/messages/count_tokens",
-		"/models/gpt-5.5",
-		"/videos",
-		"/tts",
-		"/stt",
-		"/custom-voices",
-		"/custom-voices/voice-123",
-		"/custom-voices/voice-123/audio",
-		"/realtime",
-		"/web_search",
-		"/x_search",
-		"/contents/generations/tasks",
-		"/contents/generations/tasks/task-123",
-		"/v3/contents/generations/tasks",
-		"/v3/contents/generations/tasks/task-123",
-	} {
-		require.True(t, shouldBypassEmbeddedFrontend(path), "path=%s", path)
-	}
-
-	for _, path := range []string{
-		"/model-plaza",
-		"/custom/page-1",
-		"/monitor",
-		"/setup",
-		"/v3/other",
-	} {
-		require.False(t, shouldBypassEmbeddedFrontend(path), "path=%s", path)
-	}
 }
 
 func TestNewFrontendServer(t *testing.T) {
@@ -928,22 +835,12 @@ func TestServeEmbeddedFrontend(t *testing.T) {
 
 		apiPaths := []string{
 			"/api/users",
-			"/models",
-			"/v1/models",
-			"/v1beta/chat",
-			"/backend-api/codex/responses",
-			"/backend-api/codex/responses/compact",
-			"/antigravity/test",
+			"/v1/models", "/v1/models/gpt-6", "/v1/responses", "/v1/chat/completions",
 			"/setup/init",
 			"/health",
 			"/.well-known/oauth-protected-resource",
 			"/.well-known/oauth-protected-resource/api/v1/mcp",
 			"/.well-known/oauth-authorization-server",
-			"/responses",
-			"/responses/compact",
-			"/chat/completions",
-			"/models/gpt-5.5",
-			"/v3/contents/generations/tasks/task-123",
 		}
 
 		for _, path := range apiPaths {

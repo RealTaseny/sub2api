@@ -15,7 +15,6 @@ export async function getAccountNameMap(force = false): Promise<Map<number, stri
   while (map.size < total) {
     const res = await accountsAPI.list(page, ACCOUNT_NAME_PAGE_SIZE, {
       lite: '1',
-      include_scheduler_score: '0'
     })
     total = res.total || 0
     const items = res.items || []
