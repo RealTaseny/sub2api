@@ -31,7 +31,8 @@ export const zh = {
   invalid: "输出呈现明显的非模型规律，无法计算匹配度。",
   disclaimer: "Dubias 只在参考库内比较输出规律，匹配度不能证明模型身份。",
   shared: "gpt-6-astra 与 gpt-6.1-sol 共享底模，结果可能接近。",
-  secure: "请通过 HTTPS 或本机回环地址打开页面，以便浏览器校验参考库。",
+  randomUnavailable: "浏览器不支持安全随机数生成，请更新浏览器后重试。",
+  checksumFailed: "参考库校验失败，未发送检测请求。请重新加载后再试。",
   changed: "检测过程中模型映射发生变化，请重新检测。",
   failed: "检测失败，请检查授权状态、代理和参考数据。",
   saveFailed: "检测已完成，但最近一次结果未能保存。",
@@ -76,8 +77,8 @@ export const en = {
     "Dubias compares only the models in its reference bank. A match cannot prove model identity.",
   shared:
     "gpt-6-astra and gpt-6.1-sol share a base model and may score similarly.",
-  secure:
-    "Open this page over HTTPS or localhost so your browser can verify the reference data.",
+  randomUnavailable: "Secure random numbers are unavailable. Update your browser and try again.",
+  checksumFailed: "Reference data verification failed. No probes were sent. Reload and try again.",
   changed: "The model mapping changed during the check. Run it again.",
   failed: "Check failed. Verify authorization, the proxy and reference data.",
   saveFailed: "The check finished, but its result could not be saved.",

@@ -17,25 +17,32 @@ type OpenAIModelsResponse struct {
 	Headers http.Header
 }
 
+func invalidSIWCModelCatalog() *openai.SIWCError {
+	return openai.NewSIWCError(http.StatusBadGateway, "invalid_upstream_response", "OpenAI returned an invalid model catalog.")
+}
+
 func siwcModelCatalog(raw []byte) ([]map[string]any, *openai.SIWCError) {
-	invalid := openai.NewSIWCError(502, "invalid_upstream_response", "OpenAI returned an invalid model catalog.")
 	catalog, err := openai.DecodeSIWCObject(raw)
 	if err != nil {
-		return nil, invalid
+		return nil, invalidSIWCModelCatalog()
 	}
 	entries, ok := catalog["models"].([]any)
 	siwcCatalog := ok
 	if !ok {
 		entries, ok = catalog["data"].([]any)
 		if !ok || catalog["object"] != "list" {
-			return nil, invalid
+			return nil, invalidSIWCModelCatalog()
 		}
 	}
+	return normalizeSIWCModelEntries(entries, siwcCatalog)
+}
+
+func normalizeSIWCModelEntries(entries []any, siwcCatalog bool) ([]map[string]any, *openai.SIWCError) {
 	result := make([]map[string]any, 0, len(entries))
 	for _, v := range entries {
 		model, ok := v.(map[string]any)
 		if !ok {
-			return nil, invalid
+			return nil, invalidSIWCModelCatalog()
 		}
 		id, _ := model["id"].(string)
 		if siwcCatalog {
@@ -45,7 +52,7 @@ func siwcModelCatalog(raw []byte) ([]map[string]any, *openai.SIWCError) {
 			id, _ = model["slug"].(string)
 		}
 		if id == "" {
-			return nil, invalid
+			return nil, invalidSIWCModelCatalog()
 		}
 		entry := map[string]any{"id": id, "object": "model", "created": 0, "owned_by": "openai"}
 		// Do not pass through upstream prompt templates or private client hints.

@@ -86,13 +86,49 @@ func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, a *Ac
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	raw, err := readUpstreamResponseBodyLimited(resp.Body, 4<<20)
+	if err != nil {
+		return nil, infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", "Could not read OpenAI model catalog").WithCause(err)
+	}
+	return parseAccountModels(raw)
+}
+
+func parseAccountModels(raw []byte) ([]openai.Model, error) {
+	// Some /models responses omit "object":"list". Keep accepting those
+	// for account probes without relaxing the public gateway's validation.
 	var result struct {
-		Data []openai.Model `json:"data"`
+		Data   []openai.Model `json:"data"`
+		Models []any          `json:"models"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result); err != nil {
-		return nil, err
+	invalid := infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", "OpenAI returned an invalid model catalog")
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, invalid
 	}
-	return result.Data, nil
+	if result.Models == nil {
+		if result.Data == nil {
+			return nil, invalid
+		}
+		for _, model := range result.Data {
+			if model.ID == "" {
+				return nil, invalid
+			}
+		}
+		return result.Data, nil
+	}
+
+	// Use the gateway's visibility and slug rules for ChatGPT catalogs.
+	entries, failure := normalizeSIWCModelEntries(result.Models, true)
+	if failure != nil {
+		return nil, invalid
+	}
+	models := make([]openai.Model, 0, len(entries))
+	for _, entry := range entries {
+		id, _ := entry["id"].(string)
+		name, _ := entry["display_name"].(string)
+		owner, _ := entry["owned_by"].(string)
+		models = append(models, openai.Model{ID: id, Object: "model", OwnedBy: owner, DisplayName: name})
+	}
+	return models, nil
 }
 
 func (s *AccountTestService) Fingerprint(ctx context.Context, id int64, model, prompt string) (*FingerprintOutput, error) {

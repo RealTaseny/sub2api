@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/stretchr/testify/require"
 )
@@ -44,6 +45,46 @@ func TestFetchOpenAIAccountModelsUsesCurrentGrantReadOnly(t *testing.T) {
 	require.Zero(t, f.cache.locks)
 	require.Zero(t, f.cache.sets)
 	require.Empty(t, f.repo.writes)
+}
+
+func TestFetchOpenAIAccountModelsCatalogs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		want    []openai.Model
+		wantErr bool
+	}{
+		{
+			name: "ChatGPT lists only visible slugs",
+			body: `{"models":[{"slug":"gpt-5.4","visibility":"list","display_name":"GPT-5.4","instructions":"private"},{"slug":"hidden","visibility":"hide"},{"slug":"unlisted"}]}`,
+			want: []openai.Model{{ID: "gpt-5.4", Object: "model", OwnedBy: "openai", DisplayName: "GPT-5.4"}},
+		},
+		{
+			name: "standard list preserves model metadata",
+			body: `{"object":"list","data":[{"id":"alias","object":"model","owned_by":"owner","type":"model","display_name":"Alias","created":42}]}`,
+			want: []openai.Model{{ID: "alias", Object: "model", OwnedBy: "owner", Type: "model", DisplayName: "Alias", Created: 42}},
+		},
+		{name: "empty catalog", body: `{"models":[]}`, want: []openai.Model{}},
+		{name: "empty standard list", body: `{"data":[]}`, want: []openai.Model{}},
+		{name: "model without ID", body: `{"data":[{}]}`, wantErr: true},
+		{name: "visible model without slug", body: `{"models":[{"visibility":"list"}]}`, wantErr: true},
+		{name: "unknown catalog", body: `{"other":[]}`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSIWCTest(t)
+			upstream := siwcProbeUpstream(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			svc := NewAccountTestService(f.repo, nil, f.provider, upstream)
+			models, err := svc.FetchOpenAIAccountModels(t.Context(), f.account())
+			if tc.wantErr {
+				require.Equal(t, http.StatusBadGateway, infraerrors.Code(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, models)
+		})
+	}
 }
 
 type scheduledSIWCAccounts struct {

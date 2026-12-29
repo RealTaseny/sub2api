@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account } from "@/types";
 import type {
   FingerprintDetection as Detection,
@@ -70,7 +70,23 @@ beforeEach(() => {
   put.mockResolvedValue({});
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe("Account fingerprint dialog", () => {
+  it.each([
+    ["INVALID_REFERENCE_CHECKSUM", "fingerprint.checksumFailed"],
+    ["OpenAI returned HTTP 429", "OpenAI returned HTTP 429"],
+  ])("shows the actual error on HTTP: %s", async (message, expected) => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    detect.mockRejectedValue(new Error(message));
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toBe(expected);
+    expect(put).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
   it("aborts stale probes and resets all three counters when retrying", async () => {
     const requests: {
       round: Round;

@@ -21,6 +21,7 @@
     "@fontsource-variable/geist": "^6.0.1",
     "@fontsource/ibm-plex-mono": "^6.0.1",
     "@internationalized/date": "3.12.4",
+    "@noble/hashes": "2.5.1",
     "@number-flow/vue": "^0.5.2",
     "@stripe/stripe-js": "^9.0.1",
     "@tanstack/vue-virtual": "^3.13.23",

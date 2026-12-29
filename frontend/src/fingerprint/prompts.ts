@@ -432,8 +432,9 @@ const TEMPLATES = Object.values(LANGUAGES)
 export function generateChallenges(usedLengths: readonly number[] = []) {
   return uniqueLengths(3, usedLengths).map((length, index) => {
     const language = choose(TEMPLATES)
+    const nonce = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
     return {
-      id: `probe-${index + 1}-${crypto.randomUUID()}`,
+      id: `probe-${index + 1}-${nonce}`,
       expected_count: length,
       prompt: [
         choose(language.openings),

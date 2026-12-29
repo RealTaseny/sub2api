@@ -374,6 +374,10 @@ async function start() {
   const target = model.value;
   if (!id || !target) return;
   reset();
+  if (typeof globalThis.crypto?.getRandomValues !== "function") {
+    error.value = t("fingerprint.randomUnavailable");
+    return;
+  }
   const controller = new AbortController();
   const signal = controller.signal;
   active = controller;
@@ -411,8 +415,8 @@ async function start() {
   } catch (cause) {
     if (signal.aborted) return;
     const msg = (cause as { message?: string })?.message;
-    if (!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
-      error.value = t("fingerprint.secure");
+    if (msg === "INVALID_REFERENCE_CHECKSUM") {
+      error.value = t("fingerprint.checksumFailed");
       controller.abort();
       return;
     }
