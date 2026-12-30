@@ -10,19 +10,21 @@ import (
 	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
 type OpenAIOAuthHandler struct {
-	oauth   *service.OpenAIOAuthService
-	admin   service.AdminService
-	refresh *service.OAuthRefreshAPI
+	oauth    *service.OpenAIOAuthService
+	admin    service.AdminService
+	refresh  *service.OAuthRefreshAPI
+	browsers *service.RemoteBrowserService
 }
 
-func NewOpenAIOAuthHandler(oauth *service.OpenAIOAuthService, admin service.AdminService, refresh *service.OAuthRefreshAPI) *OpenAIOAuthHandler {
-	return &OpenAIOAuthHandler{oauth: oauth, admin: admin, refresh: refresh}
+func NewOpenAIOAuthHandler(oauth *service.OpenAIOAuthService, admin service.AdminService, refresh *service.OAuthRefreshAPI, browsers *service.RemoteBrowserService) *OpenAIOAuthHandler {
+	return &OpenAIOAuthHandler{oauth: oauth, admin: admin, refresh: refresh, browsers: browsers}
 }
 
 // SIWC endpoints accept only explicitly declared inputs. In particular, an
@@ -109,7 +111,7 @@ func (h *OpenAIOAuthHandler) validateMetadata(c *gin.Context, input *siwcAccount
 	return len(input.GroupIDs) == 0 || !response.ErrorFrom(c, h.admin.ValidateAccountGroupBindings(c.Request.Context(), input.GroupIDs))
 }
 
-func (h *OpenAIOAuthHandler) create(c *gin.Context, metadata siwcAccountMetadata, credentials map[string]any) {
+func (h *OpenAIOAuthHandler) create(c *gin.Context, metadata siwcAccountMetadata, credentials map[string]any, oauthID string) {
 	name := strings.TrimSpace(metadata.Name)
 	if name == "" {
 		for _, key := range []string{"email", "name", "subject"} {
@@ -131,6 +133,10 @@ func (h *OpenAIOAuthHandler) create(c *gin.Context, metadata siwcAccountMetadata
 		ExpiresAt: metadata.ExpiresAt, AutoPauseOnExpired: metadata.AutoPauseOnExpired,
 	})
 	if !response.ErrorFrom(c, err) {
+		if oauthID != "" && h.browsers != nil {
+			ctx := c.Request.Context()
+			h.browsers.BindCreatedAccount(ctx, openai.SessionAdmin(ctx), oauthID, account.ID)
+		}
 		response.Success(c, dto.AccountFromService(account))
 	}
 }
@@ -148,7 +154,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		return
 	}
 	input.ProxyID = proxyID
-	h.create(c, input.siwcAccountMetadata, creds)
+	h.create(c, input.siwcAccountMetadata, creds, input.SessionID)
 }
 
 func (h *OpenAIOAuthHandler) ImportSIWCCredentials(c *gin.Context) {
@@ -162,7 +168,7 @@ func (h *OpenAIOAuthHandler) ImportSIWCCredentials(c *gin.Context) {
 	}
 	creds, err := h.oauth.ImportSIWCCredentials(c.Request.Context(), input.ClientID, input.RefreshToken, input.ProxyID)
 	if !response.ErrorFrom(c, err) {
-		h.create(c, input.siwcAccountMetadata, creds)
+		h.create(c, input.siwcAccountMetadata, creds, "")
 	}
 }
 

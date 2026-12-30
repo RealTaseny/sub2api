@@ -15,6 +15,7 @@ type AdminHandlers struct {
 	DataManagement         *admin.DataManagementHandler
 	Backup                 *admin.BackupHandler
 	OpenAIOAuth            *admin.OpenAIOAuthHandler
+	RemoteBrowser          *admin.RemoteBrowserHandler
 	Proxy                  *admin.ProxyHandler
 	Redeem                 *admin.RedeemHandler
 	Promo                  *admin.PromoHandler

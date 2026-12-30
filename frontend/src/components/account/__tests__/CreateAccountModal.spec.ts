@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { remoteBrowserAPI } from '@/api/admin/remoteBrowser'
+import { BrowserSocket, codexSession, mockRemoteBrowser, resetRemoteBrowser, signInSession } from '@/__tests__/remoteBrowser'
 import CreateAccountModal from '../CreateAccountModal.vue'
 
-const api = vi.hoisted(() => ({ importAccount: vi.fn(), start: vi.fn(), create: vi.fn() }))
+const api = vi.hoisted(() => ({ importAccount: vi.fn(), start: vi.fn(), create: vi.fn(), startCodex: vi.fn(), completeCodex: vi.fn() }))
 vi.mock('@/api/admin/siwc', () => ({ siwcAPI: api }))
 vi.mock('@/stores/onboarding', () => ({ useOnboardingStore: () => ({ isCurrentStep: () => false }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
@@ -41,7 +43,74 @@ async function chooseFile(data: string) {
 describe('SIWC account creation', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mockRemoteBrowser()
     api.importAccount.mockResolvedValue({ id: 10 })
+  })
+
+  afterEach(resetRemoteBrowser)
+
+  async function createRemotely() {
+    vi.useFakeTimers()
+    api.start.mockResolvedValue(signInSession)
+    api.startCodex.mockResolvedValue(codexSession)
+    api.create.mockResolvedValue({ id: 12 })
+    const wrapper = mountDialog()
+    await wrapper.get('[data-tour=account-form-name]').setValue('Primary')
+    await wrapper.get('#account-metadata-form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'remoteBrowser.login')!.trigger('click')
+    await flushPromises()
+    BrowserSocket.current.open()
+    BrowserSocket.current.authorize()
+    await flushPromises()
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Primary' }), 'primary', undefined)
+    expect(wrapper.emitted('created')).toBeUndefined()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    return wrapper
+  }
+
+  it('keeps the new account open for Codex and refreshes only after both grants are saved', async () => {
+    const wrapper = await createRemotely()
+    const linked = { id: 12, credentials: { codex_state: 'ready' } }
+    api.completeCodex.mockResolvedValue(linked)
+    await wrapper.findAll('button').find(button => button.text() === 'remoteBrowser.continue')!.trigger('click')
+    await flushPromises()
+    expect(api.startCodex).toHaveBeenCalledWith(12, expect.any(AbortSignal))
+    expect(remoteBrowserAPI.attachOAuth).toHaveBeenCalledWith('remote', 'codex')
+    expect(remoteBrowserAPI.createSession).toHaveBeenCalledOnce()
+    BrowserSocket.current.authorize(true)
+    await flushPromises()
+    expect(api.completeCodex).toHaveBeenCalledWith(12, 'codex', undefined)
+    expect(wrapper.emitted('created')).toEqual([[linked]])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(remoteBrowserAPI.closeSession).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('closes with the original account on expiry', async () => {
+    const wrapper = await createRemotely()
+    await vi.advanceTimersByTimeAsync(61000)
+    expect(wrapper.emitted('created')).toEqual([[{ id: 12 }]])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(remoteBrowserAPI.closeSession).toHaveBeenCalledOnce()
+    expect(api.startCodex).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('can finish an already saved account after falling back to manual Codex sign-in', async () => {
+    const wrapper = await createRemotely()
+    vi.mocked(remoteBrowserAPI.attachOAuth).mockRejectedValue(new Error('expired'))
+    await wrapper.findAll('button').find(button => button.text() === 'remoteBrowser.continue')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('remoteBrowser.attachFailed')
+    await wrapper.findAll('button').find(button => button.text() === 'remoteBrowser.manual')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#siwc-callback').attributes('placeholder')).toContain('localhost:1455')
+    await wrapper.findAll('button').find(button => button.text() === 'remoteBrowser.finish')!.trigger('click')
+    expect(api.create).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('created')).toEqual([[{ id: 12 }]])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
   })
 
   it('can open directly on credentials and offers a separate backup import', async () => {

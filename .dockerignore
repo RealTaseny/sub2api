@@ -28,6 +28,7 @@ docs/
 Thumbs.db
 
 # Build artifacts
+backend/bin/
 dist/
 build/
 

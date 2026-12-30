@@ -129,7 +129,7 @@ func TestSIWCImportAndSettingsRoundTrip(t *testing.T) {
 	refresh := service.NewOAuthRefreshAPI(nil, nil, nil, issuer, cfg)
 	oauth := service.ProvideOpenAIOAuthService(refresh, h.settingService, cfg, siwc.NewSessionStore(t))
 	admin := new(siwcAdminRecorder)
-	handler := NewOpenAIOAuthHandler(oauth, admin, refresh)
+	handler := NewOpenAIOAuthHandler(oauth, admin, refresh, nil)
 	rec = siwcRequest(handler.GenerateAuthURL, "", "{}")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))

@@ -1,7 +1,7 @@
 <template>
   <BaseDialog
     :show="show"
-    :title="t(metadata ? 'siwc.signIn' : 'admin.accounts.createAccount')"
+    :title="t(keepOpenForChain ? 'siwc.connectCodex' : metadata ? 'siwc.signIn' : 'admin.accounts.createAccount')"
     width="account"
     @close="close"
   >
@@ -53,6 +53,7 @@
       :metadata="metadata"
       :groups="groups"
       @saved="created"
+      @chain-ready="keepOpenForChain = $event"
       @busy="busy = $event"
       @can-submit="canSubmit = $event"
     />
@@ -76,9 +77,9 @@
           type="button"
           class="btn btn-secondary min-w-[88px]"
           :disabled="busy"
-          @click="metadata = undefined"
+          @click="previous"
         >
-          {{ t('siwc.previousStep') }}
+          {{ t(keepOpenForChain ? 'remoteBrowser.finish' : 'siwc.previousStep') }}
         </button>
         <button
           type="submit"
@@ -119,6 +120,7 @@ const methods = ['signIn', 'importFile'] as const
 type Method = (typeof methods)[number]
 const method = ref<Method>(props.initialMethod)
 const metadata = shallowRef<SIWCMetadata>()
+const keepOpenForChain = shallowRef<Account>()
 const busy = ref(false)
 const error = ref('')
 const canSubmit = ref(false)
@@ -141,6 +143,7 @@ function selectMethod(kind: Method) {
 watch(
   () => props.show,
   () => {
+    keepOpenForChain.value = undefined
     method.value = props.initialMethod
     metadata.value = undefined
     file.value = undefined
@@ -148,8 +151,14 @@ watch(
     error.value = ''
   }
 )
+function previous() {
+  if (keepOpenForChain.value) close()
+  else metadata.value = undefined
+}
 function close() {
-  if (!busy.value) emit('close')
+  if (busy.value) return
+  if (keepOpenForChain.value) created(keepOpenForChain.value)
+  else emit('close')
 }
 function created(account: Account) {
   app.showSuccess(t('admin.accounts.accountCreated'))

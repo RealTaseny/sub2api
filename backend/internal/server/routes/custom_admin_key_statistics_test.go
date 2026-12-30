@@ -117,7 +117,7 @@ func TestScopedAdminRegisteredStatisticsAndOpenAIRoutes(t *testing.T) {
 				logs := &scopedRouteStatisticsLogs{}
 				usage := service.NewAccountUsageService(repo, logs, nil)
 				accounts := adminhandler.NewAccountHandler(admin, nil, nil, nil, usage, nil, nil, nil, nil, nil)
-				openai := adminhandler.NewOpenAIOAuthHandler(nil, admin, nil)
+				openai := adminhandler.NewOpenAIOAuthHandler(nil, admin, nil, nil)
 				groups := adminhandler.NewGroupHandler(admin, nil, service.NewGroupCapacityService(repo, &scopedRouteCapacityGroups{}, nil, nil, nil))
 				router := gin.New()
 				RegisterAdminRoutes(router.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: accounts, OpenAIOAuth: openai, Group: groups}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)

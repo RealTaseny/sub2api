@@ -71,6 +71,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // auditLog
 		nil, // promptAudit
 		nil, // pluginManager
+		nil, // remoteBrowser
 	)
 
 	cleanup := provideCleanupFromLifecycle(lifecycle)

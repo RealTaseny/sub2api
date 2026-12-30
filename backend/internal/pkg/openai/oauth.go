@@ -14,6 +14,8 @@ const SessionTTL = 15 * time.Minute
 // OAuthSession is never sent to the browser or stored in the scheduler cache.
 // The original account binding survives the transition from pending to authorized.
 type OAuthSession struct {
+	AdminUserID          int64
+	AuthURL              string
 	Codex                bool
 	ExpectedCodexVersion int64
 	State                string

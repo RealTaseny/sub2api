@@ -4,6 +4,7 @@ import type { Account } from '@/types'
 import ReAuthAccountModal from '../ReAuthAccountModal.vue'
 
 const api = vi.hoisted(() => ({ start: vi.fn(), reauthorize: vi.fn() }))
+vi.mock('@/api/admin/remoteBrowser', () => ({ remoteBrowserAPI: { getStatus: async () => ({ enabled: false }) } }))
 vi.mock('@/api/admin/siwc', () => ({ siwcAPI: api }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn() }) }))
 vi.mock('vue-i18n', async () => ({

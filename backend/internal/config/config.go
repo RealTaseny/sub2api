@@ -178,8 +178,63 @@ type PluginConfig struct {
 }
 
 type OpenAIConfig struct {
-	SIWC        OpenAISIWCConfig        `mapstructure:"siwc"`
-	Fingerprint OpenAIFingerprintConfig `mapstructure:"fingerprint"`
+	RemoteBrowser OpenAIRemoteBrowserConfig `mapstructure:"remote_browser"`
+	SIWC          OpenAISIWCConfig          `mapstructure:"siwc"`
+	Fingerprint   OpenAIFingerprintConfig   `mapstructure:"fingerprint"`
+}
+
+// OpenAIRemoteBrowserConfig is static. The endpoint and shared secret are never
+// read from mutable site settings or forwarded to Chromium.
+type OpenAIRemoteBrowserConfig struct {
+	Enabled                   bool   `mapstructure:"enabled"`
+	Endpoint                  string `mapstructure:"endpoint"`
+	SharedSecret              string `mapstructure:"shared_secret" json:"-"`
+	MaxSessions               int    `mapstructure:"max_sessions"`
+	IdleTimeoutSeconds        int    `mapstructure:"idle_timeout_seconds"`
+	MaxSessionDurationSeconds int    `mapstructure:"max_session_duration_seconds"`
+	ChainGraceSeconds         int    `mapstructure:"chain_grace_seconds"`
+	ViewportWidth             int    `mapstructure:"viewport_width"`
+	ViewportHeight            int    `mapstructure:"viewport_height"`
+	DialTimeoutSeconds        int    `mapstructure:"dial_timeout_seconds"`
+}
+
+func DefaultOpenAIRemoteBrowserConfig() OpenAIRemoteBrowserConfig {
+	return OpenAIRemoteBrowserConfig{
+		Endpoint: "http://127.0.0.1:9229", MaxSessions: 3, IdleTimeoutSeconds: 180,
+		MaxSessionDurationSeconds: 600, ChainGraceSeconds: 60, ViewportWidth: 1280,
+		ViewportHeight: 800, DialTimeoutSeconds: 10,
+	}
+}
+
+func (c *OpenAIRemoteBrowserConfig) Normalize() error {
+	c.MaxSessions = max(1, min(20, c.MaxSessions))
+	c.IdleTimeoutSeconds = max(30, min(600, c.IdleTimeoutSeconds))
+	c.MaxSessionDurationSeconds = max(60, min(900, c.MaxSessionDurationSeconds))
+	c.ChainGraceSeconds = max(15, min(180, c.ChainGraceSeconds))
+	c.ViewportWidth = max(800, min(1600, c.ViewportWidth))
+	c.ViewportHeight = max(600, min(1000, c.ViewportHeight))
+	c.DialTimeoutSeconds = max(1, min(60, c.DialTimeoutSeconds))
+	c.Endpoint = strings.TrimSuffix(strings.TrimSpace(c.Endpoint), "/")
+	c.SharedSecret = strings.TrimSpace(c.SharedSecret)
+	if !c.Enabled {
+		return nil
+	}
+	u, err := url.Parse(c.Endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Contains(c.Endpoint, "#") || strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("openai.remote_browser.endpoint must be an HTTP(S) origin")
+	}
+	if u.Port() != "" {
+		if port, err := strconv.ParseUint(u.Port(), 10, 16); err != nil || port == 0 {
+			return fmt.Errorf("invalid openai.remote_browser.endpoint port")
+		}
+	}
+	c.Endpoint = u.Scheme + "://" + u.Host
+	if len(c.SharedSecret) < 32 || !httpguts.ValidHeaderFieldValue(c.SharedSecret) {
+		return fmt.Errorf("openai.remote_browser.shared_secret must contain at least 32 valid header bytes")
+	}
+	return nil
 }
 
 type OpenAISIWCConfig struct {
@@ -1597,6 +1652,17 @@ func setDefaults() {
 	// Server
 	viper.SetDefault("server.host", "0.0.0.0")
 	viper.SetDefault("server.port", 8080)
+	rb := DefaultOpenAIRemoteBrowserConfig()
+	viper.SetDefault("openai.remote_browser.enabled", false)
+	viper.SetDefault("openai.remote_browser.endpoint", rb.Endpoint)
+	viper.SetDefault("openai.remote_browser.shared_secret", "")
+	viper.SetDefault("openai.remote_browser.max_sessions", rb.MaxSessions)
+	viper.SetDefault("openai.remote_browser.idle_timeout_seconds", rb.IdleTimeoutSeconds)
+	viper.SetDefault("openai.remote_browser.max_session_duration_seconds", rb.MaxSessionDurationSeconds)
+	viper.SetDefault("openai.remote_browser.chain_grace_seconds", rb.ChainGraceSeconds)
+	viper.SetDefault("openai.remote_browser.viewport_width", rb.ViewportWidth)
+	viper.SetDefault("openai.remote_browser.viewport_height", rb.ViewportHeight)
+	viper.SetDefault("openai.remote_browser.dial_timeout_seconds", rb.DialTimeoutSeconds)
 	viper.SetDefault("openai.siwc.local_callback_enable", true)
 	viper.SetDefault("openai.siwc.local_callback_port", 1455)
 	viper.SetDefault("openai.siwc.allow_single_instance_lock_fallback", false)
@@ -2064,6 +2130,9 @@ func setEnvReachableDefaults() {
 }
 
 func (c *Config) Validate() error {
+	if err := c.OpenAI.RemoteBrowser.Normalize(); err != nil {
+		return err
+	}
 	if o := c.OpenAI.SIWC; o.LocalCallbackEnable && (o.LocalCallbackPort <= 0 || o.LocalCallbackPort > 65535 || o.LocalCallbackPort == c.Server.Port) {
 		return fmt.Errorf("openai.siwc.local_callback_port must be 1..65535 and different from server.port")
 	}

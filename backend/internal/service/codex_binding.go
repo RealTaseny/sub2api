@@ -64,15 +64,17 @@ func (s *OpenAIOAuthService) StartCodex(ctx context.Context, id int64) (*OpenAIA
 		ExpectedTokenVersion: a.GetCredentialAsInt64("_token_version"), ExpectedCodexVersion: a.GetCredentialAsInt64("codex_version"),
 		ClientID: openai.CodexClientID, ProxyID: a.ProxyID, ProxyURL: proxy, CreatedAt: time.Now(), RedirectURI: "http://localhost:1455/auth/callback",
 	}
-	sid, err := s.sessionStore.Create(ctx, session)
-	if err != nil {
-		return nil, siwcSessionError(err)
-	}
 	q := url.Values{"client_id": {session.ClientID}, "response_type": {"code"}, "scope": {"openid profile email offline_access"},
 		"state": {session.State}, "nonce": {session.Nonce}, "redirect_uri": {session.RedirectURI},
 		"code_challenge": {openai.GenerateCodeChallenge(session.CodeVerifier)}, "code_challenge_method": {"S256"},
 		"id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}}
-	return &OpenAIAuthURLResult{AuthURL: openai.SIWCIssuer + "/oauth/authorize?" + q.Encode(), SessionID: sid, RedirectURI: session.RedirectURI,
+	session.AdminUserID = openai.SessionAdmin(ctx)
+	session.AuthURL = openai.SIWCIssuer + "/oauth/authorize?" + q.Encode()
+	sid, err := s.sessionStore.Create(ctx, session)
+	if err != nil {
+		return nil, siwcSessionError(err)
+	}
+	return &OpenAIAuthURLResult{AuthURL: session.AuthURL, RemoteBrowserEnabled: s.remoteBrowserEnabled, SessionID: sid, RedirectURI: session.RedirectURI,
 		LocalCallbackEnabled: s.config.LocalCallbackEnable && s.config.LocalCallbackPort == 1455}, nil
 }
 

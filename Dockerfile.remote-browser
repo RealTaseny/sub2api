@@ -1,0 +1,29 @@
+ARG GOLANG_IMAGE=golang:1.27.5-alpine
+ARG DEBIAN_IMAGE=debian:bookworm-slim
+FROM --platform=$BUILDPLATFORM ${GOLANG_IMAGE} AS builder
+ARG TARGETOS
+ARG TARGETARCH
+ARG GOPROXY=https://proxy.golang.org,direct
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+COPY backend/internal/ internal/
+COPY backend/cmd/remote-browserd/ cmd/remote-browserd/
+RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
+    --mount=type=cache,id=sub2api-rb-gobuild,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /app/remote-browserd ./cmd/remote-browserd
+
+FROM ${DEBIAN_IMAGE} AS browser
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    chromium chromium-sandbox xvfb fonts-noto-cjk fonts-noto-color-emoji ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 1777 /tmp/.X11-unix \
+    && useradd --uid 1000 --create-home --shell /usr/sbin/nologin browser
+WORKDIR /app
+USER browser
+ENV OPENAI_REMOTE_BROWSER_LISTEN=0.0.0.0:9229 TINI_SUBREAPER=1
+EXPOSE 9229
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/app/remote-browserd"]
+
+FROM browser AS runtime
+COPY --from=builder /app/remote-browserd /app/remote-browserd

@@ -16,7 +16,7 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
-    image: weishaw/sub2api:latest
+    image: ${SUB2API_IMAGE:-weishaw/sub2api:latest}
     container_name: sub2api
     restart: unless-stopped
     security_opt:
@@ -148,6 +148,19 @@ services:
       - OPENAI_SIWC_LOCAL_CALLBACK_ENABLE=${OPENAI_SIWC_LOCAL_CALLBACK_ENABLE:-true}
       - OPENAI_SIWC_LOCAL_CALLBACK_PORT=${OPENAI_SIWC_LOCAL_CALLBACK_PORT:-1455}
       - OPENAI_SIWC_ALLOW_SINGLE_INSTANCE_LOCK_FALLBACK=${OPENAI_SIWC_ALLOW_SINGLE_INSTANCE_LOCK_FALLBACK:-false}
+      - OPENAI_REMOTE_BROWSER_ENABLED=${OPENAI_REMOTE_BROWSER_ENABLED:-false}
+      - OPENAI_REMOTE_BROWSER_ENDPOINT=${OPENAI_REMOTE_BROWSER_ENDPOINT:-http://remote-browser:9229}
+      - OPENAI_REMOTE_BROWSER_SHARED_SECRET=${OPENAI_REMOTE_BROWSER_SHARED_SECRET:-}
+      - OPENAI_REMOTE_BROWSER_MAX_SESSIONS=${OPENAI_REMOTE_BROWSER_MAX_SESSIONS:-3}
+      - OPENAI_REMOTE_BROWSER_IDLE_TIMEOUT_SECONDS=${OPENAI_REMOTE_BROWSER_IDLE_TIMEOUT_SECONDS:-180}
+      - OPENAI_REMOTE_BROWSER_MAX_SESSION_DURATION_SECONDS=${OPENAI_REMOTE_BROWSER_MAX_SESSION_DURATION_SECONDS:-600}
+      - OPENAI_REMOTE_BROWSER_CHAIN_GRACE_SECONDS=${OPENAI_REMOTE_BROWSER_CHAIN_GRACE_SECONDS:-60}
+      - OPENAI_REMOTE_BROWSER_VIEWPORT_WIDTH=${OPENAI_REMOTE_BROWSER_VIEWPORT_WIDTH:-1280}
+      - OPENAI_REMOTE_BROWSER_VIEWPORT_HEIGHT=${OPENAI_REMOTE_BROWSER_VIEWPORT_HEIGHT:-800}
+      - OPENAI_REMOTE_BROWSER_DIAL_TIMEOUT_SECONDS=${OPENAI_REMOTE_BROWSER_DIAL_TIMEOUT_SECONDS:-10}
+      - OPS_WS_TRUST_PROXY=${OPS_WS_TRUST_PROXY:-true}
+      - OPS_WS_TRUSTED_PROXIES=${OPS_WS_TRUSTED_PROXIES:-127.0.0.0/8,::1/128}
+      - OPS_WS_ORIGIN_POLICY=${OPS_WS_ORIGIN_POLICY:-permissive}
       - OPENAI_FINGERPRINT_SOURCE_BASE_URL=${OPENAI_FINGERPRINT_SOURCE_BASE_URL-https://lm.ikale.io}
       - OPENAI_FINGERPRINT_DATA_DIR=${OPENAI_FINGERPRINT_DATA_DIR:-./data/fingerprint}
       - OPENAI_FINGERPRINT_PROXY_URL=${OPENAI_FINGERPRINT_PROXY_URL:-}
@@ -201,6 +214,42 @@ services:
       # The application also retries transient database startup errors. This
       # grace period keeps Compose from declaring it unhealthy during bootstrap.
       start_period: 120s
+
+  # Optional private worker. No host port, no access to the application volumes.
+  remote-browser:
+    profiles: ["remote-browser"]
+    build:
+      context: ..
+      dockerfile: Dockerfile.remote-browser
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    mem_limit: 2g
+    # Linux counts threads too. Three headed Chromium sessions used over 550 tasks in testing.
+    pids_limit: ${OPENAI_REMOTE_BROWSER_PIDS_LIMIT:-768}
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+      # Keep Chromium's namespace sandbox enabled with all capabilities dropped.
+      - seccomp=./remote-browser-seccomp.json
+    networks:
+      - sub2api-network
+    environment:
+      - OPENAI_REMOTE_BROWSER_LISTEN=0.0.0.0:9229
+      - OPENAI_REMOTE_BROWSER_SHARED_SECRET=${OPENAI_REMOTE_BROWSER_SHARED_SECRET:-}
+      - OPENAI_REMOTE_BROWSER_MAX_SESSIONS=${OPENAI_REMOTE_BROWSER_MAX_SESSIONS:-3}
+      - OPENAI_REMOTE_BROWSER_IDLE_TIMEOUT_SECONDS=${OPENAI_REMOTE_BROWSER_IDLE_TIMEOUT_SECONDS:-180}
+      - OPENAI_REMOTE_BROWSER_MAX_SESSION_DURATION_SECONDS=${OPENAI_REMOTE_BROWSER_MAX_SESSION_DURATION_SECONDS:-600}
+      - OPENAI_REMOTE_BROWSER_CHAIN_GRACE_SECONDS=${OPENAI_REMOTE_BROWSER_CHAIN_GRACE_SECONDS:-60}
+      - OPENAI_REMOTE_BROWSER_VIEWPORT_WIDTH=${OPENAI_REMOTE_BROWSER_VIEWPORT_WIDTH:-1280}
+      - OPENAI_REMOTE_BROWSER_VIEWPORT_HEIGHT=${OPENAI_REMOTE_BROWSER_VIEWPORT_HEIGHT:-800}
+      - OPENAI_REMOTE_BROWSER_DIAL_TIMEOUT_SECONDS=${OPENAI_REMOTE_BROWSER_DIAL_TIMEOUT_SECONDS:-10}
+    healthcheck:
+      test: ["CMD", "/app/remote-browserd", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # ===========================================================================
   # PostgreSQL Database

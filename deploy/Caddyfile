@@ -27,6 +27,9 @@ api.sub2api.com {
 	# =========================================================================
 	# 反向代理配置
 	# =========================================================================
+	# reverse_proxy 自动透传管理端 WebSocket Upgrade（包括远程浏览器）。
+	# 若上游 Host 被重写，启用 OPS_WS_TRUST_PROXY，并将 OPS_WS_TRUSTED_PROXIES
+	# 限制为实际反代的 IP/CIDR。不要把 Sec-WebSocket-Protocol（含 JWT）写入日志。
 	reverse_proxy localhost:8080 {
 		# 健康检查
 		health_uri /health
@@ -99,7 +102,14 @@ api.sub2api.com {
 			roll_keep 10
 			roll_keep_for 720h
 		}
-		format json
+		# 管理端 WebSocket 在子协议中携带 JWT，保留握手头但不写入访问日志。
+		format filter {
+			wrap json
+			fields {
+				request>headers>Sec-Websocket-Protocol delete
+				request>headers>X-Remote-Browser-Secret delete
+			}
+		}
 		level INFO
 	}
 

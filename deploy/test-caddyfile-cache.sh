@@ -50,6 +50,12 @@ if ! printf '%s\n' "$normalized_config" | grep -Eq '^reverse_proxy localhost:808
 	exit 1
 fi
 
+# The admin JWT is carried in the upgrade request's subprotocol list.
+if ! printf '%s\n' "$normalized_config" | grep -Fxq 'request>headers>Sec-Websocket-Protocol delete'; then
+	echo "Caddyfile must omit the admin WebSocket subprotocol from access logs" >&2
+	exit 1
+fi
+
 if printf '%s\n' "$normalized_config" | grep -Eq '^import([[:space:]]|$)'; then
 	echo "Caddyfile must not import configuration outside this canonical policy check" >&2
 	exit 1

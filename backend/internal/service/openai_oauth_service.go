@@ -29,15 +29,16 @@ var (
 )
 
 type OpenAIOAuthService struct {
-	planHTTP     func(string) (*http.Client, error)
-	sessionStore *openai.SessionStore
-	refresh      *OAuthRefreshAPI
-	settings     *SettingService
-	config       config.OpenAISIWCConfig
+	planHTTP             func(string) (*http.Client, error)
+	sessionStore         *openai.SessionStore
+	refresh              *OAuthRefreshAPI
+	settings             *SettingService
+	config               config.OpenAISIWCConfig
+	remoteBrowserEnabled bool
 }
 
 func ProvideOpenAIOAuthService(refresh *OAuthRefreshAPI, settings *SettingService, cfg *config.Config, store *openai.SessionStore) *OpenAIOAuthService {
-	return &OpenAIOAuthService{planHTTP: codexPlanClient, sessionStore: store, refresh: refresh, settings: settings, config: cfg.OpenAI.SIWC}
+	return &OpenAIOAuthService{planHTTP: codexPlanClient, sessionStore: store, refresh: refresh, settings: settings, config: cfg.OpenAI.SIWC, remoteBrowserEnabled: cfg.OpenAI.RemoteBrowser.Enabled}
 }
 
 func siwcSessionError(err error) error {
@@ -48,6 +49,7 @@ func siwcSessionError(err error) error {
 }
 
 type OpenAIAuthURLResult struct {
+	RemoteBrowserEnabled bool   `json:"remote_browser_enabled"`
 	AuthURL              string `json:"auth_url"`
 	SessionID            string `json:"session_id"`
 	LocalCallbackEnabled bool   `json:"local_callback_enabled"`
@@ -115,12 +117,14 @@ func (s *OpenAIOAuthService) GenerateAuthURL(ctx context.Context, proxyID *int64
 	if err != nil {
 		return nil, err
 	}
+	session.AdminUserID = openai.SessionAdmin(ctx)
+	session.AuthURL = session.AuthorizationURL(s.settings.GetOpenAISiwcAgentNameHint(ctx), loginHint)
 	id, err := s.sessionStore.Create(ctx, session)
 	if err != nil {
 		return nil, siwcSessionError(err)
 	}
 	return &OpenAIAuthURLResult{
-		AuthURL:   session.AuthorizationURL(s.settings.GetOpenAISiwcAgentNameHint(ctx), loginHint),
+		AuthURL: session.AuthURL, RemoteBrowserEnabled: s.remoteBrowserEnabled,
 		SessionID: id, LocalCallbackEnabled: s.config.LocalCallbackEnable, RedirectURI: session.RedirectURI,
 	}, nil
 }
@@ -132,6 +136,19 @@ type OpenAIExchangeCodeInput struct {
 	ClientID  string `json:"client_id"`
 	Issuer    string `json:"iss"`
 	Error     string `json:"error"`
+}
+
+// PeekPendingSession is for the remote browser coordinator only. It must never
+// be serialized as a response to an administrator.
+func (s *OpenAIOAuthService) PeekPendingSession(ctx context.Context, sessionID string) (*openai.OAuthSession, error) {
+	session, err := s.sessionStore.PeekPending(ctx, sessionID)
+	if err != nil {
+		return nil, siwcSessionError(err)
+	}
+	if session.AuthURL == "" {
+		return nil, errSIWCSession
+	}
+	return session, nil
 }
 
 func (s *OpenAIOAuthService) SessionStatus(ctx context.Context, sessionID string) (string, error) {

@@ -2320,3 +2320,35 @@ func TestSIWCConfig(t *testing.T) {
 		require.ErrorContains(t, cfg.Validate(), "pinned_manifest_hash")
 	})
 }
+
+func TestOpenAIRemoteBrowserConfig(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, DefaultOpenAIRemoteBrowserConfig(), cfg.OpenAI.RemoteBrowser)
+	t.Setenv("OPENAI_REMOTE_BROWSER_ENABLED", "true")
+	t.Setenv("OPENAI_REMOTE_BROWSER_ENDPOINT", "https://remote-browser:9229/")
+	t.Setenv("OPENAI_REMOTE_BROWSER_SHARED_SECRET", strings.Repeat("k", 32))
+	t.Setenv("OPENAI_REMOTE_BROWSER_MAX_SESSIONS", "50")
+	t.Setenv("OPENAI_REMOTE_BROWSER_IDLE_TIMEOUT_SECONDS", "2")
+	t.Setenv("OPENAI_REMOTE_BROWSER_MAX_SESSION_DURATION_SECONDS", "1000")
+	t.Setenv("OPENAI_REMOTE_BROWSER_CHAIN_GRACE_SECONDS", "0")
+	t.Setenv("OPENAI_REMOTE_BROWSER_VIEWPORT_WIDTH", "900")
+	t.Setenv("OPENAI_REMOTE_BROWSER_VIEWPORT_HEIGHT", "1200")
+	t.Setenv("OPENAI_REMOTE_BROWSER_DIAL_TIMEOUT_SECONDS", "7")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, OpenAIRemoteBrowserConfig{
+		Enabled: true, Endpoint: "https://remote-browser:9229", SharedSecret: strings.Repeat("k", 32),
+		MaxSessions: 20, IdleTimeoutSeconds: 30, MaxSessionDurationSeconds: 900,
+		ChainGraceSeconds: 15, ViewportWidth: 900, ViewportHeight: 1000, DialTimeoutSeconds: 7,
+	}, cfg.OpenAI.RemoteBrowser)
+	for _, endpoint := range []string{"", "ftp://host", "http://", "https://a@b", "http://b:70000", "http://b/path", "http://host?secret", "http://host#fragment"} {
+		test := cfg.OpenAI.RemoteBrowser
+		test.Endpoint = endpoint
+		require.Error(t, test.Normalize(), endpoint)
+	}
+	t.Setenv("OPENAI_REMOTE_BROWSER_SHARED_SECRET", "too short")
+	_, err = Load()
+	require.ErrorContains(t, err, "remote_browser.shared_secret")
+}

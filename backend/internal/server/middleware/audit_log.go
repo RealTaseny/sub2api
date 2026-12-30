@@ -149,6 +149,9 @@ var auditActionOverrides = map[string]string{
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
 // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
 var auditBodyOmittedRoutes = map[string]struct{}{
+	"POST /api/v1/admin/openai/remote-browser/sessions":                  {},
+	"POST /api/v1/admin/openai/remote-browser/sessions/:id/attach-oauth": {},
+
 	"POST /api/v1/admin/accounts/data":                        {},
 	"POST /api/v1/admin/accounts":                             {},
 	"POST /api/v1/admin/accounts/bulk-update":                 {},

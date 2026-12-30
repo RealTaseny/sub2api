@@ -37,7 +37,8 @@ export function parseSIWCCallback(value: string, session: SIWCSession): SIWCCall
   }
 }
 
-export function useOpenAIOAuth(onSaved: (account: Account) => void, codex = false) {
+export function useOpenAIOAuth(onSaved: (account: Account) => void, defaultCodex = false) {
+  let codex = defaultCodex
   const { t } = useI18n()
   const session = shallowRef<SIWCSession | null>(null)
   const loading = ref(false)
@@ -112,18 +113,29 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void, codex = fals
     }, 1500)
   }
 
+  // The WebSocket owns completion while the remote browser is open. Aborting
+  // the current request also invalidates any response already in flight.
+  function pausePolling() {
+    clearTimeout(timer)
+    controller?.abort()
+    pollingInterrupted.value = false
+  }
+
   function resumePolling() {
-    if (!pollingInterrupted.value || !session.value || !controller || controller.signal.aborted) return
+    if (!session.value?.local_callback_enabled || loading.value) return
+    if (controller && !controller.signal.aborted && !pollingInterrupted.value) return
+    controller = new AbortController()
     pollingInterrupted.value = false
     poll(session.value, controller.signal)
   }
 
-  async function start(metadata: SIWCMetadata, id?: number, consent = false) {
+  async function start(metadata: SIWCMetadata, id?: number, consent = false, asCodex = defaultCodex) {
     if (loading.value) return
     reset()
     loading.value = true
     controller = new AbortController()
     const { signal } = controller
+    codex = asCodex
     details = metadata
     accountID = id
     try {
@@ -170,5 +182,5 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void, codex = fals
     await complete(callback)
   }
 
-  return { session, loading, error, pollingInterrupted, start, reset, paste, resumePolling }
+  return { session, loading, error, pollingInterrupted, start, reset, paste, complete, pausePolling, resumePolling }
 }

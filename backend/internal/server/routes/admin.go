@@ -3,6 +3,7 @@ package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	openaiapi "github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -391,7 +392,18 @@ func registerAnnouncementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerOpenAIOAuthRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
-	openai := admin.Group("/openai")
+	openai := admin.Group("/openai", func(c *gin.Context) {
+		if subject, ok := middleware.GetAuthSubjectFromContext(c); ok && c.GetString("auth_method") == service.AuditAuthMethodJWT {
+			c.Request = c.Request.WithContext(openaiapi.WithSessionAdmin(c.Request.Context(), subject.UserID))
+		}
+		c.Next()
+	})
+	browser := openai.Group("/remote-browser")
+	browser.GET("/status", h.Admin.RemoteBrowser.Status)
+	browser.POST("/sessions", h.Admin.RemoteBrowser.Create)
+	browser.POST("/sessions/:id/attach-oauth", h.Admin.RemoteBrowser.Attach)
+	browser.DELETE("/sessions/:id", h.Admin.RemoteBrowser.Close)
+	browser.GET("/sessions/:id/ws", h.Admin.RemoteBrowser.WebSocket)
 	oauth := h.Admin.OpenAIOAuth
 	openai.POST("/generate-auth-url", oauth.GenerateAuthURL)
 	openai.POST("/session-status", oauth.SessionStatus)

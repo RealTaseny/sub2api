@@ -59,3 +59,15 @@ test-frontend:
 
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST)
+
+.PHONY: build-remote-browser test-remote-browser test-remote-browser-login
+
+build-remote-browser:
+	@cd backend && CGO_ENABLED=0 go build -trimpath -o bin/remote-browserd ./cmd/remote-browserd
+
+test-remote-browser:
+	@cd backend && go test -race ./cmd/remote-browserd ./internal/pkg/remotebrowser/... ./internal/remotebrowserd/... ./internal/pkg/openai ./internal/service/... ./internal/handler/admin/... ./internal/config/...
+
+# Linux, non-root. Uses local Xvfb/Chromium and mock proxies only.
+test-remote-browser-login:
+	@cd backend && go test -race -tags browser_integration -count=1 -v ./internal/remotebrowserd -run '^TestRemoteBrowserProxyLogin$$'

@@ -31,6 +31,23 @@ type SessionStore struct {
 	idKey  []byte
 }
 
+type sessionAdminKey struct{}
+
+// WithSessionAdmin binds a sign-in to the authenticated administrator. The
+// separate, unauthenticated loopback listener can exchange but cannot claim it.
+func WithSessionAdmin(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, sessionAdminKey{}, id)
+}
+
+func SessionAdmin(ctx context.Context) int64 {
+	id, _ := ctx.Value(sessionAdminKey{}).(int64)
+	return id
+}
+
+func (a *authorization) ownedBy(ctx context.Context) bool {
+	return a.Session.AdminUserID == 0 || a.Session.AdminUserID == SessionAdmin(ctx)
+}
+
 type authorization struct {
 	Session     OAuthSession
 	Status      string
@@ -163,6 +180,19 @@ func (s *SessionStore) commit(ctx context.Context, id, previous string, next *au
 	return nil
 }
 
+// PeekPending returns a decrypted snapshot without consuming it or renewing
+// its TTL. Only trusted server code may use the returned authorization data.
+func (s *SessionStore) PeekPending(ctx context.Context, id string) (*OAuthSession, error) {
+	a, _, err := s.read(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if a.Status != "pending" {
+		return nil, ErrSessionInvalid
+	}
+	return &a.Session, nil
+}
+
 func (s *SessionStore) Status(ctx context.Context, id string) (string, error) {
 	a, _, err := s.read(ctx, id)
 	if errors.Is(err, ErrSessionInvalid) {
@@ -170,6 +200,9 @@ func (s *SessionStore) Status(ctx context.Context, id string) (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	if !a.ownedBy(ctx) {
+		return "expired", nil
 	}
 	if a.Status == "exchanging" {
 		return "pending", nil
@@ -183,7 +216,7 @@ func (s *SessionStore) consume(ctx context.Context, id, state string, accountID 
 		return nil, err
 	}
 	if a.Status != "pending" || state == "" || subtle.ConstantTimeCompare([]byte(a.Session.State), []byte(state)) != 1 ||
-		(accountID != nil && a.Session.AccountID != *accountID) {
+		(accountID != nil && (!a.ownedBy(ctx) || a.Session.AccountID != *accountID)) {
 		return nil, ErrSessionInvalid
 	}
 	var next *authorization
@@ -192,7 +225,7 @@ func (s *SessionStore) consume(ctx context.Context, id, state string, accountID 
 		// account binding needed to claim a locally completed authorization.
 		session := a.Session
 		next = &authorization{Status: "exchanging", Session: OAuthSession{
-			Codex: session.Codex, ExpectedCodexVersion: session.ExpectedCodexVersion,
+			AdminUserID: session.AdminUserID, Codex: session.Codex, ExpectedCodexVersion: session.ExpectedCodexVersion,
 			CreatedAt: session.CreatedAt, AccountID: session.AccountID, ProxyID: session.ProxyID,
 			ExpectedTokenVersion: session.ExpectedTokenVersion, ExpectedClientID: session.ExpectedClientID,
 			ExpectedSubject: session.ExpectedSubject,
@@ -238,7 +271,7 @@ func (s *SessionStore) ClaimCallback(ctx context.Context, id string, accountID i
 	if err != nil {
 		return nil, nil, err
 	}
-	if a.Status != "authorized" || a.Session.AccountID != accountID {
+	if a.Status != "authorized" || !a.ownedBy(ctx) || a.Session.AccountID != accountID {
 		return nil, nil, ErrSessionInvalid
 	}
 	if err := s.commit(ctx, id, raw, nil); err != nil {

@@ -21,6 +21,7 @@ export interface SIWCSession {
   session_id: string
   redirect_uri: string
   local_callback_enabled: boolean
+  remote_browser_enabled?: boolean
 }
 
 export interface SIWCCallback {

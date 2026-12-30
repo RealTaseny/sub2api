@@ -82,7 +82,16 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': {
           target: backendUrl,
-          changeOrigin: true
+          ws: true,
+          changeOrigin: true,
+          configure(proxy) {
+            // Preserve the address used by the admin browser for the WS
+            // origin check, even if the dev target uses a different hostname.
+            proxy.on('proxyReqWs', (upstream, request) => {
+              if (request.headers.host) upstream.setHeader('Host', request.headers.host)
+              upstream.removeHeader('X-Forwarded-Host')
+            })
+          }
         },
         '/v1': {
           target: backendUrl,

@@ -227,6 +227,19 @@ security:
 # Sign in with ChatGPT
 # 登录回调仅监听 127.0.0.1，远程部署可在管理端粘贴完整回调 URL。
 openai:
+  # 可选远程浏览器。仅在可信内网或本机连接，禁止公开 Sidecar 端口。
+  # 两端使用相同的随机密钥（openssl rand -hex 32）。Compose 中用 http://remote-browser:9229。
+  remote_browser:
+    enabled: false
+    endpoint: "http://127.0.0.1:9229"
+    shared_secret: ""
+    max_sessions: 3
+    idle_timeout_seconds: 180
+    max_session_duration_seconds: 600
+    chain_grace_seconds: 60
+    viewport_width: 1280
+    viewport_height: 800
+    dial_timeout_seconds: 10
   siwc:
     local_callback_enable: true
     local_callback_port: 1455

@@ -128,6 +128,7 @@ func provideAppLifecycle(
 	auditLog *service.AuditLogService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
+	remoteBrowser *service.RemoteBrowserService,
 ) *AppLifecycle {
 	type cleanupStep struct {
 		name string
@@ -265,6 +266,12 @@ func provideAppLifecycle(
 			// any drain-triggered background stop), so a slow background job never delays
 			// flushing billing/usage/audit buffers before closing Redis and Ent.
 			requestSupportSteps := []cleanupStep{
+				{"RemoteBrowserService", func() error {
+					if remoteBrowser != nil {
+						return remoteBrowser.Shutdown(ctx)
+					}
+					return nil
+				}},
 				{"BalanceNotifyService", func() error {
 					if balanceNotify != nil {
 						balanceNotify.Stop()
