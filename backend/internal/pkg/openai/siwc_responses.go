@@ -95,10 +95,31 @@ func NormalizeSIWCResponses(raw []byte, strict bool) (*SIWCRequest, error) {
 	case string:
 		body["input"] = []any{map[string]any{"role": "user", "content": input}}
 	case []any:
+		// Codex records effort changes in history when switching models.
+		// SIWC accepts effort on the request, not as a configuration item.
+		var lastEffort string
+		kept := input[:0]
 		for _, v := range input {
 			item, ok := v.(map[string]any)
+			if item["type"] == "configuration_update" && len(item) == 2 {
+				reasoning, _ := item["reasoning"].(map[string]any)
+				if effort, _ := reasoning["effort"].(string); effort != "" && len(reasoning) == 1 {
+					lastEffort = effort
+					continue
+				}
+			}
 			if ok && item["type"] == "message" && item["role"] == "system" {
 				item["role"] = "developer"
+			}
+			kept = append(kept, v)
+		}
+		body["input"] = kept
+		if lastEffort != "" {
+			if body["reasoning"] == nil {
+				body["reasoning"] = map[string]any{}
+			}
+			if reasoning, ok := body["reasoning"].(map[string]any); ok && reasoning["effort"] == nil {
+				reasoning["effort"] = lastEffort
 			}
 		}
 	}

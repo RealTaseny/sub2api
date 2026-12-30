@@ -506,3 +506,20 @@ func TestResponsesImageFollowUpKeepsCodexAccount(t *testing.T) {
 	require.Equal(t, 1, h.logs.entries[0].ImageCount)
 	require.Zero(t, h.logs.entries[2].ImageCount)
 }
+
+func TestSIWCResumeAfterModelSwitch(t *testing.T) {
+	for _, tc := range []struct{ options, effort string }{
+		{"", "medium"},
+		{`,"reasoning":{"effort":"low"}`, "low"},
+	} {
+		h := testSIWCGateway(t, 1, siwcOutput)
+		body := `{"model":"gpt-6.3-astra","input":[{"type":"configuration_update","reasoning":{"effort":"high"}},{"role":"user","content":"continue"},{"type":"configuration_update","reasoning":{"effort":"medium"}},{"role":"user","content":"resume"}]` + tc.options + `}`
+		w := h.request(EndpointResponses, body)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Len(t, h.upstream.requests, 1)
+		require.Equal(t, "api.openai.com", h.upstream.requests[0].URL.Host)
+		sent := h.upstream.bodies[0]
+		require.Equal(t, map[string]any{"effort": tc.effort}, sent["reasoning"])
+		require.Equal(t, []any{map[string]any{"role": "user", "content": "continue"}, map[string]any{"role": "user", "content": "resume"}}, sent["input"])
+	}
+}
