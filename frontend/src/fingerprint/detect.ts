@@ -22,9 +22,10 @@ export async function detect(
   challenges: Challenge[],
   signal: AbortSignal,
   onRound: (round: number, data: Observation) => void,
+  references?: Awaited<ReturnType<typeof loadReferences>>,
 ): Promise<FingerprintDetection> {
   // A missing or corrupt reference bank should not consume upstream quota.
-  const assets = await loadReferences(signal);
+  const assets = references ?? await loadReferences(signal);
   signal.throwIfAborted();
   const observations = await Promise.all(
     challenges.map(async ({ prompt }, i) => {
@@ -60,10 +61,9 @@ export async function detect(
         data.error
           ? reject(new Error(data.error))
           : resolve({ ...data.detection, mappedModel });
-      worker.postMessage({ ...assets, outputs }, [
-        assets.bank,
-        assets.detector,
-      ]);
+      // A batch shares one verified bank. Transferring it would detach the
+      // buffers after the first account, so let the worker clone it instead.
+      worker.postMessage({ ...assets, outputs }, references ? [] : [assets.bank, assets.detector]);
     });
   } finally {
     signal.removeEventListener("abort", onAbort!);

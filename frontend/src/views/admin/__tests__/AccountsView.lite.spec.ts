@@ -69,6 +69,7 @@ const DataTableStub = defineComponent({
   template: `
     <div>
       <template v-if="!loading"><div v-for="row in data" :key="row.id" :data-account-name="row.name">
+        <slot name="cell-select" :row="row" />
         <slot name="cell-name" :row="row" :value="row.name" />
         <slot name="cell-platform_type" :row="row" />
         <slot name="cell-quota" :row="row" />
@@ -115,7 +116,7 @@ function mountView(stubActionMenu = true) {
           template: `<div><button data-test="export" @click="$emit('export')">export</button><button data-test="open-import" @click="$emit('import')">import</button><button data-test="open-create" @click="$emit('create')">create</button><slot name="after" /></div>`
         },
         AccountTableFilters: true,
-        AccountBulkActionsBar: true,
+        BatchFingerprintModal: true,
         Pagination: true,
         ConfirmDialog: {
           props: ['show', 'title'],
@@ -191,6 +192,39 @@ describe('admin AccountsView lite account list', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('passes the complete cross-page selection to the fingerprint dialog and reloads once on save', async () => {
+    listAccounts.mockResolvedValueOnce({ items: [listRow], total: 3, page: 1, pages: 2 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('fingerprint.batch.title')
+    await wrapper.get('input[aria-label="compact row"]').setValue(true)
+    const click = (label: string) => wrapper.findAll('button').find(button => button.text().includes(label))!.trigger('click')
+    await click('fingerprint.batch.title')
+    const dialog = () => wrapper.getComponent({ name: 'BatchFingerprintModal' })
+    expect(dialog().props('targets')).toEqual([{ id: 42, name: 'compact row', ready: true }])
+    dialog().vm.$emit('close')
+    await flushPromises()
+    listAccounts.mockResolvedValueOnce({ items: [listRow], total: 3, pages: 2 })
+      .mockResolvedValueOnce({ items: [
+        { ...listRow, id: 43, name: 'Codex', credentials: { siwc_state: 'codex_only', codex_state: 'ready' } },
+        { ...listRow, id: 44, name: 'expired', credentials: { siwc_state: 'reauth_required' } }
+      ], total: 3, pages: 2 })
+    await click('admin.accounts.bulkActions.selectAllResults')
+    await flushPromises()
+    await click('fingerprint.batch.title')
+    expect(dialog().props('targets')).toEqual([
+      { id: 42, name: 'compact row', ready: true },
+      { id: 43, name: 'Codex', ready: true },
+      { id: 44, name: 'expired', ready: false }
+    ])
+    expect(getById).not.toHaveBeenCalled()
+    listAccounts.mockClear()
+    dialog().vm.$emit('saved')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenCalledOnce()
+    wrapper.unmount()
   })
 
   it('opens SIWC credentials from the toolbar and backs up through a distinct dialog', async () => {

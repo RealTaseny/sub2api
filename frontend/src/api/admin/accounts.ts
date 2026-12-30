@@ -8,6 +8,7 @@ import { apiClient } from '../client'
 import type {
   Account,
   AccountListItem,
+  FingerprintCheck,
   UpdateAccountRequest,
   PaginatedResponse,
   WindowStats,
@@ -270,9 +271,13 @@ export async function setSchedulable(id: number, schedulable: boolean): Promise<
  * @param id - Account ID
  * @returns List of available models for this account
  */
-export async function getAvailableModels(id: number): Promise<OpenAIModel[]> {
-  const { data } = await apiClient.get<OpenAIModel[]>(`/admin/accounts/${id}/models`)
+export async function getAvailableModels(id: number, signal?: AbortSignal): Promise<OpenAIModel[]> {
+  const { data } = await apiClient.get<OpenAIModel[]>(`/admin/accounts/${id}/models`, { signal })
   return data
+}
+
+export async function saveFingerprintResult(id: number, report: Omit<FingerprintCheck, 'checked_at'>, signal: AbortSignal) {
+  await apiClient.put(`/admin/accounts/${id}/fingerprint-result`, report, { signal })
 }
 
 export async function exportData(options?: {

@@ -193,6 +193,7 @@
           @delete="handleBulkDelete"
           @reset-status="handleBulkResetStatus"
           @refresh-token="handleBulkRefreshToken"
+          @fingerprint="openBatchFingerprint"
           @edit-selected="openBulkEditSelected"
           @edit-filtered="openBulkEditFiltered"
           @clear="clearSelection"
@@ -568,6 +569,12 @@
       @cancel="unlinkTarget = null"
     />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @saved="load()" />
+    <BatchFingerprintModal
+      v-if="fingerprintTargets"
+      :targets="fingerprintTargets"
+      @close="fingerprintTargets = null"
+      @saved="load()"
+    />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <ScheduledTestsPanel
       :show="showSchedulePanel"
@@ -687,6 +694,7 @@ import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
+import BatchFingerprintModal, { type FingerprintTarget } from '@/components/admin/account/BatchFingerprintModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
@@ -1150,6 +1158,23 @@ const {
 })
 
 const selectingAllResults = ref(false)
+const fingerprintTargets = ref<FingerprintTarget[] | null>(null)
+// Selections can outlive the current page. Keep only the fields the dialog needs.
+let selectedTargets = new Map<number, FingerprintTarget>()
+function fingerprintTarget(account: AccountListItem): FingerprintTarget {
+  return { id: account.id, name: account.name, ready: canScheduleAccount(account) }
+}
+watch([selectedSet, accounts], ([selection, page]) => {
+  for (const id of selectedTargets.keys()) {
+    if (!selection.has(id)) selectedTargets.delete(id)
+  }
+  for (const row of page) {
+    if (selection.has(row.id)) selectedTargets.set(row.id, fingerprintTarget(row))
+  }
+})
+function openBatchFingerprint() {
+  fingerprintTargets.value = selIds.value.map(id => selectedTargets.get(id) ?? { id, name: '', ready: false })
+}
 const selectedAllResultIDs = ref<Set<number> | null>(null)
 const selectionRequestVersion = ref(0)
 const allResultsSelected = computed(() => {
@@ -1299,6 +1324,7 @@ const isAnyModalOpen = computed(() => {
     showDeleteDialog.value ||
     showReAuth.value || !!unlinkTarget.value ||
     showTest.value ||
+    !!fingerprintTargets.value ||
     showStats.value ||
     showSchedulePanel.value ||
     showErrorPassthrough.value ||
@@ -1796,12 +1822,18 @@ const handleSelectAllResults = async () => {
   const filters = buildAccountQueryFilters()
   selectingAllResults.value = true
   try {
+    const targets = new Map<number, FingerprintTarget>()
     const ids = await fetchAllAccountIds(
-      (page, pageSize, requestFilters) => adminAPI.accounts.list(page, pageSize, requestFilters),
+      async (page, pageSize, requestFilters) => {
+        const result = await adminAPI.accounts.list(page, pageSize, requestFilters)
+        for (const row of result.items) targets.set(row.id, fingerprintTarget(row))
+        return result
+      },
       filters
     )
     if (requestVersion !== selectionRequestVersion.value) return
 
+    selectedTargets = targets
     setSelectedIds(ids)
     selectedAllResultIDs.value = new Set(ids)
   } catch (error) {

@@ -1,5 +1,21 @@
 export const zh = {
   title: "指纹检测",
+  batch: {
+    title: "批量指纹检测",
+    discovering: "正在获取可用模型，已检查 {done} / {total} 个账号",
+    none: "没有可检测的账号，请检查下方的授权状态和模型列表。",
+    choose: "已选 {count} 个账号。模型旁的数字表示支持该模型的账号数。",
+    preview: "将依次检测 {total} 个账号中的 {count} 个。每个账号发送 3 条请求，共 {requests} 条，会消耗上游额度。",
+    progress: "已检测 {done} / {total}",
+    summary: "已保存 {saved} · 未保存 {failed} · 跳过 {skipped}",
+    notReady: "跳过 · 授权未就绪",
+    unsupported: "跳过 · 不支持此模型",
+    queued: "等待检测",
+    running: "检测中 · 已响应 {count} / 3",
+    saving: "正在保存结果…",
+    cancelled: "已取消",
+    top: "最接近 {model}",
+  },
   result: {
     match: "指纹一致",
     close: "指纹接近",
@@ -41,6 +57,22 @@ export const zh = {
 
 export const en = {
   title: "Model fingerprint",
+  batch: {
+    title: "Batch fingerprint check",
+    discovering: "Fetching models for selected accounts ({done} / {total})",
+    none: "No accounts are available to check. Review authorization and model availability below.",
+    choose: "Selected {count} accounts. Each model shows how many accounts support it.",
+    preview: "Checking {count} of {total} accounts in sequence uses upstream quota. Each account sends 3 requests, for {requests} in total.",
+    progress: "Checked {done} / {total}",
+    summary: "Saved {saved} · Unsaved {failed} · Skipped {skipped}",
+    notReady: "Skipped · Authorization required",
+    unsupported: "Skipped · Model unavailable",
+    queued: "Queued",
+    running: "Checking · {count} / 3 responses",
+    saving: "Saving result…",
+    cancelled: "Canceled",
+    top: "Closest match {model}",
+  },
   result: {
     match: "Fingerprint match",
     close: "Similar fingerprint",

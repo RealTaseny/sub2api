@@ -251,8 +251,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import NumberFlow from "@number-flow/vue";
-import { apiClient } from "@/api/client";
-import type { Account, OpenAIModel } from "@/types";
+import { getAvailableModels, saveFingerprintResult } from "@/api/admin/accounts";
+import type { Account } from "@/types";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import Select from "@/components/common/Select.vue";
 import { Icon } from "@/components/icons";
@@ -347,12 +347,7 @@ watch(
     onCleanup(() => controller.abort());
     loading.value = true;
     try {
-      const { data } = await apiClient.get<OpenAIModel[]>(
-        `/admin/accounts/${id}/models`,
-        {
-          signal: controller.signal,
-        },
-      );
+      const data = await getAvailableModels(id, controller.signal);
       if (controller.signal.aborted) return;
       models.value = data.map(({ id }) => ({ label: id, value: id }));
       const last = props.account?.extra?.fingerprint_last_check?.model;
@@ -407,9 +402,7 @@ async function start() {
     result.value = detection;
     const report = summary.value;
     if (report) {
-      await apiClient.put(`/admin/accounts/${id}/fingerprint-result`, report, {
-        signal,
-      });
+      await saveFingerprintResult(id, report, signal);
       if (!signal.aborted) emit("saved");
     }
   } catch (cause) {
