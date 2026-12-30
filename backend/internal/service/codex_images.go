@@ -112,11 +112,37 @@ func hasImageTool(body map[string]any) bool {
 		return false
 	}
 	if choice, ok := body["tool_choice"].(map[string]any); ok {
-		return choice["type"] == "image_generation"
+		if choice["type"] != "allowed_tools" {
+			return choice["type"] == "image_generation"
+		}
+		if !listsImageTool(choice["tools"]) {
+			return false
+		}
 	}
-	tools, _ := body["tools"].([]any)
+	return listsImageTool(body["tools"])
+}
+
+func listsImageTool(value any) bool {
+	tools, _ := value.([]any)
 	for _, v := range tools {
 		if tool, ok := v.(map[string]any); ok && tool["type"] == "image_generation" {
+			return true
+		}
+	}
+	return false
+}
+
+// Responses clients can replay an image call in full or reference its ID.
+// Both require Codex even when tools are disabled for the current turn.
+func hasImageGenerationHistory(body map[string]any) bool {
+	input, _ := body["input"].([]any)
+	for _, raw := range input {
+		item, _ := raw.(map[string]any)
+		if item["type"] == "image_generation_call" {
+			return true
+		}
+		id, _ := item["id"].(string)
+		if strings.HasPrefix(id, "ig_") && (item["type"] == "item_reference" || len(item) == 1) {
 			return true
 		}
 	}
@@ -263,9 +289,7 @@ func NormalizeCodexImages(raw []byte, contentType string, edit bool) ([]byte, er
 }
 
 func codexImageBody(body map[string]any, imagesAPI bool) error {
-	if body["instructions"] == nil {
-		body["instructions"] = ""
-	}
+	prepareCodexResponsesBody(body)
 	if imagesAPI {
 		model, _ := body["model"].(string)
 		if !strings.HasPrefix(model, "gpt-image-") {

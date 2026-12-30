@@ -765,7 +765,11 @@ Simple Mode is designed for individual developers or internal teams who want qui
 
 The optional [remote browser](deploy/REMOTE_BROWSER.md) runs the interactive sign-in and consent pages through the selected account proxy. It is disabled by default. After saving SIWC, you have 60 seconds by default to reuse the same browser for Codex. Opening the local sign-in link uses your own browser’s network settings.
 
-On this branch, link Codex in **Admin → Accounts** after signing in with SIWC. Select the same account and workspace. SIWC handles text, vision and model discovery. Image generation, edits, Responses requests enabling the `image_generation` tool and manual plan checks use the secondary Codex grant. The entire tool-enabled request uses Codex, even when tool choice is automatic. The first quota check runs on linking. Manual and automatic refresh on the Accounts page update all ready Codex accounts across pages and filters, with up to three concurrent checks per batch. The row icon updates one account. These windows may exclude SIWC app limits. Unlinking clears the local secondary grant. Account exports omit it.
+On this branch, link Codex in **Admin → Accounts** after signing in with SIWC. Select the same account and workspace. SIWC handles text, vision and model discovery. Image generation, edits, Responses requests enabling the `image_generation` tool and manual plan checks use Codex OAuth. The entire tool-enabled request uses Codex, even when tool choice is automatic.
+
+Responses requests that include a past `image_generation_call` or reference an `ig_` item ID in `input` use Codex even with `tool_choice: "none"`. Reuse the same `Session-Id` or `prompt_cache_key` so the gateway can prefer the original Codex account. If the group has no available Codex authorization, the gateway returns `503 codex_login_required`.
+
+The first quota check runs on linking. Manual and automatic refresh on the Accounts page update all ready Codex accounts across pages and filters, with up to three concurrent checks per batch. The row icon updates one account. These windows may exclude SIWC app limits. Unlinking clears the local secondary grant. Account exports omit it.
 
 The synchronous Images routes accept one image per request and return `b64_json`. Check your group model allowlist and pricing before enabling images. The async and other provider examples below describe the upstream project.
 

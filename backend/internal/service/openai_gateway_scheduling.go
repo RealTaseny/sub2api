@@ -73,8 +73,9 @@ func (s *OpenAIGatewayService) PrepareSIWCRequest(ctx context.Context, key *APIK
 	in.ForceFast = key.Group.ForceOpenAIFast
 	in.ForceUltrafast = key.Group.ForceOpenAIUltrafast
 	in.Chat = chat
-	in.CodexImage = !chat && hasImageTool(normalized.Body)
-	if in.CodexImage {
+	imageToolEnabled := !chat && hasImageTool(normalized.Body)
+	in.CodexImage = imageToolEnabled || (!chat && hasImageGenerationHistory(normalized.Body))
+	if imageToolEnabled {
 		// A tool request can name a second, independently restricted model.
 		tools, _ := normalized.Body["tools"].([]any)
 		for _, raw := range tools {
@@ -96,6 +97,11 @@ func (s *OpenAIGatewayService) PrepareSIWCRequest(ctx context.Context, key *APIK
 	_, _ = mac.Write([]byte("\x00" + session))
 	in.SessionID = session
 	in.stickyKey = hex.EncodeToString(mac.Sum(nil))
+	if in.CodexImage {
+		// An image follow-up can reference an item in the original Codex workspace.
+		// Keep its account binding separate from the same session's SIWC turns.
+		in.stickyKey = "codex-image:" + in.stickyKey
+	}
 	return in, nil
 }
 
@@ -201,7 +207,7 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 		if excluded[a.ID] || !s.siwcEligible(a) || !s.cfg.UsesSharedSimpleModePool() && !a.matchesSchedulingGroup(&groupID) {
 			continue
 		}
-		if in != nil && in.CodexImage && a.GetCredential("codex_state") != "ready" {
+		if in != nil && in.CodexImage && !a.HasCodexReady() {
 			continue
 		}
 		if in != nil && !s.siwcModelAllowed(ctx, groupID, a, in.Model, in.MappedModel, in.Mapping) {
@@ -291,7 +297,7 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 			if err != nil || !s.siwcEligible(current) || current.ID != a.ID {
 				continue
 			}
-			if in != nil && in.CodexImage && current.GetCredential("codex_state") != "ready" {
+			if in != nil && in.CodexImage && !current.HasCodexReady() {
 				continue
 			}
 			if in != nil && !s.siwcModelAllowed(ctx, groupID, current, in.Model, in.MappedModel, in.Mapping) {

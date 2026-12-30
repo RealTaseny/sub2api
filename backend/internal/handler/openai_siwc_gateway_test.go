@@ -38,8 +38,12 @@ func (r *siwcGatewayAccounts) GetByID(_ context.Context, id int64) (*service.Acc
 			// The scheduler carries no secrets. Authentication must obtain
 			// verified SIWC credentials from the repository.
 			codex := a.GetCredential("codex_state")
-			a.Credentials = map[string]any{"siwc_state": "ready", "client_id": "client", "subject": "user", "ext_agent_host_id": "host", "scope": openai.SIWCDirectScope,
-				"expires_at": time.Now().Add(2 * time.Hour).Unix(), "access_token": "secret", "refresh_token": "refresh", "_token_version": 1}
+			if a.IsCodexOnly() {
+				a.Credentials = map[string]any{"siwc_state": "codex_only"}
+			} else {
+				a.Credentials = map[string]any{"siwc_state": "ready", "client_id": "client", "subject": "user", "ext_agent_host_id": "host", "scope": openai.SIWCDirectScope,
+					"expires_at": time.Now().Add(2 * time.Hour).Unix(), "access_token": "secret", "refresh_token": "refresh", "_token_version": 1}
+			}
 			if codex == "ready" {
 				a.Credentials["codex_state"] = "ready"
 				a.Credentials["codex_oauth"] = map[string]any{"subject": "user", "workspace": "w1", "access_token": "image-key", "refresh_token": "image-rt", "expires_at": time.Now().Add(time.Hour).Unix()}
@@ -159,6 +163,23 @@ type siwcGatewayHarness struct {
 	logs     *siwcGatewayLogs
 }
 
+type siwcGatewaySessions struct {
+	service.GatewayCache
+	accounts map[string]int64
+}
+
+func (s *siwcGatewaySessions) GetSessionAccountID(_ context.Context, _ int64, key string) (int64, error) {
+	if id, ok := s.accounts[key]; ok {
+		return id, nil
+	}
+	return 0, service.ErrStickySessionNotFound
+}
+
+func (s *siwcGatewaySessions) SetSessionAccountID(_ context.Context, _ int64, key string, id int64, _ time.Duration) error {
+	s.accounts[key] = id
+	return nil
+}
+
 func testSIWCGateway(t *testing.T, n int, replies ...string) *siwcGatewayHarness {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -178,7 +199,8 @@ func testSIWCGateway(t *testing.T, n int, replies ...string) *siwcGatewayHarness
 	t.Cleanup(cache.Stop)
 	concurrency := service.NewConcurrencyService(&helperConcurrencyCacheStub{})
 	rates := service.NewRateLimitService(r, nil, nil)
-	gateway := service.NewOpenAIGatewayService(r, logs, billing, nil, nil, nil, nil, cfg, nil, concurrency,
+	sessions := &siwcGatewaySessions{accounts: make(map[string]int64)}
+	gateway := service.NewOpenAIGatewayService(r, logs, billing, nil, nil, nil, sessions, cfg, nil, concurrency,
 		service.NewBillingService(cfg, nil), rates, cache, upstream, &service.DeferredService{}, service.NewOpenAITokenProvider(r, nil, service.NewOAuthRefreshAPI(r, nil, nil, nil, cfg)), nil, nil, nil, nil, nil, nil)
 	handler := NewOpenAIGatewayHandler(gateway, concurrency, cache, nil, nil, nil, nil, nil, cfg)
 	router := gin.New()
@@ -351,7 +373,7 @@ const codexImageReply = `data: {"type":"codex.rate_limits","rate_limits":{"prima
 
 data: {"type":"response.image_generation_call.partial_image","partial_image_index":0,"partial_image_b64":"AA=="}
 
-data: {"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call","result":"YWJj","size":"1024x1024"}}
+data: {"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call","id":"ig_123","result":"YWJj","size":"1024x1024"}}
 
 data: {"type":"response.completed","response":{"id":"img_response","output":[],"tool_usage":{"image_gen":{"input_tokens":12,"output_tokens":33}}}}
 
@@ -405,4 +427,82 @@ data: {"type":"image_generation.completed","b64_json":"YWJj","usage":{"input_tok
 		require.Len(t, h.upstream.requests, 2)
 		require.Equal(t, "api.openai.com", h.upstream.requests[1].URL.Host)
 	}
+}
+
+func TestResponsesRoutesImageGenerationHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, options string
+		codex                bool
+	}{
+		{"completed generation", `[{"type":"image_generation_call","id":"ig_123","status":"completed","result":"YWJj"},{"role":"user","content":"Describe the changes"}]`, "", true},
+		{"completed edit with tools disabled", `[{"type":"image_generation_call","id":"ig_123","action":"edit"},{"role":"user","content":"Summarize the edit"}]`, `,"tools":[{"type":"image_generation"}],"tool_choice":"none"`, true},
+		{"image call reference with another tool forced", `[{"type":"item_reference","id":"ig_123"}]`, `,"tools":[{"type":"function","name":"caption"}],"tool_choice":{"type":"function","name":"caption"}`, true},
+		{"image call reference by ID", `[{"id":"ig_123"}]`, "", true},
+		{"image tool allowed", `"Draw a lake"`, `,"tools":[{"type":"image_generation"},{"type":"web_search"}],"tool_choice":{"type":"allowed_tools","mode":"auto","tools":[{"type":"image_generation"}]}`, true},
+		{"image tool excluded", `"Find a lake"`, `,"tools":[{"type":"image_generation"},{"type":"web_search"}],"tool_choice":{"type":"allowed_tools","mode":"auto","tools":[{"type":"web_search"}]}`, false},
+		{"vision with image tool disabled", `[{"role":"user","content":[{"type":"input_image","image_url":"https://example.com/lake.png"}]}]`, `,"tools":[{"type":"image_generation"}],"tool_choice":"none"`, false},
+		{"ordinary reference and text mentioning image calls", `[{"type":"item_reference","id":"msg_123"},{"role":"user","content":"What is image_generation_call ig_123?"}]`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := testSIWCGateway(t, 2, siwcOutput)
+			body := `{"model":"gpt-5.4","input":` + tc.input + tc.options + `}`
+			if tc.codex {
+				w := h.request(EndpointResponses, body)
+				require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+				require.Contains(t, w.Body.String(), "codex_login_required")
+				require.Empty(t, h.upstream.requests)
+			}
+			h.accounts.accounts[1].Credentials["codex_state"] = "ready"
+			w := h.request(EndpointResponses, body)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), "Hello")
+			require.Len(t, h.upstream.requests, 1)
+			if tc.codex {
+				require.Equal(t, int64(2), h.upstream.accounts[0])
+				require.Equal(t, "/backend-api/codex/responses", h.upstream.requests[0].URL.Path)
+				require.Equal(t, h.upstream.bodies[0]["prompt_cache_key"], h.upstream.requests[0].Header.Get("Session-Id"))
+			} else {
+				require.Equal(t, int64(1), h.upstream.accounts[0])
+				require.Equal(t, "api.openai.com", h.upstream.requests[0].URL.Host)
+			}
+			// Only images in the new response count as generated output.
+			require.Len(t, h.logs.entries, 1)
+			require.Zero(t, h.logs.entries[0].ImageCount)
+			if strings.HasPrefix(tc.input, "[") {
+				forwarded, err := json.Marshal(h.upstream.bodies[0]["input"])
+				require.NoError(t, err)
+				require.JSONEq(t, tc.input, string(forwarded))
+			}
+		})
+	}
+}
+
+func TestResponsesImageFollowUpKeepsCodexAccount(t *testing.T) {
+	h := testSIWCGateway(t, 3, codexImageReply, siwcOutput, siwcOutput)
+	h.accounts.accounts[1].Credentials = map[string]any{"siwc_state": "codex_only", "codex_state": "ready"}
+	h.accounts.accounts[2].Credentials["codex_state"] = "ready"
+	const prefix = `{"model":"gpt-5.4","prompt_cache_key":"same-session",`
+	w := h.request(EndpointResponses, prefix+`"input":"Draw a lake","tools":[{"type":"image_generation"}]}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, []int64{2}, h.upstream.accounts)
+
+	// A text turn and a change in priority should not displace the original
+	// Codex workspace when the next turn references its image.
+	w = h.request(EndpointResponses, prefix+`"input":"Hello"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	h.accounts.accounts[2].Priority = 0
+	w = h.request(EndpointResponses, prefix+`"stream":true,"input":[{"role":"system","content":"Be concise"},{"type":"item_reference","id":"ig_123"},{"role":"user","content":"Describe it"}]}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "response.completed")
+	require.Equal(t, []int64{2, 1, 2}, h.upstream.accounts)
+	require.Equal(t, "api.openai.com", h.upstream.requests[1].URL.Host)
+	require.Equal(t, "/backend-api/codex/responses", h.upstream.requests[2].URL.Path)
+	require.NotEmpty(t, h.upstream.requests[0].Header.Get("Session-Id"))
+	require.Equal(t, h.upstream.requests[0].Header.Get("Session-Id"), h.upstream.requests[2].Header.Get("Session-Id"))
+	input := h.upstream.bodies[2]["input"].([]any)
+	require.Equal(t, "developer", input[0].(map[string]any)["role"])
+	require.Equal(t, "ig_123", input[1].(map[string]any)["id"])
+	require.Len(t, h.logs.entries, 3)
+	require.Equal(t, 1, h.logs.entries[0].ImageCount)
+	require.Zero(t, h.logs.entries[2].ImageCount)
 }

@@ -99,7 +99,7 @@ func (s *OpenAIGatewayService) sendCodexImage(ctx context.Context, a *Account, i
 	if err != nil {
 		return nil, codexEndpoint, openai.InvalidSIWCParam("", "Invalid image request.")
 	}
-	resp, failure := s.sendCodexRequest(ctx, a, payload, codexEndpoint, true)
+	resp, failure := s.sendCodexResponses(ctx, a, payload, in.SessionID)
 	return resp, codexEndpoint, failure
 }
 

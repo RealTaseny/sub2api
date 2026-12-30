@@ -757,7 +757,8 @@ go generate ./cmd/server
 在「账号管理」中找到已完成 SIWC 登录的账号，点击「绑定 Codex」，登录同一个 ChatGPT 账号并选择同一工作区。浏览器和服务不在同一台设备时，可把完整的本机回调地址粘贴回授权窗口。请通过本机回环地址或 HTTPS 管理授权。
 
 - 文本、图片理解、模型列表和指纹检测继续走 SIWC。只需普通推理的账号可以不绑定 Codex。
-- 图片生成、图片编辑和主动额度查询使用额外的 Codex OAuth 凭证。Responses 请求启用 `image_generation` 工具时整次请求走 Codex，包括自动选择工具的请求。普通请求请省略该工具或设 `tool_choice: "none"`。
+- 图片生成、图片编辑和主动额度查询使用 Codex OAuth 凭证。Responses 请求只要允许调用 `image_generation` 工具，整次请求就走 Codex，包括自动选择工具的请求。
+- 如果 `input` 包含历史 `image_generation_call` 或对 `ig_` 开头的图片调用 ID 的引用，即使设置了 `tool_choice: "none"`，请求仍走 Codex。多轮对话请沿用相同的 `Session-Id` 或 `prompt_cache_key`，网关会优先选择原来的 Codex 账号。分组内没有可用的 Codex 授权时，网关返回 `503 codex_login_required`。
 - 两套授权分别刷新。服务器校验签名和身份。如果 SIWC 没有提供工作区 ID，首次绑定需自行确认工作区。后续 Codex 重新授权会检查已绑定的工作区。切换工作区前请先解绑。
 - 绑定后页面查询一次 Codex 的 5 小时和 7 天用量。账号页的手动刷新和自动刷新会跨页查询全部已就绪的 Codex 账号，包括被筛选隐藏的账号，批量查询最多同时进行 3 个。额度旁的图标只刷新当前账号。悬停查看查询时间与窗口重置时间。Codex 额度不能反映所有 SIWC 应用限制。上游未提供的数据不会按本地次数折算。
 - 解绑会清除本站的 Codex 凭证与额度快照。原有 SIWC 账号导出文件不包含 Codex 授权。恢复备份后需要重新绑定。远端授权请在 ChatGPT 设置中管理。

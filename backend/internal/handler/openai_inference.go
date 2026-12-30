@@ -168,7 +168,7 @@ func (h *OpenAIGatewayHandler) inference(c *gin.Context, chat bool) {
 		}
 		h.recordCyberPolicyIfMarked(c, key, account, in.Model, raw)
 		h.recordOpenAISafetyIfMarked(c, key, account, in.Model, raw)
-		if failure == nil && !in.CodexImage {
+		if failure == nil && in.ImageEvent == "" {
 			h.gatewayService.BindSIWCSession(ctx, *key.GroupID, in, account.ID)
 		}
 		// Every attempted stream exits through this single billing site. In
