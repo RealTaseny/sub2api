@@ -178,8 +178,9 @@ func (s *OpenAIGatewayService) observeSIWCLimit(ctx context.Context, a *Account,
 func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCInference) (*OpenAIForwardResult, *openai.SIWCError) {
 	started := time.Now()
 	ctx := c.Request.Context()
+	useCodexResponses := !in.CodexImage && a.IsCodexOnly()
 	endpoint := openAIResponsesUpstreamEndpoint
-	if in.CodexImage {
+	if in.CodexImage || useCodexResponses {
 		endpoint = codexEndpoint
 	}
 	SetActualOpenAIUpstreamEndpoint(c, endpoint)
@@ -218,6 +219,13 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 		result.UpstreamEndpoint = endpoint
 		SetOpsUpstreamEndpoint(c, endpoint)
 		SetActualOpenAIUpstreamEndpoint(c, endpoint)
+	} else if useCodexResponses {
+		prepareCodexResponsesBody(body)
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return nil, openai.InvalidSIWCParam("", "Invalid request.")
+		}
+		resp, failure = s.sendCodexResponses(ctx, a, payload, in.SessionID)
 	} else {
 		payload, err := json.Marshal(body)
 		if err != nil {
@@ -256,9 +264,11 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 			result.Usage = OpenAIUsage{}
 		}
 	}
-	if resp != nil && !in.CodexImage {
+	if resp != nil {
 		s.observeSIWCLimit(ctx, a, resp.Header, upstream, failure)
-		result.quota.persist(s.accountRepo, s.getSIWCSnapshotThrottle(), a.ID)
+		if !in.CodexImage {
+			result.quota.persistForAccount(s.accountRepo, s.getSIWCSnapshotThrottle(), a)
+		}
 	}
 	return result, failure
 }
@@ -281,7 +291,7 @@ func RecordSIWCUpstreamFailure(c *gin.Context, a *Account, headers http.Header, 
 		event.UpstreamURL = codexHost + endpoint
 	}
 	switch code {
-	case "credential_refresh_failed", "chatgpt_login_required", "chatgpt_consent_required", "chatgpt_client_rejected":
+	case "credential_refresh_failed", "chatgpt_login_required", "chatgpt_consent_required", "chatgpt_client_rejected", "codex_login_required":
 		event.Stage, event.Scope, event.Kind = GatewayFailureStageAccountAuth, GatewayFailureScopeAccount, "request_error"
 		event.UpstreamURL, event.UpstreamStatusCode = "", 0
 	case "account_unavailable", "proxy_unavailable", "upstream_connection_error", "upstream_timeout":

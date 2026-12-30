@@ -80,12 +80,70 @@ func (s *AccountTestService) request(ctx context.Context, a *Account, token, pat
 	return resp, nil
 }
 
-func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, a *Account) ([]openai.Model, error) {
-	token, err := s.tokens.GetAccessTokenReadOnly(ctx, a)
-	if err != nil {
-		return nil, err
+func (s *AccountTestService) codexRequest(ctx context.Context, a *Account, path, query string, body []byte) (*http.Response, *Account, error) {
+	rejected := ""
+	for {
+		current, err := s.tokens.GetCodexAccount(ctx, a, rejected)
+		if err != nil {
+			return nil, nil, err
+		}
+		var proxyURL string
+		if current.ProxyID != nil {
+			proxy, err := s.proxies.GetByID(ctx, *current.ProxyID)
+			if err != nil || proxy == nil || !proxy.IsActive() || proxy.IsExpired(time.Now()) {
+				return nil, nil, infraerrors.BadRequest("PROXY_UNAVAILABLE", "Account proxy unavailable")
+			}
+			proxyURL = proxy.URL()
+		}
+		method := http.MethodPost
+		var bodyReader io.Reader
+		if body == nil {
+			method = http.MethodGet
+		} else {
+			bodyReader = bytes.NewReader(body)
+		}
+		reqCtx := WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAI)
+		req, err := http.NewRequestWithContext(WithHTTPUpstreamRedirectsDisabled(reqCtx), method, codexHost+path, bodyReader)
+		if err != nil {
+			return nil, nil, err
+		}
+		if query != "" {
+			req.URL.RawQuery = query
+		}
+		applyCodexGatewayHeaders(req, current, uuid.NewString(), body != nil, path)
+		resp, err := s.upstream.Do(req, proxyURL, current.ID, current.Concurrency)
+		if err != nil {
+			return nil, nil, infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", "Could not reach OpenAI")
+		}
+		if resp.StatusCode == http.StatusUnauthorized && rejected == "" {
+			_ = resp.Body.Close()
+			rejected = current.codexGrant().GetCredential("access_token")
+			continue
+		}
+		if body == nil || resp.StatusCode/100 != 2 {
+			quotaFromHeaders(resp.Header).persistForAccount(s.accounts, s.quotaThrottle, current)
+		}
+		if resp.StatusCode/100 != 2 {
+			_ = resp.Body.Close()
+			return nil, nil, infraerrors.New(http.StatusBadGateway, "PROBE_REJECTED", fmt.Sprintf("OpenAI returned HTTP %d", resp.StatusCode))
+		}
+		return resp, current, nil
 	}
-	resp, err := s.request(ctx, a, token, "/models", nil)
+}
+
+func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, a *Account) ([]openai.Model, error) {
+	var resp *http.Response
+	var err error
+	if a != nil && a.IsCodexOnly() {
+		resp, _, err = s.codexRequest(ctx, a, codexModelsEndpoint, codexModelsQuery(""), nil)
+	} else {
+		var token string
+		token, err = s.tokens.GetAccessTokenReadOnly(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		resp, err = s.request(ctx, a, token, "/models", nil)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +198,44 @@ func (s *AccountTestService) Fingerprint(ctx context.Context, id int64, model, p
 	if err != nil {
 		return nil, err
 	}
+	if account.IsCodexOnly() {
+		return s.runCodexProbe(ctx, account, model, prompt)
+	}
 	token, err := s.tokens.GetAccessTokenReadOnly(ctx, account)
 	if err != nil {
 		return nil, err
 	}
 	return s.runProbe(ctx, account, token, model, prompt)
+}
+
+func (s *AccountTestService) runCodexProbe(ctx context.Context, a *Account, model, prompt string) (*FingerprintOutput, error) {
+	if strings.TrimSpace(prompt) == "" || len(prompt) > 8192 || strings.TrimSpace(model) == "" || len(model) > 256 || !a.IsModelSupported(model) {
+		return nil, infraerrors.BadRequest("INVALID_CHALLENGE", "A supported model and challenge are required")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"model": a.GetMappedModel(model), "instructions": "", "store": false, "stream": true, "prompt_cache_key": uuid.NewString(),
+		"input": []any{map[string]any{
+			"type": "message", "role": "user",
+			"content": []any{map[string]any{"type": "input_text", "text": prompt}},
+		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	resp, current, err := s.codexRequest(ctx, a, codexEndpoint, "", payload)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	quota := quotaFromHeaders(resp.Header)
+	result, err := readProbeResponse(resp.Body, start, &quota)
+	quota.persistForAccount(s.accounts, s.quotaThrottle, current)
+	if err != nil {
+		return nil, infraerrors.New(http.StatusBadGateway, "PROBE_FAILED", err.Error())
+	}
+	result.MappedModel = a.GetMappedModel(model)
+	return result, nil
 }
 
 func (s *AccountTestService) runProbe(ctx context.Context, a *Account, token, model, prompt string) (*FingerprintOutput, error) {
@@ -254,13 +345,22 @@ func (s *AccountTestService) RunTestBackground(ctx context.Context, id int64, mo
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.tokens.GetAccessTokenForScheduledTest(ctx, a)
-	if err == nil {
-		var output *FingerprintOutput
-		output, err = s.runProbe(ctx, a, token, model, "Reply with OK.")
+	var output *FingerprintOutput
+	if a.IsCodexOnly() {
+		output, err = s.runCodexProbe(ctx, a, model, "Reply with OK.")
 		if err == nil {
 			result.Status = "success"
 			result.ResponseText = output.Text
+		}
+	} else {
+		var token string
+		token, err = s.tokens.GetAccessTokenForScheduledTest(ctx, a)
+		if err == nil {
+			output, err = s.runProbe(ctx, a, token, model, "Reply with OK.")
+			if err == nil {
+				result.Status = "success"
+				result.ResponseText = output.Text
+			}
 		}
 	}
 	if err != nil {

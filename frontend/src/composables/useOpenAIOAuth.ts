@@ -140,7 +140,7 @@ export function useOpenAIOAuth(onSaved: (account: Account) => void, defaultCodex
     accountID = id
     try {
       const active = codex && id != null ? await siwcAPI.startCodex(id, signal) : await siwcAPI.start(
-        id == null ? { proxy_id: metadata.proxy_id, consent } : { account_id: id, consent },
+        id == null ? { proxy_id: metadata.proxy_id, consent, ...(codex ? { codex: true } : {}) } : { account_id: id, consent },
         signal
       )
       if (signal.aborted) return

@@ -290,6 +290,9 @@ func (api *OAuthRefreshAPI) reject(parent context.Context, attempted *Account, r
 // RefreshAccount is the manual entry point. Concurrent requests carrying the
 // same account snapshot share the first successful rotation.
 func (api *OAuthRefreshAPI) RefreshAccount(ctx context.Context, account *Account) (*Account, error) {
+	if account != nil && account.IsCodexOnly() {
+		return api.codexAccessWithOptions(ctx, account.ID, "", true)
+	}
 	return api.refresh(ctx, account, 0, true, "")
 }
 

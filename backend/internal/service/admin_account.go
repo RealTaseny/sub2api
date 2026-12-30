@@ -147,6 +147,11 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	switch state {
 	case "ready", "consent_required":
 		account.Extra["siwc_migration_state"] = "enrolled"
+	case "codex_only":
+		if account.GetCredential("codex_state") != "ready" {
+			return nil, ErrSIWCNotReady
+		}
+		account.Extra["siwc_migration_state"] = "codex_only"
 	case "", "reauth_required":
 		state = "reauth_required"
 		account.Credentials["siwc_state"] = state
@@ -156,7 +161,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	}
 	account.Status = StatusActive
 	account.Schedulable = account.Extra["admin_paused"] != true
-	if state != "ready" {
+	if state != "ready" && state != "codex_only" {
 		account.Schedulable = false
 		account.Status = StatusError
 		account.ErrorMessage = state
@@ -385,7 +390,7 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 	if err != nil {
 		return nil, err
 	}
-	if !current.IsOpenAIOAuth() || current.GetCredential("siwc_state") != "ready" || current.ErrorMessage == "chatgpt_client_rejected" {
+	if !current.CanScheduleOpenAI() || current.ErrorMessage == "chatgpt_client_rejected" {
 		return nil, ErrSIWCNotReady
 	}
 	if err := s.accountRepo.ClearError(ctx, id); err != nil {
@@ -458,7 +463,10 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return nil, ErrAccountNotFound
 	}
 	for _, a := range targets {
-		if !a.IsOpenAIOAuth() || ((input.Status == StatusActive || (input.Schedulable != nil && *input.Schedulable)) && a.GetCredential("siwc_state") != "ready") {
+		siwcState := a.GetCredential("siwc_state")
+		if !a.IsOpenAIOAuth() ||
+			(input.Schedulable != nil && *input.Schedulable && !a.CanScheduleOpenAI()) ||
+			(input.Status == StatusActive && siwcState != "ready" && siwcState != "codex_only") {
 			return nil, ErrSIWCNotReady
 		}
 	}

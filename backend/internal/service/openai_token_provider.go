@@ -136,6 +136,33 @@ func (p *OpenAITokenProvider) ForceRefreshAccessToken(ctx context.Context, accou
 	return p.accessToken(ctx, account, false, rejectedToken)
 }
 
+func (p *OpenAITokenProvider) GetCodexAccount(ctx context.Context, account *Account, rejectedToken string) (*Account, error) {
+	if account == nil || !account.IsCodexOnly() {
+		return nil, ErrSIWCNotReady
+	}
+	if p.refreshAPI != nil {
+		return p.refreshAPI.codexAccess(ctx, account.ID, rejectedToken)
+	}
+	if p.accountRepo == nil {
+		return nil, errCodexLogin
+	}
+	current, err := p.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !usableCodex(current, account.ID) {
+		return nil, errCodexLogin
+	}
+	grant := current.codexGrant()
+	if rejectedToken != "" && grant.GetCredential("access_token") == rejectedToken {
+		return nil, errCodexLogin
+	}
+	if !validSIWCTokens(grant) {
+		return nil, errCodexLogin
+	}
+	return current, nil
+}
+
 func (p *OpenAITokenProvider) accessToken(ctx context.Context, account *Account, readOnly bool, rejectedToken string) (string, error) {
 	if !siwcAccount(account) || account.Status != StatusActive || account.GetCredential("siwc_state") != openai.SIWCStateReady || account.ErrorMessage == "chatgpt_client_rejected" {
 		return "", ErrSIWCNotReady

@@ -16,7 +16,13 @@ func siwcReadyPredicate(s *entsql.Selector) {
 		entsql.EQ(s.C(dbaccount.FieldPlatform), service.PlatformOpenAI),
 		entsql.EQ(s.C(dbaccount.FieldType), service.AccountTypeOAuth),
 		entsql.IsNull(s.C(dbaccount.FieldParentAccountID)),
-		sqljson.ValueEQ(s.C(dbaccount.FieldCredentials), "ready", sqljson.Path("siwc_state")),
+		entsql.Or(
+			sqljson.ValueEQ(s.C(dbaccount.FieldCredentials), "ready", sqljson.Path("siwc_state")),
+			entsql.And(
+				sqljson.ValueEQ(s.C(dbaccount.FieldCredentials), "codex_only", sqljson.Path("siwc_state")),
+				sqljson.ValueEQ(s.C(dbaccount.FieldCredentials), "ready", sqljson.Path("codex_state")),
+			),
+		),
 		entsql.ExprP("COALESCE("+s.C(dbaccount.FieldExtra)+"->>'admin_paused','false') <> 'true'"),
 	))
 }
@@ -121,6 +127,7 @@ func (r *accountRepository) UpdateCodexBinding(ctx context.Context, a *service.A
         WITH changed AS (
             UPDATE accounts SET credentials=(credentials - ARRAY['codex_oauth','codex_state']) || $4::jsonb ||
                 jsonb_build_object('codex_version',$3::bigint+1),
+                schedulable=CASE WHEN credentials->>'siwc_state'='codex_only' AND COALESCE($4::jsonb->>'codex_state','')<>'ready' THEN FALSE ELSE schedulable END,
                 extra=CASE WHEN $5 THEN extra - 'codex_plan' ELSE extra END,updated_at=NOW()
             WHERE id=$1 AND deleted_at IS NULL AND platform='openai' AND type='oauth'
                 AND COALESCE((credentials->>'_token_version')::bigint,0)=$2

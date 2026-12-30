@@ -327,15 +327,15 @@
                   :title="row.error_message || undefined"
                 >
                   <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
-                  SIWC · {{ t('siwc.state.' + stateOf(row)) }}
+                  {{ stateOf(row) === 'codex_only' ? 'Codex' : 'SIWC' }} · {{ t('siwc.state.' + stateOf(row)) }}
                 </span>
-                <div v-if="stateOf(row) === 'ready' || row.credentials?.codex_state" class="flex items-center gap-2 text-xs">
+                <div v-if="stateOf(row) === 'ready' || stateOf(row) === 'codex_only' || row.credentials?.codex_state" class="flex items-center gap-2 text-xs">
                   <button
                     type="button"
                     class="whitespace-nowrap hover:underline"
                     :class="row.credentials?.codex_state === 'ready' ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary-600 dark:text-primary-400'"
                     :title="row.credentials?.codex_state ? t('siwc.reconnectCodex') : t('siwc.connectCodex')"
-                    :disabled="stateOf(row) !== 'ready' || codexLoading.has(row.id)"
+                    :disabled="(stateOf(row) !== 'ready' && stateOf(row) !== 'codex_only') || codexLoading.has(row.id)"
                     @click.stop="handleReAuth(row, true)"
                   >
                     {{ t(row.credentials?.codex_state === 'ready' ? 'siwc.codexReady' : row.credentials?.codex_state ? 'siwc.reconnectCodex' : 'siwc.connectCodex') }}
@@ -373,7 +373,7 @@
                   :model-value="row.schedulable"
                   :aria-label="t('admin.accounts.columns.schedulable') + ' ' + row.name"
                   :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')"
-                  :disabled="togglingSchedulable.has(row.id) || stateOf(row) !== 'ready'"
+                  :disabled="togglingSchedulable.has(row.id) || !canScheduleAccount(row)"
                   @update:model-value="handleToggleSchedulable(row)"
                 />
                 <span v-if="row.extra?.admin_paused" class="text-[11px] text-gray-500 dark:text-gray-400">{{
@@ -467,7 +467,7 @@
                 <button
                   type="button"
                   class="fingerprint-action inline-flex h-8 min-w-[96px] whitespace-nowrap md:max-xl:w-8 md:max-xl:min-w-8 md:max-xl:px-0 items-center justify-center gap-[5px] rounded-lg bg-primary-50 px-2 text-[13px] font-medium text-primary-700 transition-colors hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-[0.45] dark:bg-primary-900/40 dark:text-primary-300 dark:hover:bg-primary-900"
-                  :disabled="stateOf(row) !== 'ready'"
+                  :disabled="!canScheduleAccount(row)"
                   :aria-label="t('fingerprint.title')"
                   :title="t('fingerprint.title')"
                   @click="handleTest(row)"
@@ -757,9 +757,10 @@ const loadProxies = async (): Promise<void> => {
 watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()
 })
-const handleAccountsCreated = (): void => {
-  void reload()
+const handleAccountsCreated = async (account?: Account) => {
   void loadProxies()
+  await reload()
+  if (account?.credentials?.codex_state === 'ready') void refreshCodex(account.id)
 }
 
 const edAcc = ref<Account | null>(null)
@@ -1427,6 +1428,7 @@ function stateOf(account: Account) {
   const migration = account.extra?.siwc_migration_state
   if (migration === 'retired_legacy_type' || account.status === 'disabled') return 'retired'
   const state = account.credentials?.siwc_state
+  if (state === 'codex_only' || (!state && account.credentials?.codex_state === 'ready')) return 'codex_only'
   if (migration === 'legacy_codex_enrollment_required' && (!state || state === 'reauth_required'))
     return 'legacy'
   return state ?? 'reauth_required'
@@ -1434,6 +1436,7 @@ function stateOf(account: Account) {
 function stateClass(account: Account) {
   return {
     ready: 'badge-success',
+    codex_only: 'badge-info',
     verifying: 'badge-info',
     consent_required: 'badge-warning',
     reauth_required: 'badge-danger',
@@ -1441,10 +1444,14 @@ function stateClass(account: Account) {
     retired: 'badge-gray'
   }[stateOf(account)]
 }
+function canScheduleAccount(account: Account) {
+  const state = stateOf(account)
+  return state === 'ready' || (state === 'codex_only' && account.credentials?.codex_state === 'ready')
+}
 function showRuntimeStatus(account: Account) {
   const now = Date.now()
   return (
-    stateOf(account) === 'ready' &&
+    canScheduleAccount(account) &&
     (account.status !== 'active' ||
       [account.rate_limit_reset_at, account.overload_until, account.temp_unschedulable_until].some(
         (value) => value && Date.parse(value) > now

@@ -53,6 +53,7 @@ func (h *OpenAIOAuthHandler) GenerateAuthURL(c *gin.Context) {
 		ProxyID   *int64 `json:"proxy_id"`
 		AccountID int64  `json:"account_id"`
 		Consent   bool   `json:"consent"`
+		Codex     bool   `json:"codex"`
 	}
 	if c.Request.ContentLength != 0 && !bindSIWC(c, &input) {
 		return
@@ -61,7 +62,19 @@ func (h *OpenAIOAuthHandler) GenerateAuthURL(c *gin.Context) {
 		response.BadRequest(c, "Invalid account or proxy ID")
 		return
 	}
-	result, err := h.oauth.GenerateAuthURL(c.Request.Context(), input.ProxyID, input.AccountID, input.Consent)
+	if input.Codex && input.AccountID != 0 {
+		response.BadRequest(c, "Use codex/start to link Codex to an existing account")
+		return
+	}
+	var (
+		result *service.OpenAIAuthURLResult
+		err    error
+	)
+	if input.Codex {
+		result, err = h.oauth.GenerateCodexAuthURL(c.Request.Context(), input.ProxyID)
+	} else {
+		result, err = h.oauth.GenerateAuthURL(c.Request.Context(), input.ProxyID, input.AccountID, input.Consent)
+	}
 	if !response.ErrorFrom(c, err) {
 		c.Header("Cache-Control", "no-store")
 		response.Success(c, result)

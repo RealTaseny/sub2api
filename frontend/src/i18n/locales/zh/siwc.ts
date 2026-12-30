@@ -53,6 +53,7 @@ export default {
   revokeHint: '注销后，{name} 将停止接收请求。保留注册信息，方便下次使用同一账号重新授权。',
   forget: '同时清除注册信息，以便切换 ChatGPT 账号',
   signIn: '使用 ChatGPT 登录',
+  codexSignIn: '仅 Codex OAuth',
   invalidFile: '文件必须包含 client_id 和 refresh_token。',
   requestConsent: '重新请求 ChatGPT 授予直接访问 API 的权限',
   finish: '完成授权',
@@ -94,6 +95,7 @@ export default {
   },
   state: {
     ready: '可用',
+    codex_only: '仅 Codex',
     verifying: '验证中',
     consent_required: '需要同意',
     reauth_required: '重新授权',

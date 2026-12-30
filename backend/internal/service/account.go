@@ -132,8 +132,30 @@ func (a *Account) EffectiveLoadFactor() int {
 	return 1
 }
 
+func (a *Account) IsCodexOnly() bool {
+	return a != nil && a.IsOpenAIOAuth() && a.GetCredential("siwc_state") == "codex_only"
+}
+
+func (a *Account) HasCodexReady() bool {
+	return a != nil && a.IsOpenAIOAuth() && a.GetCredential("codex_state") == "ready"
+}
+
+func (a *Account) CanScheduleOpenAI() bool {
+	if a == nil || !a.IsOpenAIOAuth() {
+		return false
+	}
+	switch a.GetCredential("siwc_state") {
+	case "ready":
+		return true
+	case "codex_only":
+		return a.GetCredential("codex_state") == "ready"
+	default:
+		return false
+	}
+}
+
 func (a *Account) IsSchedulable() bool {
-	if !a.IsOpenAIOAuth() || a.GetCredential("siwc_state") != "ready" || !a.IsActive() || !a.Schedulable || a.Extra["admin_paused"] == true {
+	if !a.CanScheduleOpenAI() || !a.IsActive() || !a.Schedulable || a.Extra["admin_paused"] == true {
 		return false
 	}
 	now := time.Now()

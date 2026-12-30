@@ -298,8 +298,8 @@ func TestSIWCGatewayResponsesAndChat(t *testing.T) {
 }
 
 func TestSIWCGatewayModels(t *testing.T) {
-	const catalog = `{"models":[{"slug":"gpt-5.4","visibility":"list","supported_reasoning_levels":[{"effort":"high"}],"instructions":"private"},{"slug":"hidden","visibility":"hide"}]}`
-	h := testSIWCGateway(t, 1, catalog, catalog, catalog)
+	const catalog = `{"models":[{"slug":"gpt-5.4","visibility":"list","supported_reasoning_levels":[{"effort":"high","description":"Deep"}],"tool_mode":"code_mode_only","instructions":"private"},{"slug":"hidden","visibility":"hide"}]}`
+	h := testSIWCGateway(t, 1, catalog, catalog, catalog, catalog, catalog, catalog)
 	w := h.request(EndpointModels+"?limit=5", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, "limit=5", h.upstream.requests[0].URL.RawQuery)
@@ -312,6 +312,22 @@ func TestSIWCGatewayModels(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"id":"gpt-5.4"`)
 	w = h.request(EndpointModels+"/hidden", "")
 	require.Equal(t, http.StatusNotFound, w.Code)
+	w = h.request(EndpointModels+"?client_version=0.180.0", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "client_version=0.180.0", h.upstream.requests[3].URL.RawQuery)
+	require.Contains(t, w.Body.String(), `"models":[`)
+	require.Contains(t, w.Body.String(), `"slug":"gpt-5.4"`)
+	require.Contains(t, w.Body.String(), `"tool_mode":"code_mode_only"`)
+	require.Contains(t, w.Body.String(), `"effort":"high"`)
+	require.Contains(t, w.Body.String(), `"slug":"hidden"`)
+	w = h.request(EndpointModels+"?format=codex", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Empty(t, h.upstream.requests[4].URL.RawQuery)
+	require.Contains(t, w.Body.String(), `"models":[`)
+	w = h.request(EndpointModels+"/gpt-5.4?client_version=0.180.0", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Empty(t, h.upstream.requests[5].URL.RawQuery)
+	require.Contains(t, w.Body.String(), `"id":"gpt-5.4"`)
 	require.Empty(t, h.billing.cmds)
 }
 

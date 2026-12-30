@@ -760,6 +760,38 @@ func (q siwcQuotaObservation) persist(repo AccountRepository, throttle *accountW
 	}()
 }
 
+func (q siwcQuotaObservation) persistForAccount(repo AccountRepository, throttle *accountWriteThrottle, a *Account) {
+	if a == nil {
+		return
+	}
+	if !a.IsCodexOnly() {
+		q.persist(repo, throttle, a.ID)
+		return
+	}
+	key := quotaWriteKey{accountID: a.ID, fiveHour: q["codex_5h_used_percent"] != nil, sevenDay: q["codex_7d_used_percent"] != nil}
+	if len(q) == 0 || repo == nil || a.ID <= 0 || !throttle.Allow(key, time.Now()) {
+		return
+	}
+	codexRepo, ok := repo.(codexRepository)
+	if !ok {
+		return
+	}
+	merged := map[string]any{}
+	if existing, ok := a.Extra["codex_plan"].(map[string]any); ok {
+		maps.Copy(merged, existing)
+	}
+	maps.Copy(merged, q)
+	version := a.GetCredentialAsInt64("codex_version")
+	accountID := a.ID
+	go func() {
+		updateCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := codexRepo.SaveCodexPlan(updateCtx, accountID, version, merged); err != nil {
+			logger.L().Warn("Codex usage snapshot update failed", zap.Int64("account_id", accountID), zap.Error(err))
+		}
+	}()
+}
+
 func upstreamModelMismatch(sentModel, responseModel string) *bool {
 	responseModel = strings.TrimSpace(responseModel)
 	if responseModel == "" {

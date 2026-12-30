@@ -733,7 +733,7 @@ export interface UpdateGroupRequest {
 
 export type AccountPlatform = 'openai'
 export type AccountType = 'oauth'
-export type SIWCState = 'ready' | 'verifying' | 'consent_required' | 'reauth_required'
+export type SIWCState = 'ready' | 'verifying' | 'consent_required' | 'reauth_required' | 'codex_only'
 
 export interface FingerprintCheck {
   model: string

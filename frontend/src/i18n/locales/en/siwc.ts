@@ -55,6 +55,7 @@ export default {
     '{name} will stop receiving requests. The registration stays linked for reauthorization with the same identity.',
   forget: 'Also clear registration to sign in with a different ChatGPT account.',
   signIn: 'Sign in with ChatGPT',
+  codexSignIn: 'Codex OAuth only',
   invalidFile: 'The file must contain a client_id and a refresh_token.',
   requestConsent: 'Ask ChatGPT for direct API access again',
   finish: 'Complete authorization',
@@ -99,6 +100,7 @@ export default {
   },
   state: {
     ready: 'Ready',
+    codex_only: 'Codex Only',
     verifying: 'Verifying',
     consent_required: 'Consent Required',
     reauth_required: 'Re-auth Required',

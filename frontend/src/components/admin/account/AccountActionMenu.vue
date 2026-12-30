@@ -12,7 +12,7 @@
         <div class="p-1">
           <template v-if="account">
             <button
-              :disabled="retired || account.credentials?.siwc_state !== 'ready'"
+              :disabled="retired || !canSchedule"
               @click="choose('test')"
               class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] hover:bg-gray-100 dark:hover:bg-dark-700"
             >
@@ -145,6 +145,10 @@ const retired = computed(
     props.account?.extra?.siwc_migration_state === 'retired_legacy_type' ||
     props.account?.status === 'disabled'
 )
+const canSchedule = computed(() => {
+  const siwcState = props.account?.credentials?.siwc_state
+  return siwcState === 'ready' || (siwcState === 'codex_only' && props.account?.credentials?.codex_state === 'ready')
+})
 const isRateLimited = computed(() => {
   if (props.account?.rate_limit_reset_at && new Date(props.account.rate_limit_reset_at) > new Date()) {
     return true
@@ -167,8 +171,8 @@ const isTempUnschedulable = computed(
 const hasRecoverableState = computed(() => {
   if (
     retired.value ||
-    props.account?.credentials?.siwc_state !== 'ready' ||
-    props.account.error_message === 'chatgpt_client_rejected'
+    !canSchedule.value ||
+    props.account?.error_message === 'chatgpt_client_rejected'
   )
     return false
   return (

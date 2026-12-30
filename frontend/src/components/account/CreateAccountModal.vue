@@ -51,6 +51,7 @@
     <OAuthAuthorizationFlow
       v-if="show && metadata"
       :metadata="metadata"
+      :codex="method === 'codexSignIn'"
       :groups="groups"
       @saved="created"
       @chain-ready="keepOpenForChain = $event"
@@ -116,7 +117,7 @@ const emit = defineEmits<{ close: []; created: [account: Account]; backup: [] }>
 const { t } = useI18n()
 const app = useAppStore()
 const onboarding = useOnboardingStore()
-const methods = ['signIn', 'importFile'] as const
+const methods = ['signIn', 'codexSignIn', 'importFile'] as const
 type Method = (typeof methods)[number]
 const method = ref<Method>(props.initialMethod)
 const metadata = shallowRef<SIWCMetadata>()
@@ -168,7 +169,7 @@ function created(account: Account) {
 }
 async function begin(details: SIWCMetadata) {
   if (busy.value) return
-  if (method.value === 'signIn') {
+  if (method.value === 'signIn' || method.value === 'codexSignIn') {
     canSubmit.value = false
     metadata.value = details
     return

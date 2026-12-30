@@ -295,7 +295,7 @@ func canSwitchSIWCAccount(e *openai.SIWCError) bool {
 	case 403:
 		return e.Code == "subscription_sharing_user_not_eligible" || e.Code == "chatgpt_consent_required"
 	case 502:
-		return e.Code == "credential_refresh_failed" || e.Code == "proxy_unavailable" || e.Code == "chatgpt_client_rejected"
+		return e.Code == "credential_refresh_failed" || e.Code == "proxy_unavailable" || e.Code == "chatgpt_client_rejected" || e.Code == "codex_login_required"
 	}
 	return false
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -19,6 +20,86 @@ type OpenAIModelsResponse struct {
 
 func invalidSIWCModelCatalog() *openai.SIWCError {
 	return openai.NewSIWCError(http.StatusBadGateway, "invalid_upstream_response", "OpenAI returned an invalid model catalog.")
+}
+
+func isCodexModelCatalogQuery(rawQuery string) bool {
+	if strings.TrimSpace(rawQuery) == "" {
+		return false
+	}
+	values, _ := url.ParseQuery(rawQuery)
+	return strings.TrimSpace(values.Get("client_version")) != "" ||
+		strings.EqualFold(strings.TrimSpace(values.Get("format")), "codex")
+}
+
+func upstreamSIWCModelsQuery(rawQuery string) string {
+	if strings.TrimSpace(rawQuery) == "" {
+		return rawQuery
+	}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil || !values.Has("format") {
+		return rawQuery
+	}
+	values.Del("format")
+	return values.Encode()
+}
+
+func siwcCodexModelCatalog(raw []byte) ([]map[string]any, *openai.SIWCError) {
+	catalog, err := openai.DecodeSIWCObject(raw)
+	if err != nil {
+		return nil, invalidSIWCModelCatalog()
+	}
+	if entries, ok := catalog["models"].([]any); ok {
+		result := make([]map[string]any, 0, len(entries))
+		for _, v := range entries {
+			model, ok := v.(map[string]any)
+			if !ok {
+				return nil, invalidSIWCModelCatalog()
+			}
+			slug, _ := model["slug"].(string)
+			if slug == "" {
+				return nil, invalidSIWCModelCatalog()
+			}
+			result = append(result, maps.Clone(model))
+		}
+		return result, nil
+	}
+	entries, ok := catalog["data"].([]any)
+	if !ok || catalog["object"] != "list" {
+		return nil, invalidSIWCModelCatalog()
+	}
+	normalized, failure := normalizeSIWCModelEntries(entries, false)
+	if failure != nil {
+		return nil, failure
+	}
+	result := make([]map[string]any, 0, len(normalized))
+	for i, entry := range normalized {
+		slug, _ := entry["id"].(string)
+		displayName, _ := entry["display_name"].(string)
+		if displayName == "" {
+			displayName = slug
+		}
+		codexEntry := map[string]any{
+			"slug":             slug,
+			"display_name":     displayName,
+			"visibility":       "list",
+			"supported_in_api": true,
+			"priority":         i + 1,
+		}
+		for _, key := range []string{"description", "context_window", "max_context_window", "input_modalities", "default_reasoning_level", "supports_parallel_tool_calls", "support_verbosity", "supports_search_tool"} {
+			if entry[key] != nil {
+				codexEntry[key] = entry[key]
+			}
+		}
+		if levels, ok := entry["supported_reasoning_levels"].([]string); ok && len(levels) > 0 {
+			presets := make([]map[string]any, 0, len(levels))
+			for _, effort := range levels {
+				presets = append(presets, map[string]any{"effort": effort, "description": ""})
+			}
+			codexEntry["supported_reasoning_levels"] = presets
+		}
+		result = append(result, codexEntry)
+	}
+	return result, nil
 }
 
 func siwcModelCatalog(raw []byte) ([]map[string]any, *openai.SIWCError) {
@@ -88,12 +169,19 @@ func (s *OpenAIGatewayService) FetchOpenAIModelsList(ctx context.Context, accoun
 }
 
 func (s *OpenAIGatewayService) SIWCModels(ctx context.Context, account *Account, group *Group, headers http.Header, query, requested string) (*OpenAIModelsResponse, *openai.SIWCError) {
-	resp, failure := s.sendSIWC(ctx, account, headers, query, nil, "")
+	codexCatalog := requested == "" && isCodexModelCatalogQuery(query)
+	var resp *http.Response
+	var failure *openai.SIWCError
+	if account != nil && account.IsCodexOnly() {
+		resp, failure = s.sendCodexModels(ctx, account, query)
+	} else {
+		resp, failure = s.sendSIWC(ctx, account, headers, upstreamSIWCModelsQuery(query), nil, "")
+	}
 	result := &OpenAIModelsResponse{}
 	if resp != nil {
 		result.Headers = s.siwcResponseHeaders(resp.Header)
 		s.observeSIWCLimit(ctx, account, resp.Header, "", failure)
-		quotaFromHeaders(resp.Header).persist(s.accountRepo, s.getSIWCSnapshotThrottle(), account.ID)
+		quotaFromHeaders(resp.Header).persistForAccount(s.accountRepo, s.getSIWCSnapshotThrottle(), account)
 	}
 	if failure != nil {
 		return result, failure
@@ -105,6 +193,17 @@ func (s *OpenAIGatewayService) SIWCModels(ctx context.Context, account *Account,
 	}
 	if err != nil {
 		return result, siwcTransportFailure(err)
+	}
+	if codexCatalog {
+		entries, failure := siwcCodexModelCatalog(raw)
+		if failure != nil {
+			return result, failure
+		}
+		if group != nil {
+			entries = s.projectSIWCModelsByKey(ctx, account, group, entries, "slug")
+		}
+		result.Body, _ = json.Marshal(map[string]any{"models": entries})
+		return result, nil
 	}
 	entries, failure := siwcModelCatalog(raw)
 	if failure != nil {
@@ -133,10 +232,14 @@ func siwcMissingModelError() *openai.SIWCError {
 }
 
 func (s *OpenAIGatewayService) projectSIWCModels(ctx context.Context, a *Account, group *Group, entries []map[string]any) []map[string]any {
+	return s.projectSIWCModelsByKey(ctx, a, group, entries, "id")
+}
+
+func (s *OpenAIGatewayService) projectSIWCModelsByKey(ctx context.Context, a *Account, group *Group, entries []map[string]any, keyField string) []map[string]any {
 	byID := make(map[string]map[string]any, len(entries))
 	public := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		id, _ := entry["id"].(string)
+		id, _ := entry[keyField].(string)
 		byID[id] = entry
 		public = append(public, id)
 	}
@@ -162,7 +265,7 @@ func (s *OpenAIGatewayService) projectSIWCModels(ctx context.Context, a *Account
 		}
 		if entry := byID[a.GetMappedModel(mapped)]; entry != nil {
 			projected := maps.Clone(entry)
-			projected["id"] = name
+			projected[keyField] = name
 			selected = append(selected, projected)
 			seen[name] = true
 		}

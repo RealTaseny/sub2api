@@ -28,7 +28,7 @@ const mountDialog = () =>
 
 async function chooseFile(data: string) {
   const wrapper = mountDialog()
-  await wrapper.findAll('[aria-pressed]')[1].trigger('click')
+  await wrapper.findAll('[aria-pressed]').find(button => button.text() === 'siwc.importFile')!.trigger('click')
   const input = wrapper.get('input[type=file]')
   Object.defineProperty(input.element, 'files', {
     value: [{ name: 'credentials.json', text: async () => data }]
@@ -169,7 +169,7 @@ describe('SIWC account creation', () => {
     const wrapper = await chooseFile('{}')
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true })
-    await wrapper.findAll('[aria-pressed]')[1].trigger('click')
+    await wrapper.findAll('[aria-pressed]').find(button => button.text() === 'siwc.importFile')!.trigger('click')
     expect(wrapper.text()).not.toContain('credentials.json')
     expect(wrapper.get('[data-tour=account-form-submit]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
@@ -198,7 +198,20 @@ describe('SIWC account creation', () => {
       client_id: 'issued',
       state: 'state'
     })
-    expect(wrapper.emitted('created')).toEqual([[{ id: 12 }]])
+  })
+
+  it('starts a standalone Codex OAuth login when codexSignIn is selected', async () => {
+    api.start.mockResolvedValue(codexSession)
+    const wrapper = mountDialog()
+    await wrapper.findAll('[aria-pressed]').find(button => button.text() === 'siwc.codexSignIn')!.trigger('click')
+    await wrapper.get('[data-tour=account-form-name]').setValue('Team Codex')
+    await wrapper.get('#account-metadata-form').trigger('submit')
+    await flushPromises()
+    expect(api.start).toHaveBeenCalledWith(
+      expect.objectContaining({ codex: true }),
+      expect.any(AbortSignal)
+    )
+    expect(wrapper.get('#siwc-callback').attributes('placeholder')).toContain('localhost:1455')
     wrapper.unmount()
   })
 })

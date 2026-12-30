@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -19,10 +20,92 @@ import (
 )
 
 const (
-	codexEndpoint = "/backend-api/codex/responses"
-	codexHost     = "https://chatgpt.com"
-	imagePrompt   = "Use the user's image prompt verbatim. Do not rewrite or translate it."
+	codexEndpoint       = "/backend-api/codex/responses"
+	codexModelsEndpoint = "/backend-api/codex/models"
+	codexHost           = "https://chatgpt.com"
+	codexCLIVersion     = "0.177.3"
+	codexCLIOriginator  = "codex_cli_rs"
+	codexCLIUserAgent   = codexCLIOriginator + "/" + codexCLIVersion + " (Ubuntu 22.4.0; x86_64) xterm-256color"
+	imagePrompt         = "Use the user's image prompt verbatim. Do not rewrite or translate it."
 )
+
+func prepareCodexResponsesBody(body map[string]any) {
+	if body == nil {
+		return
+	}
+	body["store"] = false
+	body["stream"] = true
+	if body["instructions"] == nil {
+		body["instructions"] = ""
+	}
+	for _, key := range []string{
+		"max_completion_tokens", "temperature", "top_p",
+		"frequency_penalty", "presence_penalty",
+		"chat_template_kwargs", "user", "metadata",
+		"prompt_cache_retention", "safety_identifier",
+		"stream_options", "truncation", "stop_sequences", "max_tool_calls",
+	} {
+		delete(body, key)
+	}
+	if v, ok := body["max_output_tokens"]; ok && v == nil {
+		delete(body, "max_output_tokens")
+	}
+	if input, ok := body["input"].([]any); ok {
+		var cloned []any
+		for i, raw := range input {
+			item, ok := raw.(map[string]any)
+			if !ok || item["role"] != "system" {
+				continue
+			}
+			if cloned == nil {
+				cloned = append([]any(nil), input...)
+			}
+			itemCopy := maps.Clone(item)
+			itemCopy["role"] = "developer"
+			cloned[i] = itemCopy
+		}
+		if cloned != nil {
+			body["input"] = cloned
+		}
+	}
+}
+
+func codexModelsQuery(rawQuery string) string {
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		values = url.Values{}
+	}
+	values.Del("format")
+	if strings.TrimSpace(values.Get("client_version")) == "" {
+		values.Set("client_version", codexCLIVersion)
+	}
+	return values.Encode()
+}
+
+func applyCodexGatewayHeaders(req *http.Request, a *Account, sessionID string, stream bool, endpoint string) {
+	req.Host = "chatgpt.com"
+	authorizeCodex(req, a)
+	if endpoint == codexEndpoint || endpoint == codexModelsEndpoint {
+		req.Header.Set("Originator", codexCLIOriginator)
+		req.Header.Set("Version", codexCLIVersion)
+		req.Header.Set("User-Agent", codexCLIUserAgent)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	if req.Method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	if endpoint == codexEndpoint {
+		req.Header.Set("OpenAI-Beta", "responses=experimental")
+	}
+	if sessionID != "" {
+		req.Header.Set("Session-Id", sessionID)
+	}
+}
 
 func hasImageTool(body map[string]any) bool {
 	if body["tool_choice"] == "none" {
@@ -212,6 +295,18 @@ func codexImageBody(body map[string]any, imagesAPI bool) error {
 }
 
 func (s *OpenAIGatewayService) sendCodexRequest(ctx context.Context, selected *Account, payload []byte, endpoint string, stream bool) (*http.Response, *openai.SIWCError) {
+	return s.sendCodexHTTP(ctx, selected, http.MethodPost, endpoint, "", payload, "", stream)
+}
+
+func (s *OpenAIGatewayService) sendCodexResponses(ctx context.Context, selected *Account, payload []byte, sessionID string) (*http.Response, *openai.SIWCError) {
+	return s.sendCodexHTTP(ctx, selected, http.MethodPost, codexEndpoint, "", payload, sessionID, true)
+}
+
+func (s *OpenAIGatewayService) sendCodexModels(ctx context.Context, selected *Account, rawQuery string) (*http.Response, *openai.SIWCError) {
+	return s.sendCodexHTTP(ctx, selected, http.MethodGet, codexModelsEndpoint, codexModelsQuery(rawQuery), nil, "", false)
+}
+
+func (s *OpenAIGatewayService) sendCodexHTTP(ctx context.Context, selected *Account, method, endpoint, query string, payload []byte, sessionID string, stream bool) (*http.Response, *openai.SIWCError) {
 	rejected := ""
 	if s.codexRefresh == nil {
 		return nil, openai.NewSIWCError(503, "codex_unavailable", "Codex credentials are unavailable.")
@@ -219,27 +314,28 @@ func (s *OpenAIGatewayService) sendCodexRequest(ctx context.Context, selected *A
 	for {
 		a, err := s.codexRefresh.codexAccess(ctx, selected.ID, rejected)
 		if err != nil || !s.siwcEligible(a) || !sameProxyID(a.ProxyID, selected.ProxyID) {
-			return nil, openai.NewSIWCError(503, "codex_login_required", "A linked Codex account is required for image generation.")
+			return nil, openai.NewSIWCError(503, "codex_login_required", "A linked Codex account is required.")
 		}
 		proxy, err := s.codexRefresh.proxyURL(ctx, a.ProxyID)
 		if err != nil {
 			return nil, openai.NewSIWCError(502, "proxy_unavailable", "The selected proxy is unavailable.")
 		}
 		upstream := WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAI))
-		req, err := http.NewRequestWithContext(httputil.DetachUpstreamContext(upstream), http.MethodPost, codexHost+endpoint, bytes.NewReader(payload))
+		if payload != nil {
+			upstream = httputil.DetachUpstreamContext(upstream)
+		}
+		var bodyReader io.Reader
+		if payload != nil {
+			bodyReader = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(upstream, method, codexHost+endpoint, bodyReader)
 		if err != nil {
 			return nil, siwcTransportFailure(err)
 		}
-		authorizeCodex(req, a)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "text/event-stream")
-		req.Header.Set("Accept-Encoding", "identity")
-		if !stream {
-			req.Header.Set("Accept", "application/json")
+		if query != "" {
+			req.URL.RawQuery = query
 		}
-		if endpoint == codexEndpoint {
-			req.Header.Set("OpenAI-Beta", "responses=experimental")
-		}
+		applyCodexGatewayHeaders(req, a, sessionID, stream, endpoint)
 		resp, err := s.httpUpstream.Do(req, proxy, a.ID, a.Concurrency)
 		if err != nil {
 			if resp != nil && resp.Body != nil {

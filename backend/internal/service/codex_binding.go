@@ -46,12 +46,42 @@ func (a *Account) QuotaSnapshot() map[string]any {
 	return plan
 }
 
+// GenerateCodexAuthURL starts a standalone Codex OAuth login session for
+// creating an account without Sign in with ChatGPT (e.g. team workspaces that
+// disallow SIWC).
+func (s *OpenAIOAuthService) GenerateCodexAuthURL(ctx context.Context, proxyID *int64) (*OpenAIAuthURLResult, error) {
+	proxy, err := s.refresh.proxyURL(ctx, proxyID)
+	if err != nil {
+		return nil, err
+	}
+	session := &openai.OAuthSession{
+		Codex: true, State: "codex." + openai.GenerateState(), Nonce: openai.GenerateState(), CodeVerifier: openai.GenerateCodeVerifier(),
+		ClientID: openai.CodexClientID, ProxyID: proxyID, ProxyURL: proxy, CreatedAt: time.Now(), RedirectURI: "http://localhost:1455/auth/callback",
+	}
+	q := url.Values{"client_id": {session.ClientID}, "response_type": {"code"}, "scope": {"openid profile email offline_access"},
+		"state": {session.State}, "nonce": {session.Nonce}, "redirect_uri": {session.RedirectURI},
+		"code_challenge": {openai.GenerateCodeChallenge(session.CodeVerifier)}, "code_challenge_method": {"S256"},
+		"id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}}
+	session.AdminUserID = openai.SessionAdmin(ctx)
+	session.AuthURL = openai.SIWCIssuer + "/oauth/authorize?" + q.Encode()
+	sid, err := s.sessionStore.Create(ctx, session)
+	if err != nil {
+		return nil, siwcSessionError(err)
+	}
+	return &OpenAIAuthURLResult{AuthURL: session.AuthURL, RemoteBrowserEnabled: s.remoteBrowserEnabled, SessionID: sid, RedirectURI: session.RedirectURI,
+		LocalCallbackEnabled: s.config.LocalCallbackEnable && s.config.LocalCallbackPort == 1455}, nil
+}
+
+func codexBindable(a *Account) bool {
+	return siwcReady(a) || (siwcAccount(a) && a.Status == StatusActive && a.GetCredential("siwc_state") == "codex_only")
+}
+
 func (s *OpenAIOAuthService) StartCodex(ctx context.Context, id int64) (*OpenAIAuthURLResult, error) {
 	a, err := s.refresh.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if !siwcReady(a) || a.ID != id {
+	if !codexBindable(a) || a.ID != id {
 		return nil, errSIWCChanged
 	}
 	proxy, err := s.refresh.proxyURL(ctx, a.ProxyID)
@@ -79,7 +109,7 @@ func (s *OpenAIOAuthService) StartCodex(ctx context.Context, id int64) (*OpenAIA
 }
 
 func validateCodexBinding(session *openai.OAuthSession, a *Account) error {
-	if !session.Codex || !siwcReady(a) || session.ExpectedCodexVersion != a.GetCredentialAsInt64("codex_version") {
+	if !session.Codex || !codexBindable(a) || session.ExpectedCodexVersion != a.GetCredentialAsInt64("codex_version") {
 		return errSIWCChanged
 	}
 	return validateSIWCReauthBinding(session, a)
@@ -88,6 +118,37 @@ func validateCodexBinding(session *openai.OAuthSession, a *Account) error {
 func (s *OpenAIOAuthService) exchangeCodex(ctx context.Context, session *openai.OAuthSession, input OpenAIExchangeCodeInput) (map[string]any, error) {
 	if session.ClientID != openai.CodexClientID || input.ClientID != "" && input.ClientID != session.ClientID {
 		return nil, errSIWCSession
+	}
+	if session.AccountID == 0 {
+		proxy, err := s.refresh.proxyURL(ctx, session.ProxyID)
+		if err != nil || proxy != session.ProxyURL {
+			return nil, errSIWCChanged
+		}
+		tok, err := s.refresh.client.ExchangeCode(ctx, session, input.Code, session.ClientID)
+		if err != nil || tok == nil {
+			return nil, errCodexUnavailable
+		}
+		c, err := s.refresh.client.VerifyIDToken(ctx, tok.IDToken, session.ClientID, session.Nonce, proxy)
+		if err != nil || c == nil || c.Subject == "" || c.Auth.AccountID == "" {
+			return nil, errCodexIdentity
+		}
+		grant, err := codexCredentials(tok, c.Subject, c.Auth.AccountID, "")
+		if err != nil {
+			return nil, err
+		}
+		creds := map[string]any{
+			"client_id":      openai.CodexClientID,
+			"subject":        c.Subject,
+			"email":          c.Email,
+			"email_verified": c.EmailVerified,
+			"name":           c.Name,
+			"siwc_workspace": c.Auth.AccountID,
+			"siwc_state":     "codex_only",
+			"codex_state":    "ready",
+			"codex_oauth":    grant,
+			"codex_version":  int64(1),
+		}
+		return creds, nil
 	}
 	a, err := s.refresh.accountRepo.GetByID(ctx, session.AccountID)
 	if err != nil {
@@ -192,6 +253,10 @@ func (s *OpenAIOAuthService) DisconnectCodex(ctx context.Context, id int64) (*Ac
 }
 
 func (api *OAuthRefreshAPI) codexAccess(ctx context.Context, id int64, rejected string) (*Account, error) {
+	return api.codexAccessWithOptions(ctx, id, rejected, false)
+}
+
+func (api *OAuthRefreshAPI) codexAccessWithOptions(ctx context.Context, id int64, rejected string, force bool) (*Account, error) {
 	a, err := api.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -199,7 +264,7 @@ func (api *OAuthRefreshAPI) codexAccess(ctx context.Context, id int64, rejected 
 	if !usableCodex(a, id) {
 		return nil, errCodexLogin
 	}
-	if grant := a.codexGrant(); grant.GetCredential("access_token") != rejected && !siwcRefreshDue(grant, siwcRefreshSkew) {
+	if grant := a.codexGrant(); !force && grant.GetCredential("access_token") != rejected && !siwcRefreshDue(grant, siwcRefreshSkew) {
 		return a, nil
 	}
 	return api.withAccountLock(ctx, id, "", func(ctx context.Context, a *Account) (*Account, error) {
@@ -207,7 +272,7 @@ func (api *OAuthRefreshAPI) codexAccess(ctx context.Context, id int64, rejected 
 			return nil, errCodexLogin
 		}
 		grant := a.codexGrant()
-		if grant.GetCredential("access_token") != rejected && !siwcRefreshDue(grant, siwcRefreshSkew) {
+		if !force && grant.GetCredential("access_token") != rejected && !siwcRefreshDue(grant, siwcRefreshSkew) {
 			return a, nil
 		}
 		proxy, err := api.proxyURL(ctx, a.ProxyID)
@@ -252,7 +317,7 @@ func (api *OAuthRefreshAPI) codexAccess(ctx context.Context, id int64, rejected 
 }
 
 func usableCodex(a *Account, id int64) bool {
-	if !siwcReady(a) || a.ID != id || a.GetCredential("codex_state") != "ready" {
+	if a == nil || a.ID != id || a.GetCredential("codex_state") != "ready" || !codexBindable(a) {
 		return false
 	}
 	g := a.codexGrant()

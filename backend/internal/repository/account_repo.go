@@ -461,7 +461,9 @@ func (r *accountRepository) updateLockedAccount(
 		builder.SetCredentials(creds)
 	}
 	if settings.SetStatus {
-		if account.Status == service.StatusActive && (current.Credentials["siwc_state"] != "ready" || derefString(current.ErrorMessage) == "chatgpt_client_rejected" || current.Status == service.StatusDisabled) {
+		siwcState, _ := current.Credentials["siwc_state"].(string)
+		canActivate := siwcState == "ready" || siwcState == "codex_only"
+		if account.Status == service.StatusActive && (!canActivate || derefString(current.ErrorMessage) == "chatgpt_client_rejected" || current.Status == service.StatusDisabled) {
 			return nil, service.ErrSIWCNotReady
 		}
 		builder.SetStatus(account.Status)
@@ -1132,7 +1134,8 @@ func (r *accountRepository) ClearError(ctx context.Context, id int64) error {
       UPDATE accounts SET status='active',error_message='',updated_at=NOW(),
         schedulable=COALESCE(extra->>'admin_paused','false')<>'true'
       WHERE id=$1 AND deleted_at IS NULL AND status='error' AND platform='openai'
-        AND type='oauth' AND parent_account_id IS NULL AND credentials->>'siwc_state'='ready'
+        AND type='oauth' AND parent_account_id IS NULL
+        AND (credentials->>'siwc_state'='ready' OR (credentials->>'siwc_state'='codex_only' AND credentials->>'codex_state'='ready'))
         AND error_message IS DISTINCT FROM 'chatgpt_client_rejected'
       RETURNING id
     ) INSERT INTO scheduler_outbox(event_type,account_id) SELECT $2,id FROM changed`, id, service.SchedulerOutboxEventAccountChanged)
@@ -2101,8 +2104,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	whereClause := " WHERE id = ANY($" + itoa(idx) + ") AND deleted_at IS NULL"
 	args = append(args, pq.Array(ids))
 	whereClause += " AND platform='openai' AND type='oauth' AND parent_account_id IS NULL AND (extra->>'siwc_migration_state') IS DISTINCT FROM 'retired_legacy_type'"
-	if (updates.Status != nil && *updates.Status == service.StatusActive) || (updates.Schedulable != nil && *updates.Schedulable) {
-		whereClause += " AND credentials->>'siwc_state'='ready' AND status<>'disabled' AND error_message IS DISTINCT FROM 'chatgpt_client_rejected'"
+	if updates.Schedulable != nil && *updates.Schedulable {
+		whereClause += " AND (credentials->>'siwc_state'='ready' OR (credentials->>'siwc_state'='codex_only' AND credentials->>'codex_state'='ready')) AND status<>'disabled' AND error_message IS DISTINCT FROM 'chatgpt_client_rejected'"
+	} else if updates.Status != nil && *updates.Status == service.StatusActive {
+		whereClause += " AND credentials->>'siwc_state' IN ('ready','codex_only') AND status<>'disabled' AND error_message IS DISTINCT FROM 'chatgpt_client_rejected'"
 	}
 	query := "UPDATE accounts SET " + joinClauses(setClauses, ", ") + whereClause
 

@@ -294,6 +294,36 @@ func TestSIWCModelsExposeOnlyLiveAllowedAliases(t *testing.T) {
 	require.Equal(t, 502, failure.Status)
 }
 
+func TestSIWCCodexModelCatalogPreservesMetadataAndAppliesAllowlist(t *testing.T) {
+	raw := []byte(`{"models":[{"slug":"gpt-6.3-astra","visibility":"list","context_window":272000,"max_context_window":872000,"tool_mode":"code_mode_only","supported_reasoning_levels":[{"effort":"medium","description":"Balanced"}],"base_instructions":"keep"},{"slug":"codex-auto-review","visibility":"hide"}]}`)
+	entries, failure := siwcCodexModelCatalog(raw)
+	require.Nil(t, failure)
+	require.Len(t, entries, 2)
+	require.Equal(t, "code_mode_only", entries[0]["tool_mode"])
+	require.Equal(t, "keep", entries[0]["base_instructions"])
+	require.Equal(t, "hide", entries[1]["visibility"])
+
+	svc := &OpenAIGatewayService{}
+	a := readyGatewayAccount(1)
+	a.Credentials["model_mapping"] = map[string]any{"astra-alias": "gpt-6.3-astra"}
+	g := &Group{ID: 1, Platform: PlatformOpenAI, Status: StatusActive, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"astra-alias"}}}
+	projected := svc.projectSIWCModelsByKey(t.Context(), a, g, entries, "slug")
+	require.Len(t, projected, 1)
+	require.Equal(t, "astra-alias", projected[0]["slug"])
+	require.Equal(t, "code_mode_only", projected[0]["tool_mode"])
+
+	fallback, failure := siwcCodexModelCatalog([]byte(`{"object":"list","data":[{"id":"gpt-5.4","supported_reasoning_levels":["high"]}]}`))
+	require.Nil(t, failure)
+	require.Len(t, fallback, 1)
+	require.Equal(t, "gpt-5.4", fallback[0]["slug"])
+	require.Equal(t, "list", fallback[0]["visibility"])
+	require.Equal(t, []map[string]any{{"effort": "high", "description": ""}}, fallback[0]["supported_reasoning_levels"])
+
+	_, failure = siwcCodexModelCatalog([]byte(`{"models":[{"visibility":"list"}]}`))
+	require.NotNil(t, failure)
+	require.Equal(t, 502, failure.Status)
+}
+
 func TestSIWCFramesHandleSplitCRLFAndMultilineData(t *testing.T) {
 	wire := "\xef\xbb\xbfevent: response.completed\r\ndata: {\"type\":\"response.completed\",\rdata: \"response\":{\"usage\":{\"input_tokens\":12}}}\r\n\r\n"
 	ch := make(chan siwcFrame, 4)

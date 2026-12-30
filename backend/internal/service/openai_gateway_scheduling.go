@@ -145,7 +145,7 @@ func (s *OpenAIGatewayService) ClearAccountSchedulingBlock(accountID int64) {
 }
 
 func (s *OpenAIGatewayService) siwcEligible(a *Account) bool {
-	if a == nil || !a.IsSchedulable() || a.Platform != PlatformOpenAI || a.Type != AccountTypeOAuth || a.GetCredential("siwc_state") != openai.SIWCStateReady {
+	if a == nil || !a.IsSchedulable() || !a.CanScheduleOpenAI() {
 		return false
 	}
 	for {
@@ -242,11 +242,18 @@ func (s *OpenAIGatewayService) SelectSIWCAccount(ctx context.Context, groupID in
 		}
 		return 0
 	}
-	// Prefer the configured model route and then a usable sticky account. Slot acquisition is
+	// Prefer the configured model route, then full SIWC accounts before
+	// codex_only fallbacks, and then a usable sticky account. Slot acquisition is
 	// authoritative; if busy, try other accounts before waiting.
 	slices.SortStableFunc(candidates, func(a, b *Account) int {
 		if in != nil && in.preferred[a.ID] != in.preferred[b.ID] {
 			if in.preferred[a.ID] {
+				return -1
+			}
+			return 1
+		}
+		if (in == nil || !in.CodexImage) && a.IsCodexOnly() != b.IsCodexOnly() {
+			if !a.IsCodexOnly() {
 				return -1
 			}
 			return 1

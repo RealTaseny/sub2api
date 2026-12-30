@@ -54,7 +54,7 @@ export const siwcAPI = {
     const { data } = await apiClient.post<Account>(base + '/accounts/' + id + '/codex/quota')
     return data
   },
-  async start(params: { proxy_id?: number; account_id?: number; consent?: boolean }, signal: AbortSignal) {
+  async start(params: { proxy_id?: number; account_id?: number; consent?: boolean; codex?: boolean }, signal: AbortSignal) {
     const { data } = await apiClient.post<SIWCSession>(base + '/generate-auth-url', params, { signal })
     return data
   },
