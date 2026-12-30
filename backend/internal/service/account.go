@@ -171,8 +171,96 @@ func (a *Account) IsSchedulable() bool {
 	if a.TempUnschedulableUntil != nil && now.Before(*a.TempUnschedulableUntil) {
 		return false
 	}
+	if a.ExhaustedQuotaResetAt(now) != nil {
+		return false
+	}
 
 	return true
+}
+
+func parseSnapshotFloat(m map[string]any, key string) (float64, bool) {
+	if len(m) == 0 {
+		return 0, false
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func parseSnapshotTime(m map[string]any, key string) (time.Time, bool) {
+	if len(m) == 0 {
+		return time.Time{}, false
+	}
+	s, ok := m[key].(string)
+	if !ok || strings.TrimSpace(s) == "" {
+		return time.Time{}, false
+	}
+	trimmed := strings.TrimSpace(s)
+	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+// exhaustedQuotaResetAtFromMap returns the latest future reset time among
+// exhausted (used_percent >= 100) 5h/7d quota windows in a snapshot map.
+func exhaustedQuotaResetAtFromMap(snap map[string]any, now time.Time) *time.Time {
+	if len(snap) == 0 {
+		return nil
+	}
+	var latest time.Time
+	updatedAt, hasUpdatedAt := parseSnapshotTime(snap, "codex_usage_updated_at")
+	for _, win := range []string{"5h", "7d"} {
+		used, ok := parseSnapshotFloat(snap, "codex_"+win+"_used_percent")
+		if !ok || used < 100 {
+			continue
+		}
+		resetAt, hasReset := parseSnapshotTime(snap, "codex_"+win+"_reset_at")
+		if !hasReset && hasUpdatedAt {
+			if sec, ok := parseSnapshotFloat(snap, "codex_"+win+"_reset_after_seconds"); ok && sec > 0 {
+				resetAt = updatedAt.Add(time.Duration(sec) * time.Second)
+				hasReset = true
+			}
+		}
+		if hasReset && resetAt.After(now) && resetAt.After(latest) {
+			latest = resetAt
+		}
+	}
+	if !latest.After(now) {
+		return nil
+	}
+	return &latest
+}
+
+// ExhaustedQuotaResetAt returns the latest future reset time if any observed
+// 5h/7d quota window is currently exhausted (>= 100%).
+func (a *Account) ExhaustedQuotaResetAt(now time.Time) *time.Time {
+	if a == nil {
+		return nil
+	}
+	return exhaustedQuotaResetAtFromMap(a.QuotaSnapshot(), now)
 }
 
 func (a *Account) IsRateLimited() bool {

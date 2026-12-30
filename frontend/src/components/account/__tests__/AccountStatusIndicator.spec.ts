@@ -23,6 +23,14 @@ describe('runtime account status', () => {
     [{ schedulable: false }, 'admin.accounts.status.paused'],
     [{ rate_limit_reset_at: '2099-01-01T00:00:00Z' }, 'admin.accounts.status.rateLimited'],
     [{ rate_limit_reset_at: '2000-01-01T00:00:00Z' }, 'admin.accounts.status.active'],
+    [
+      { extra: { codex_5h_used_percent: 100, codex_5h_reset_at: '2099-01-01T00:00:00Z' } },
+      'admin.accounts.status.rateLimited'
+    ],
+    [
+      { extra: { codex_5h_used_percent: 100, codex_5h_reset_at: '2000-01-01T00:00:00Z' } },
+      'admin.accounts.status.active'
+    ],
     [{ overload_until: '2099-01-01T00:00:00Z' }, 'admin.accounts.status.overloaded']
   ] as const)('renders %s', (data, expected) => {
     expect(render(data).text()).toContain(expected)

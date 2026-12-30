@@ -1631,6 +1631,7 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 func filterSchedulerExtra(extra map[string]any) map[string]any {
 	return schedulerProjection(extra, "admin_paused", "openai_long_context_billing_enabled", "model_rate_limits", "session_window_utilization",
 		"window_cost_limit", "window_cost_sticky_reserve", "base_rpm", "rpm_strategy", "rpm_sticky_buffer", "max_sessions", "session_idle_timeout_minutes",
+		"codex_plan", "codex_usage_updated_at",
 		"codex_5h_used_percent", "codex_5h_reset_at", "codex_7d_used_percent", "codex_7d_reset_at")
 }
 

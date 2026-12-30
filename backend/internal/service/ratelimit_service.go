@@ -7,8 +7,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+type CodexPlanRefresher interface {
+	RefreshCodexPlan(ctx context.Context, id int64) (*Account, error)
+}
 
 type AccountRuntimeBlocker interface {
 	BlockAccountScheduling(account *Account, until time.Time, reason string)
@@ -307,13 +312,79 @@ type RateLimitService struct {
 	tempUnschedCache      TempUnschedCache
 	tokenCacheInvalidator TokenCacheInvalidator
 	runtimeBlocker        AccountRuntimeBlocker
+	codexPlanRefresher    CodexPlanRefresher
+	codexProbeMu          sync.Mutex
+	codexProbeLast        map[int64]time.Time
 }
 
 func NewRateLimitService(accounts AccountRepository, temp TempUnschedCache, invalidator TokenCacheInvalidator) *RateLimitService {
 	return &RateLimitService{accountRepo: accounts, tempUnschedCache: temp, tokenCacheInvalidator: invalidator}
 }
 
-// Record observed limits without manufacturing a cooldown for unknown errors.
+func (s *RateLimitService) SetCodexPlanRefresher(refresher CodexPlanRefresher) {
+	s.codexPlanRefresher = refresher
+}
+
+// Record observed 429 limits, falling back to a short cooldown when upstream omits a reset time.
+const (
+	defaultRateLimit429Cooldown    = 60 * time.Second
+	codex429ProbeMinInterval       = 30 * time.Second
+	codex429ProbeTimeout           = 15 * time.Second
+)
+
+func (s *RateLimitService) persistRateLimitUntil(ctx context.Context, account *Account, until time.Time, reason string) bool {
+	if s == nil || s.accountRepo == nil || account == nil || account.ID <= 0 || !until.After(time.Now()) {
+		return false
+	}
+	var err error
+	if repo, ok := s.accountRepo.(interface {
+		SetRateLimitedIfLater(context.Context, int64, time.Time) error
+	}); ok {
+		err = repo.SetRateLimitedIfLater(ctx, account.ID, until)
+	} else {
+		err = s.accountRepo.SetRateLimited(ctx, account.ID, until)
+	}
+	if err != nil {
+		slog.Warn("record OpenAI rate limit", "account_id", account.ID, "reason", reason, "error", err)
+		return false
+	}
+	s.notifyAccountSchedulingBlocked(account, until, reason)
+	return true
+}
+
+// MarkQuotaExhausted records an observed exhausted 5h/7d quota window as an
+// account-level rate limit until the window resets and notifies the scheduler.
+func (s *RateLimitService) MarkQuotaExhausted(ctx context.Context, account *Account, resetAt time.Time) bool {
+	return s.persistRateLimitUntil(ctx, account, resetAt, "codex_quota_exhausted")
+}
+
+func (s *RateLimitService) triggerAsyncCodexPlanProbe(account *Account) {
+	if s == nil || s.codexPlanRefresher == nil || account == nil || account.ID <= 0 || account.GetCredential("codex_state") != "ready" {
+		return
+	}
+	now := time.Now()
+	s.codexProbeMu.Lock()
+	if s.codexProbeLast == nil {
+		s.codexProbeLast = make(map[int64]time.Time)
+	}
+	if last, ok := s.codexProbeLast[account.ID]; ok && now.Sub(last) < codex429ProbeMinInterval {
+		s.codexProbeMu.Unlock()
+		return
+	}
+	s.codexProbeLast[account.ID] = now
+	s.codexProbeMu.Unlock()
+
+	accountID := account.ID
+	refresher := s.codexPlanRefresher
+	go func() {
+		probeCtx, cancel := context.WithTimeout(context.Background(), codex429ProbeTimeout)
+		defer cancel()
+		if _, err := refresher.RefreshCodexPlan(probeCtx, accountID); err != nil {
+			slog.Warn("codex_plan_probe_on_429_failed", "account_id", accountID, "error", err)
+		}
+	}()
+}
+
 func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, body []byte, requestedModel ...string) bool {
 	if statusCode != http.StatusTooManyRequests || !account.IsOpenAIOAuth() {
 		return false
@@ -336,21 +407,24 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 			until = now.Add(d)
 		}
 	}
+	reason := "openai_rate_limited"
+	needsAsyncProbe := false
 	if !until.After(now) {
+		if exhaustedUntil := account.ExhaustedQuotaResetAt(now); exhaustedUntil != nil && exhaustedUntil.After(now) {
+			until = *exhaustedUntil
+			reason = "codex_quota_exhausted"
+		} else {
+			until = now.Add(defaultRateLimit429Cooldown)
+			reason = "openai_rate_limited_fallback"
+			needsAsyncProbe = true
+			slog.Warn("rate_limit_429_fallback_used", "account_id", account.ID, "cooldown", defaultRateLimit429Cooldown.String())
+		}
+	}
+	if !s.persistRateLimitUntil(ctx, account, until, reason) {
 		return false
 	}
-	var err error
-	if repo, ok := s.accountRepo.(interface {
-		SetRateLimitedIfLater(context.Context, int64, time.Time) error
-	}); ok {
-		err = repo.SetRateLimitedIfLater(ctx, account.ID, until)
-	} else {
-		err = s.accountRepo.SetRateLimited(ctx, account.ID, until)
+	if needsAsyncProbe {
+		s.triggerAsyncCodexPlanProbe(account)
 	}
-	if err != nil {
-		slog.Warn("record OpenAI rate limit", "account_id", account.ID, "error", err)
-		return false
-	}
-	s.notifyAccountSchedulingBlocked(account, until, "openai_rate_limited")
 	return true
 }

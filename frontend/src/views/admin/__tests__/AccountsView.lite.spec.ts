@@ -4,12 +4,14 @@ import { defineComponent } from 'vue'
 
 import AccountsView from '../AccountsView.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
-const { refresh, revoke, showWarning } = vi.hoisted(() => ({
+const { refresh, revoke, codexQuota, showWarning, showSuccess } = vi.hoisted(() => ({
   refresh: vi.fn(),
+  codexQuota: vi.fn(),
+  showSuccess: vi.fn(),
   revoke: vi.fn(),
   showWarning: vi.fn()
 }))
-vi.mock('@/api/admin/siwc', () => ({ siwcAPI: { refresh, revoke } }))
+vi.mock('@/api/admin/siwc', () => ({ siwcAPI: { refresh, revoke, codexQuota } }))
 
 const {
   listAccounts,
@@ -50,7 +52,7 @@ vi.mock('@/api/admin', () => ({
 }))
 
 vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({ showError, showWarning, showSuccess: vi.fn(), showInfo: vi.fn() })
+  useAppStore: () => ({ showError, showWarning, showSuccess, showInfo: vi.fn() })
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -179,6 +181,8 @@ describe('admin AccountsView lite account list', () => {
     showError.mockReset()
     exportData.mockReset()
     refresh.mockReset()
+    codexQuota.mockReset()
+    showSuccess.mockReset()
     revoke.mockReset()
     showWarning.mockReset()
   })
@@ -465,6 +469,185 @@ describe('admin AccountsView lite account list', () => {
     expect(wrapper.findAll('[title="siwc.localUsageHint"]')).toHaveLength(1)
     expect(wrapper.text()).toContain('siwc.localRequests')
     wrapper.unmount()
+  })
+
+  describe('live Codex quotas', () => {
+    const linked = (id: number, used = 20, date = '2026-01-01T00:00:00Z') => ({
+      ...listRow, id, name: 'linked-' + id, credentials: { siwc_state: 'ready', codex_state: 'ready' },
+      updated_at: date,
+      extra: { codex_usage_updated_at: date, codex_5h_used_percent: used, codex_7d_used_percent: used }
+    })
+    const page = (items: unknown[], total = items.length, pages = 1) => ({
+      items, total, page: 1, page_size: 20, pages
+    })
+    const manual = async (wrapper: ReturnType<typeof mountView>) => {
+      await wrapper.get('[aria-label="common.refresh"]').trigger('click')
+      await flushPromises()
+    }
+    const auto = () => {
+      vi.useFakeTimers()
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+      localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    }
+
+    it('refreshes all linked rows on demand and still loads local usage for unlinked accounts', async () => {
+      listAccounts.mockResolvedValue(page([
+        linked(1), linked(2), listRow,
+        { ...listRow, id: 99, credentials: { codex_state: 'reauth_required' } }
+      ]))
+      codexQuota.mockImplementation(async id => ({ ...linked(id, id * 10), name: 'stale name' }))
+      const wrapper = mountView()
+      await flushPromises()
+      expect(codexQuota).not.toHaveBeenCalled()
+      await manual(wrapper)
+      expect(codexQuota.mock.calls).toEqual([[1], [2]])
+      expect(listAccounts).toHaveBeenCalledTimes(2)
+      expect(getBatchTodayStats).toHaveBeenLastCalledWith([1, 2, 42, 99], true)
+      expect(wrapper.findAll('meter').map(meter => meter.attributes('value'))).toEqual(['90', '90', '80', '80'])
+      expect(wrapper.text()).toContain('linked-1')
+      expect(showSuccess).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('queries upstream on each 304 and does not spam notifications for background failures', async () => {
+      auto()
+      listAccounts.mockResolvedValue(page([linked(1), linked(2)]))
+      codexQuota.mockImplementation(async id => {
+        if (id === 1) throw new Error('upstream unavailable')
+        return linked(id, 65)
+      })
+      const wrapper = mountView()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(12000)
+      expect(listWithEtag.mock.calls[1][3].etag).toBe('compact-etag')
+      expect(codexQuota.mock.calls).toEqual([[1], [2], [1], [2]])
+      expect(wrapper.findAll('meter').map(meter => meter.attributes('value'))).toEqual(['80', '80', '35', '35'])
+      expect(showError).not.toHaveBeenCalled()
+      expect(showWarning).not.toHaveBeenCalled()
+      expect(showSuccess).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it.each(['manual', 'automatic'])('includes hidden pages without applying list filters on %s refresh', async mode => {
+      if (mode === 'automatic') auto()
+      localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
+      listAccounts.mockImplementation(async (number, size, filters) => {
+        if (size === 20) return page([linked(1)], 21, 2)
+        if (filters.status) throw new Error('expected unfiltered request')
+        return number === 1 ? page([linked(1), linked(2)], 4, 2) : page([linked(2), linked(3), listRow], 4, 2)
+      })
+      codexQuota.mockImplementation(async id => linked(id, 12))
+      const wrapper = mountView()
+      await flushPromises()
+      if (mode === 'automatic') await vi.advanceTimersByTimeAsync(6000)
+      else await manual(wrapper)
+      expect(listAccounts).toHaveBeenLastCalledWith(
+        2, 1000, expect.objectContaining({ lite: '1', sort_by: 'id' }), expect.anything()
+      )
+      expect(codexQuota.mock.calls).toEqual([[1], [2], [3]])
+      expect(wrapper.findAll('meter').map(meter => meter.attributes('value'))).toEqual(['88', '88'])
+      expect(wrapper.text()).not.toContain('linked-2')
+      wrapper.unmount()
+    })
+
+    it('limits the batch to three requests and reports partial failure once without losing snapshots', async () => {
+      listAccounts.mockResolvedValue(page([linked(1), linked(2), linked(3), linked(4), linked(5)]))
+      const pending = new Map<number, (value: unknown) => void>()
+      codexQuota.mockImplementation((id: number) => new Promise((resolve, reject) => {
+        pending.set(id, value => value ? resolve(value) : reject(new Error('offline')))
+      }))
+      const wrapper = mountView()
+      await flushPromises()
+      await manual(wrapper)
+      expect(codexQuota.mock.calls).toEqual([[1], [2], [3]])
+      expect(wrapper.get('[aria-label="common.refresh"]').attributes('disabled')).toBeDefined()
+      pending.get(1)!(null)
+      pending.get(2)!(linked(2, 40))
+      await flushPromises()
+      expect(codexQuota).toHaveBeenCalledTimes(5)
+      pending.get(3)!(null)
+      pending.get(4)!(linked(4, 55))
+      pending.get(5)!(linked(5, 30))
+      await flushPromises()
+      expect(showWarning).toHaveBeenCalledOnce()
+      expect(showWarning).toHaveBeenCalledWith('siwc.quotaPartial')
+      expect(showError).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-account-name="linked-1"] meter').attributes('value')).toBe('80')
+      expect(wrapper.get('[data-account-name="linked-4"] meter').attributes('value')).toBe('45')
+      wrapper.unmount()
+    })
+
+    it('does not duplicate a row request completed while an automatic ETag check was pending', async () => {
+      auto()
+      listAccounts.mockResolvedValue(page([linked(1), linked(2)]))
+      let finish!: (value: unknown) => void
+      listWithEtag.mockImplementationOnce(() => new Promise(done => { finish = done }))
+      codexQuota.mockImplementation(async id => linked(id, 75, '2026-01-02T00:00:00Z'))
+      const wrapper = mountView()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(6000)
+      await wrapper.get('[aria-label="siwc.codexQuota"]').trigger('click')
+      await flushPromises()
+      finish({ notModified: false, data: page([linked(1), linked(2)]) })
+      await flushPromises()
+      expect(codexQuota.mock.calls).toEqual([[1], [2]])
+      expect(wrapper.get('[data-account-name="linked-1"] meter').attributes('value')).toBe('25')
+      wrapper.unmount()
+    })
+
+    it('shares row work and rejects a late quota response after a newer list snapshot', async () => {
+      listAccounts.mockResolvedValueOnce(page([linked(1)]))
+        .mockResolvedValue(page([linked(1, 80, '2026-01-03T00:00:00Z'), linked(2)]))
+      let resolve!: (value: unknown) => void
+      codexQuota.mockImplementationOnce(() => new Promise(done => { resolve = done })).mockResolvedValue(linked(2, 60))
+      const wrapper = mountView()
+      await flushPromises()
+      await wrapper.get('[aria-label="siwc.codexQuota"]').trigger('click')
+      await manual(wrapper)
+      expect(codexQuota.mock.calls).toEqual([[1], [2]])
+      resolve(linked(1, 5, '2026-01-02T00:00:00Z'))
+      await flushPromises()
+      expect(wrapper.get('[data-account-name="linked-1"] meter').attributes('value')).toBe('20')
+      expect(wrapper.get('[data-account-name="linked-2"] meter').attributes('value')).toBe('40')
+      wrapper.unmount()
+    })
+
+    it.each([true, false])('keeps a fresh quota over a pending stale list (had snapshot: %s)', async hadSnapshot => {
+      const initial = hadSnapshot ? linked(1) : { ...linked(1), extra: {} }
+      listAccounts.mockResolvedValueOnce(page([initial]))
+      let finishList!: (value: unknown) => void
+      let finishRow!: (value: unknown) => void
+      listAccounts.mockImplementationOnce(() => new Promise(done => { finishList = done }))
+      codexQuota.mockImplementationOnce(() => new Promise(done => { finishRow = done }))
+      const wrapper = mountView()
+      await flushPromises()
+      await wrapper.get('[aria-label="siwc.codexQuota"]').trigger('click')
+      await manual(wrapper)
+      finishRow(linked(1, 75, '2026-01-02T00:00:00Z'))
+      await flushPromises()
+      finishList(page([initial]))
+      await flushPromises()
+      expect(codexQuota).toHaveBeenCalledOnce()
+      expect(wrapper.get('meter').attributes('value')).toBe('25')
+      expect(showSuccess).toHaveBeenCalledWith('siwc.quotaRefreshed')
+      wrapper.unmount()
+    })
+
+    it('does not query quotas on sorting, paging or filter changes', async () => {
+      vi.useFakeTimers()
+      listAccounts.mockResolvedValue(page([linked(1)], 30, 2))
+      const wrapper = mountView()
+      await flushPromises()
+      wrapper.getComponent(DataTableStub).vm.$emit('sort', 'name', 'desc')
+      await flushPromises()
+      wrapper.getComponent({ name: 'Pagination' }).vm.$emit('update:page', 2)
+      await flushPromises()
+      wrapper.getComponent({ name: 'AccountTableFilters' }).vm.$emit('change')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(listAccounts).toHaveBeenCalledTimes(4)
+      expect(codexQuota).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
   })
 
   it('updates remaining quota even when only the usage snapshot changes', async () => {

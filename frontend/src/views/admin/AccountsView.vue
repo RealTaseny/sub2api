@@ -26,10 +26,10 @@
               type="button"
               class="btn btn-secondary"
               :aria-label="t('common.refresh')"
-              :disabled="loading"
-              @click="load()"
+              :disabled="loading || refreshingQuotas"
+              @click="manualRefresh"
             >
-              <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
+              <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading || refreshingQuotas }" />
               {{ t('common.refresh') }}
             </button>
             <!-- Auto Refresh Dropdown -->
@@ -305,6 +305,13 @@
                     :style="{ width: Math.min(100, Math.max(0, row.extra.fingerprint_last_check.score)) + '%' }"
                   ></div>
                 </div>
+                <span
+                  v-if="row.extra.fingerprint_last_check.checked_at"
+                  class="truncate text-[11px] font-normal leading-tight text-gray-400 dark:text-dark-400"
+                  :title="formatDateTime(row.extra.fingerprint_last_check.checked_at)"
+                >
+                  {{ formatDateTimeToMinute(row.extra.fingerprint_last_check.checked_at) }}
+                </span>
               </div>
               <span v-else class="text-[13px] text-gray-500 dark:text-gray-400">{{
                 t('siwc.notChecked')
@@ -379,6 +386,15 @@
                 <span v-if="row.extra?.admin_paused" class="text-[11px] text-gray-500 dark:text-gray-400">{{
                   t('siwc.state.paused')
                 }}</span>
+                <span
+                  v-else-if="row.schedulable && rowRateLimitResetAt(row)"
+                  class="whitespace-nowrap text-[11px] text-amber-600 dark:text-amber-400"
+                  :title="t('admin.accounts.status.rateLimitedUntil', { time: formatDateTime(rowRateLimitResetAt(row)) })"
+                >
+                  {{ t('admin.accounts.status.rateLimited') }}<template v-if="formatCountdown(rowRateLimitResetAt(row))">
+                    · {{ formatCountdown(rowRateLimitResetAt(row)) }}
+                  </template>
+                </span>
               </div>
             </template>
             <template #cell-today_stats="{ row }">
@@ -647,6 +663,7 @@ import { siwcAPI } from '@/api/admin/siwc'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
+import { useCodexQuotaRefresh } from '@/composables/useCodexQuotaRefresh'
 import { useTableLoader } from '@/composables/useTableLoader'
 import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -685,7 +702,8 @@ import Toggle from '@/components/common/Toggle.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
 import type { AccountBulkEditTarget } from '@/api/admin/accounts'
 import { fetchAllAccountIds } from '@/utils/accountSelection'
-import { formatDateTime, formatRelativeTime } from '@/utils/format'
+import { getEffectiveRateLimitResetAt } from '@/utils/accountRateLimit'
+import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import { extractApiErrorCode, extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
@@ -800,7 +818,6 @@ const accountToolsDropdownStyle = computed(() => ({
 const hiddenColumns = reactive<Set<string>>(new Set())
 const DEFAULT_HIDDEN_COLUMNS = [
   'id',
-  'status',
   'today_stats',
   'proxy',
   'notes',
@@ -811,6 +828,8 @@ const DEFAULT_HIDDEN_COLUMNS = [
   'expires_at'
 ]
 const HIDDEN_COLUMNS_KEY = 'siwc-account-hidden-columns'
+const HIDDEN_COLUMNS_VERSION_KEY = 'siwc-account-hidden-columns-version'
+const HIDDEN_COLUMNS_CURRENT_VERSION = 'show-status-v1'
 
 // Account filter settings
 const ACCOUNT_FILTER_STORAGE_KEY = 'account-filter-values'
@@ -965,15 +984,22 @@ const autoRefreshIntervalLabel = (sec: number) => {
 const loadSavedColumns = () => {
   try {
     const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
+    const savedVersion = localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY)
     if (saved) {
       const parsed = JSON.parse(saved) as string[]
       parsed.forEach((key) => {
         hiddenColumns.add(key)
       })
+      if (savedVersion !== HIDDEN_COLUMNS_CURRENT_VERSION) {
+        hiddenColumns.delete('status')
+        localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
+        localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+      }
     } else {
       DEFAULT_HIDDEN_COLUMNS.forEach((key) => {
         hiddenColumns.add(key)
       })
+      localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
     }
   } catch (e) {
     console.error('Failed to load saved columns:', e)
@@ -1081,7 +1107,10 @@ const {
     sort_order: AccountSortOrder
   }
 >({
-  fetchFn: adminAPI.accounts.list,
+  fetchFn: async (...args) => {
+    const result = await adminAPI.accounts.list(...args)
+    return { ...result, items: preserveNewerQuotas(result.items ?? []) }
+  },
   initialParams: {
     ...loadInitialAccountFilterValues(),
     group: '',
@@ -1091,6 +1120,15 @@ const {
     sort_order: sortState.sort_order
   }
 })
+
+const {
+  loading: codexLoading,
+  running: refreshingQuotas,
+  beginRefresh: beginQuotaRefresh,
+  refreshOne: refreshCodexQuota,
+  refreshAll: refreshAllQuotas,
+  preserveNewerQuotas
+} = useCodexQuotaRefresh(accounts)
 
 const {
   selectedSet,
@@ -1164,6 +1202,25 @@ const load = async (options: AccountLoadOptions = {}) => {
   pendingTodayStatsRefresh.value = false
   await baseLoad()
   if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+}
+
+const allAccountsVisible = () =>
+  !loading.value && !params.status && !params.group && !params.search && pagination.page === 1 &&
+  pagination.pages <= 1 && pagination.total === accounts.value.length
+
+async function manualRefresh() {
+  if (loading.value || refreshingQuotas.value) return
+  beginQuotaRefresh()
+  try {
+    await load({ refreshTodayStats: false })
+    const [incomplete] = await Promise.all([
+      refreshAllQuotas(allAccountsVisible()),
+      refreshTodayStatsBatch()
+    ])
+    if (incomplete) appStore.showWarning(t('siwc.quotaPartial'))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  }
 }
 
 const reload = async () => {
@@ -1319,7 +1376,8 @@ const mergeAccountsIncrementally = (nextRows: Account[]) => {
 }
 
 const refreshAccountsIncrementally = async () => {
-  if (autoRefreshFetching.value) return
+  if (autoRefreshFetching.value || refreshingQuotas.value) return
+  beginQuotaRefresh()
   autoRefreshFetching.value = true
   const request = new AbortController()
   autoRefreshRequest = request
@@ -1337,11 +1395,15 @@ const refreshAccountsIncrementally = async () => {
     if (!result.notModified && result.data) {
       pagination.total = result.data.total || 0
       pagination.pages = result.data.pages || 0
-      mergeAccountsIncrementally(result.data.items || [])
+      mergeAccountsIncrementally(preserveNewerQuotas(result.data.items || []))
       hasPendingListSync.value = false
     }
 
-    await refreshTodayStatsBatch()
+    // A 304 covers stored account data only, never the provider’s live quota.
+    await Promise.all([
+      refreshAllQuotas(allAccountsVisible()),
+      refreshTodayStatsBatch()
+    ])
   } catch (error) {
     if (!request.signal.aborted) console.error('Auto refresh failed:', error)
   } finally {
@@ -1398,7 +1460,7 @@ const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
   async () => {
     if (!autoRefreshEnabled.value) return
     if (document.hidden) return
-    if (loading.value || autoRefreshFetching.value) return
+    if (loading.value || autoRefreshFetching.value || refreshingQuotas.value) return
     if (isAnyModalOpen.value) return
     if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
     if (inAutoRefreshSilentWindow()) {
@@ -1444,16 +1506,20 @@ function stateClass(account: Account) {
     retired: 'badge-gray'
   }[stateOf(account)]
 }
+function rowRateLimitResetAt(account: Account) {
+  return getEffectiveRateLimitResetAt(account, quotaNow.value)
+}
 function canScheduleAccount(account: Account) {
   const state = stateOf(account)
   return state === 'ready' || (state === 'codex_only' && account.credentials?.codex_state === 'ready')
 }
 function showRuntimeStatus(account: Account) {
-  const now = Date.now()
+  const now = quotaNow.value
   return (
     canScheduleAccount(account) &&
     (account.status !== 'active' ||
-      [account.rate_limit_reset_at, account.overload_until, account.temp_unschedulable_until].some(
+      Boolean(rowRateLimitResetAt(account)) ||
+      [account.overload_until, account.temp_unschedulable_until].some(
         (value) => value && Date.parse(value) > now
       ))
   )
@@ -1989,19 +2055,15 @@ const closeSchedulePanel = () => {
 const reauthCodex = ref(false)
 const unlinkTarget = ref<Account | null>(null)
 const unlinkBusy = ref(false)
-const codexLoading = reactive(new Set<number>())
 
 async function refreshCodex(id: number) {
   if (codexLoading.has(id)) return
-  codexLoading.add(id)
   try {
-    handleAccountUpdated(await siwcAPI.codexQuota(id))
+    await refreshCodexQuota(id)
     appStore.showSuccess(t('siwc.quotaRefreshed'))
   } catch (err) {
     appStore.showError(extractI18nErrorMessage(err, t, 'siwc.errors', t('siwc.codexFailed')))
     if (extractApiErrorCode(err) === 'CODEX_LOGIN_REQUIRED') await load()
-  } finally {
-    codexLoading.delete(id)
   }
 }
 
@@ -2023,7 +2085,9 @@ async function unlinkCodex() {
 
 function afterAuthorization(account: Account) {
   handleAccountUpdated(account)
-  if (reauthCodex.value) void refreshCodex(account.id)
+  if (reauthCodex.value || (account.credentials?.codex_state === 'ready' && !account.extra?.codex_usage_updated_at)) {
+    void refreshCodex(account.id)
+  }
 }
 
 const handleReAuth = (a: Account, codex = false) => {

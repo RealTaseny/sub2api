@@ -121,6 +121,19 @@ func (s *OpenAIOAuthService) RefreshCodexPlan(ctx context.Context, id int64) (*A
 		if !applied {
 			return nil, errSIWCChanged
 		}
-		return s.refresh.accountRepo.GetByID(ctx, id)
+		updated, err := s.refresh.accountRepo.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if s.rateLimit != nil {
+			if resetAt := exhaustedQuotaResetAtFromMap(plan, time.Now()); resetAt != nil {
+				if s.rateLimit.MarkQuotaExhausted(ctx, updated, *resetAt) {
+					if reloaded, reloadErr := s.refresh.accountRepo.GetByID(ctx, id); reloadErr == nil && reloaded != nil {
+						updated = reloaded
+					}
+				}
+			}
+		}
+		return updated, nil
 	}
 }

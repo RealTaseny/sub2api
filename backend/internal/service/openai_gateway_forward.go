@@ -268,6 +268,13 @@ func (s *OpenAIGatewayService) ForwardSIWC(c *gin.Context, a *Account, in *SIWCI
 		s.observeSIWCLimit(ctx, a, resp.Header, upstream, failure)
 		if !in.CodexImage {
 			result.quota.persistForAccount(s.accountRepo, s.getSIWCSnapshotThrottle(), a)
+			if s.rateLimitService != nil {
+				if resetAt := exhaustedQuotaResetAtFromMap(result.quota, time.Now()); resetAt != nil {
+					stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+					s.rateLimitService.MarkQuotaExhausted(stateCtx, a, *resetAt)
+					cancel()
+				}
+			}
 		}
 	}
 	return result, failure

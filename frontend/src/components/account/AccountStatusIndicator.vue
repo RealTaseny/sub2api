@@ -74,7 +74,7 @@
         class="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 w-56 -translate-x-1/2 whitespace-normal rounded bg-gray-900 px-3 py-2 text-center text-xs leading-relaxed text-white opacity-0 transition-opacity group-hover:opacity-100 dark:bg-gray-700"
       >
         {{
-          t('admin.accounts.status.rateLimitedUntil', { time: formatDateTime(account.rate_limit_reset_at) })
+          t('admin.accounts.status.rateLimitedUntil', { time: formatDateTime(effectiveRateLimitResetAt) })
         }}
         <div
           class="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-gray-900 dark:border-t-gray-700"
@@ -119,9 +119,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useTimestamp } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Account } from '@/types'
+import { getEffectiveRateLimitResetAt } from '@/utils/accountRateLimit'
 import {
   formatCountdown,
   formatDateTime,
@@ -131,6 +133,7 @@ import {
 } from '@/utils/format'
 
 const { t } = useI18n()
+const now = useTimestamp({ interval: 15000 })
 
 const props = defineProps<{
   account: Account
@@ -140,29 +143,30 @@ const emit = defineEmits<{
   (e: 'show-temp-unsched', account: Account): void
 }>()
 
-// Computed: is rate limited (429)
-const isRateLimited = computed(() => {
-  if (!props.account.rate_limit_reset_at) return false
-  return new Date(props.account.rate_limit_reset_at) > new Date()
-})
+const effectiveRateLimitResetAt = computed(() =>
+  getEffectiveRateLimitResetAt(props.account, now.value)
+)
+
+// Computed: is rate limited (429 or exhausted quota window)
+const isRateLimited = computed(() => Boolean(effectiveRateLimitResetAt.value))
 
 const activeModelStatuses = computed(() => {
-  const now = Date.now()
+  const currentMs = now.value
   return Object.entries(props.account.extra?.model_rate_limits ?? {})
-    .filter(([, value]) => new Date(value.rate_limit_reset_at).getTime() > now)
+    .filter(([, value]) => new Date(value.rate_limit_reset_at).getTime() > currentMs)
     .map(([model, value]) => ({ model, reset_at: value.rate_limit_reset_at }))
 })
 
 // Computed: is overloaded (529)
 const isOverloaded = computed(() => {
   if (!props.account.overload_until) return false
-  return new Date(props.account.overload_until) > new Date()
+  return new Date(props.account.overload_until).getTime() > now.value
 })
 
 // Computed: is temp unschedulable
 const isTempUnschedulable = computed(() => {
   if (!props.account.temp_unschedulable_until) return false
-  return new Date(props.account.temp_unschedulable_until) > new Date()
+  return new Date(props.account.temp_unschedulable_until).getTime() > now.value
 })
 
 // Computed: has error status
@@ -172,7 +176,7 @@ const hasError = computed(() => {
 
 // Computed: countdown text for rate limit (429)
 const rateLimitCountdown = computed(() => {
-  return formatCountdown(props.account.rate_limit_reset_at)
+  return formatCountdown(effectiveRateLimitResetAt.value)
 })
 
 const rateLimitResumeText = computed(() => {

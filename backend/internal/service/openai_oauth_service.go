@@ -33,8 +33,13 @@ type OpenAIOAuthService struct {
 	sessionStore         *openai.SessionStore
 	refresh              *OAuthRefreshAPI
 	settings             *SettingService
+	rateLimit            *RateLimitService
 	config               config.OpenAISIWCConfig
 	remoteBrowserEnabled bool
+}
+
+func (s *OpenAIOAuthService) SetRateLimitService(rl *RateLimitService) {
+	s.rateLimit = rl
 }
 
 func ProvideOpenAIOAuthService(refresh *OAuthRefreshAPI, settings *SettingService, cfg *config.Config, store *openai.SessionStore) *OpenAIOAuthService {

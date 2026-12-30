@@ -43,6 +43,10 @@ type AccountHandler struct {
 }
 
 func NewAccountHandler(admin service.AdminService, oauth *service.OpenAIOAuthService, refresh *service.OAuthRefreshAPI, rateLimits *service.RateLimitService, usage *service.AccountUsageService, tests *service.AccountTestService, concurrency *service.ConcurrencyService, invalidator service.TokenCacheInvalidator, assets *service.FingerprintAssetService, cfg *config.Config) *AccountHandler {
+	if oauth != nil && rateLimits != nil {
+		oauth.SetRateLimitService(rateLimits)
+		rateLimits.SetCodexPlanRefresher(oauth)
+	}
 	return &AccountHandler{cfg: cfg, adminService: admin, openaiOAuthService: oauth, refresh: refresh, rateLimitService: rateLimits, accountUsageService: usage, accountTestService: tests, concurrencyService: concurrency, tokenCacheInvalidator: invalidator, assets: assets}
 }
 func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, a *service.Account) AccountWithConcurrency {

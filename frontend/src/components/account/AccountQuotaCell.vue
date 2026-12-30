@@ -28,6 +28,13 @@
         {{ t(item.expired ? 'siwc.quotaExpired' : 'siwc.quotaUnknown') }}
       </span>
     </div>
+    <span
+      v-if="updatedAt"
+      class="truncate text-[11px] leading-tight text-gray-400 dark:text-dark-400"
+      :title="formatDateTime(updatedAt)"
+    >
+      {{ formatDateTimeToMinute(updatedAt) }}
+    </span>
     <a
       v-if="hasUnknownQuota"
       href="https://chatgpt.com/settings/usage"
@@ -47,7 +54,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account, AccountRollingUsage } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, formatDateTimeToMinute } from '@/utils/format'
 
 const props = defineProps<{ extra?: Account['extra']; now: number; local?: AccountRollingUsage }>()
 const { t } = useI18n()
@@ -64,5 +71,9 @@ const windows = computed(() => (['5h', '7d'] as const).map(label => {
   const tokens = label === '5h' ? props.local?.five_hour_tokens : props.local?.seven_day_tokens
   return { label, left, reset, expired, requests, tokens }
 }))
+const updatedAt = computed(() => {
+  const value = props.extra?.codex_usage_updated_at
+  return value && Number.isFinite(Date.parse(value)) ? value : null
+})
 const hasUnknownQuota = computed(() => windows.value.some(item => item.left === null))
 </script>
